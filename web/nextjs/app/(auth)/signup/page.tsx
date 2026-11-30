@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { googleAuthErrorMessage, registerUser } from "@/lib/auth/auth";
+import {
+  authErrorMessage,
+  googleAuthErrorMessage,
+  registerUser,
+} from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
 
@@ -42,7 +46,7 @@ export default function SignupPage() {
       router.push("/chat");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Registration failed. Try again.";
+        authErrorMessage(err, "We couldn't create your account. Please check your details and try again.");
       setError(message);
     } finally {
       setLoading(false);

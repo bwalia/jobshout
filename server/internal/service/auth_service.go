@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 
@@ -95,6 +97,19 @@ func NewAuthService(
 }
 
 func (s *authService) Register(ctx context.Context, req model.RegisterRequest) (*model.AuthResponse, error) {
+	resp, err := s.register(ctx, req)
+	if err != nil {
+		var known authError
+		if !errors.As(err, &known) {
+			// The handler answers these with a generic message, so this log
+			// line is the only place the real cause is recorded.
+			s.logger.Error("auth: registration failed", zap.Error(err))
+		}
+	}
+	return resp, err
+}
+
+func (s *authService) register(ctx context.Context, req model.RegisterRequest) (*model.AuthResponse, error) {
 	existing, err := s.userRepo.FindByEmail(ctx, req.Email)
 	if err != nil {
 		return nil, fmt.Errorf("checking existing user: %w", err)
@@ -112,7 +127,9 @@ func (s *authService) Register(ctx context.Context, req model.RegisterRequest) (
 	org := &model.Organization{
 		ID:   uuid.New(),
 		Name: req.OrgName,
-		Slug: slugify(req.OrgName),
+		// Org names need not be unique; slugs must. Without this, picking a
+		// name someone else already used failed the signup with a bare 500.
+		Slug: s.uniqueOrgSlug(ctx, req.OrgName),
 	}
 	if err := s.orgRepo.Create(ctx, org); err != nil {
 		return nil, fmt.Errorf("creating organization: %w", err)
@@ -128,6 +145,11 @@ func (s *authService) Register(ctx context.Context, req model.RegisterRequest) (
 		OrgID:    &org.ID,
 	}
 	if err := s.userRepo.Create(ctx, user); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			// Lost a race with another signup for the same email.
+			return nil, ErrEmailAlreadyExists
+		}
 		return nil, fmt.Errorf("creating user: %w", err)
 	}
 

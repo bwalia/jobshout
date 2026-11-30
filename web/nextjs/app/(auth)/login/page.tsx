@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { googleAuthErrorMessage, loginUser } from "@/lib/auth/auth";
+import {
+  authErrorMessage,
+  googleAuthErrorMessage,
+  loginUser,
+} from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
 
@@ -32,7 +36,7 @@ export default function LoginPage() {
       router.push("/chat");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Login failed. Check your credentials.";
+        authErrorMessage(err, "Login failed. Check your credentials.");
       setError(message);
     } finally {
       setLoading(false);

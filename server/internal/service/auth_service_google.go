@@ -229,7 +229,7 @@ func (s *authService) uniqueOrgSlug(ctx context.Context, name string) string {
 	for i := 0; i < 8; i++ {
 		existing, err := s.orgRepo.FindBySlug(ctx, slug)
 		if err != nil {
-			s.logger.Warn("google oauth: slug lookup failed", zap.Error(err))
+			s.logger.Warn("auth: org slug lookup failed", zap.Error(err))
 			return base + "-" + uuid.New().String()[:8]
 		}
 		if existing == nil {
