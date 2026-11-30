@@ -90,7 +90,7 @@ const (
 // labels stay hosted. z-image-turbo, FLUX and the rest letter neither.
 func Letters(provider, model string, need TextNeed) bool {
 	switch {
-	case need == TextNone, provider == ProviderGemini, provider == ProviderOpenAI:
+	case need == TextNone, provider == ProviderGemini, provider == ProviderOpenAI, provider == ProviderClaude:
 		return true
 	case provider == ProviderMFlux && need == TextCaptions:
 		return strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "ernie-image")

@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/config"
+	"github.com/jobshout/server/internal/llm"
 )
 
 // Router selects an image provider and answers "what can this platform draw
@@ -74,6 +75,16 @@ func NewRouter(cfg *config.Config) *Router {
 	}
 	if fluxKey != "" && cfg.FluxModel != "" {
 		r.clients[ProviderFlux] = NewFluxClient(cfg.FluxHost, cfg.FluxBaseURL, fluxKey, cfg.FluxModel)
+	}
+
+	// Claude draws diagrams and flat covers as vector shapes it describes in
+	// JSON, rendered here. Same key as Claude chat; only used when chosen, as it
+	// is not in the default fallback order.
+	if cfg.ClaudeAPIKey != "" {
+		base := strings.TrimSuffix(strings.TrimRight(cfg.ClaudeBaseURL, "/"), "/v1")
+		r.clients[ProviderClaude] = NewClaudeDrawClient(
+			llm.NewClaudeClient(base, cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel),
+			cfg.ClaudeDefaultModel, cfg.ClaudeModels)
 	}
 
 	// Midjourney is opt-in and only against a bridge the operator named.
@@ -532,6 +543,7 @@ func buildStatuses(cfg *config.Config, clients map[string]Client) []ProviderStat
 		gem, flux, mj,
 		st(ProviderOpenAI, "OpenAI Images", cfg.ImageOpenAIModel, "Set OPENAI_API_KEY"),
 		st(ProviderMFlux, "Workstation (mflux)", cfg.ImageDefaultModel, "Set IMAGE_BASE_URL"),
+		st(ProviderClaude, "Claude (vector drawings)", cfg.ClaudeDefaultModel, "Set CLAUDE_API_KEY"),
 	}
 }
 

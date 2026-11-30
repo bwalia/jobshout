@@ -28,6 +28,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   flux: "FLUX",
   midjourney: "Midjourney (unofficial)",
+  claude: "Claude (vector drawings)",
 };
 
 function providerLabel(provider: string): string {
