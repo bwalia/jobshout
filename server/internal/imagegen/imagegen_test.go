@@ -851,3 +851,28 @@ func TestRouter_ListModelsBoundsASlowProvider(t *testing.T) {
 		t.Fatalf("models = %+v", got)
 	}
 }
+
+// A registered provider whose list has never been read still offers its
+// configured default model, and Discover says why the list is missing.
+func TestRouter_DiscoverOffersDefaultAndReasonWhenListFails(t *testing.T) {
+	ws := NewMFluxClient("http://127.0.0.1:1", "ernie-image", "", time.Second)
+	ok := &stubClient{provider: ProviderGemini, models: []ModelInfo{{Name: "gemini-2.5-flash-image", Provider: ProviderGemini}}}
+	r := NewTestRouter(ProviderGemini, map[string]Client{ProviderMFlux: ws, ProviderGemini: ok})
+
+	models, problems := r.Discover(context.Background())
+	var found *ModelInfo
+	for i := range models {
+		if models[i].Provider == ProviderMFlux {
+			found = &models[i]
+		}
+	}
+	if found == nil || found.Name != "ernie-image" || !found.Unlisted {
+		t.Fatalf("workstation default not offered: %+v", models)
+	}
+	if problems[ProviderMFlux] == "" {
+		t.Errorf("no reason given for the workstation: %+v", problems)
+	}
+	if _, bad := problems[ProviderGemini]; bad {
+		t.Errorf("gemini listed fine but has a problem: %+v", problems)
+	}
+}

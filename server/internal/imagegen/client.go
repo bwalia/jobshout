@@ -130,6 +130,10 @@ type ModelInfo struct {
 	Available bool `json:"available"`
 	// Fast marks models that reach a usable image in a handful of steps.
 	Fast bool `json:"fast"`
+	// Unlisted marks a provider's configured default model offered because
+	// the provider's own model list could not be read: it is what the
+	// platform draws with, not a model the provider confirmed.
+	Unlisted bool `json:"unlisted,omitempty"`
 }
 
 // Client is one image generation provider.

@@ -395,21 +395,31 @@ func (m *modelCache) put(provider string, models []ModelInfo) {
 	m.by[provider] = cachedModels{models: models, fetched: time.Now()}
 }
 
-// ListModels reports every model every registered provider can run.
+// ListModels reports every model every registered provider can run. See
+// Discover, which also says why a provider's list is missing.
+func (r *Router) ListModels(ctx context.Context) []ModelInfo {
+	models, _ := r.Discover(ctx)
+	return models
+}
+
+// Discover reports every model every registered provider can run, and for a
+// provider whose list could not be read, why (keyed by provider).
 //
 // Providers are asked in parallel, each bounded by listModelsTimeout. One that
 // fails or is slow answers with the last list it gave, so a busy workstation
-// does not drop its models from every picker until it is free again; only a
-// provider that has never answered contributes nothing. The call itself never
-// fails: with the workstation asleep, the honest answer is "here is what the
-// hosted provider can do", not an error page where the picker should be.
-func (r *Router) ListModels(ctx context.Context) []ModelInfo {
+// does not drop its models from every picker; one that has never answered
+// offers its configured default model (marked Unlisted), so every registered
+// provider can still be chosen. The call itself never fails: with the
+// workstation asleep, the honest answer is "here is what the hosted provider
+// can do", not an error page where the picker should be.
+func (r *Router) Discover(ctx context.Context) ([]ModelInfo, map[string]string) {
 	if r == nil {
-		return nil
+		return nil, nil
 	}
 
 	names := r.Providers()
 	lists := make([][]ModelInfo, len(names))
+	errs := make([]error, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
 		if cached, ok := r.cache.get(name); ok {
@@ -425,6 +435,7 @@ func (r *Router) ListModels(ctx context.Context) []ModelInfo {
 			if err != nil {
 				// Not refreshed, so the next open retries; meanwhile the last
 				// list stands in.
+				errs[i] = err
 				lists[i], _ = r.cache.last(name)
 				return
 			}
@@ -435,10 +446,39 @@ func (r *Router) ListModels(ctx context.Context) []ModelInfo {
 	wg.Wait()
 
 	var out []ModelInfo
-	for _, l := range lists {
+	var problems map[string]string
+	for i, l := range lists {
+		if errs[i] != nil {
+			if problems == nil {
+				problems = make(map[string]string)
+			}
+			problems[names[i]] = truncateErr(errs[i].Error())
+			if len(l) == 0 {
+				l = defaultModelOf(names[i], r.clients[names[i]])
+			}
+		}
 		out = append(out, l...)
 	}
-	return out
+	return out, problems
+}
+
+// defaultModelOf is a provider's configured default model as a list entry,
+// or nothing when it has none.
+func defaultModelOf(provider string, c Client) []ModelInfo {
+	d, ok := c.(interface{ DefaultModel() string })
+	if !ok || strings.TrimSpace(d.DefaultModel()) == "" {
+		return nil
+	}
+	return []ModelInfo{{Name: d.DefaultModel(), Provider: provider, Available: true, Unlisted: true}}
+}
+
+// truncateErr keeps a discovery error short enough to show in a dropdown.
+func truncateErr(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 240 {
+		return string(r[:240]) + "…"
+	}
+	return s
 }
 
 // Warm fetches every provider's model list into the cache.

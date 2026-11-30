@@ -13,6 +13,11 @@ export interface ImageModel {
   available: boolean;
   /** Reaches a usable image in a handful of steps. */
   fast: boolean;
+  /**
+   * The provider's configured default, offered because its own model list
+   * could not be read.
+   */
+  unlisted?: boolean;
 }
 
 /** GET /images/models. */
@@ -21,6 +26,8 @@ export interface ImageModelsResponse {
   enabled: boolean;
   default_provider: string;
   models: ImageModel[];
+  /** Per provider whose model list could not be read, why. */
+  provider_errors?: Record<string, string>;
 }
 
 /** POST /images/generate. */
