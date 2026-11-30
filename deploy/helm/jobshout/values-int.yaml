@@ -126,6 +126,11 @@ ai:
   # Needs GEMINI_API_KEY from the jobshout-llm secret above.
   provider: gemini
   geminiModel: "gemini-flash-latest"
+  # Claude models offered in the model picker and on Models & providers. The
+  # provider itself appears once CLAUDE_API_KEY (or ANTHROPIC_API_KEY) is in
+  # jobshout/int/llm.
+  claudeModel: "claude-sonnet-5-5"
+  claudeModels: "claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5,claude-fable-5-2"
   ollamaBaseURL: "https://ollama.workstation.co.uk"
   ollamaModel: "llama3.1:8b"
   # Chat stays on Ollama whatever ai.provider is (NewChatInner).
