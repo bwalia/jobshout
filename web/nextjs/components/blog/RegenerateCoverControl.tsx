@@ -7,17 +7,24 @@ import { toast } from "sonner";
 import { apiErrorMessage, isRequestTimeout } from "@/lib/api/client";
 import { regenerateBlogCover } from "@/lib/api/blog";
 import { blogKeys } from "@/lib/hooks/useBlog";
-import { ImageModelPicker, type ImageModelSelection } from "@/components/image/ImageModelPicker";
+import type { ImageModelSelection } from "@/components/image/ImageModelPicker";
 import type { BlogArticle } from "@/lib/types/blog";
 
 /**
- * "Regenerate cover" for one post, with the image provider chosen for it. Left
- * on "Platform default" the server uses the org's routing and its fallback
- * order, so a failing provider falls through to the next one.
+ * "Regenerate cover" for one post, drawn with the image model chosen on the
+ * article page. Left on "Platform default" the server uses the org's routing
+ * and its fallback order, so a failing provider falls through to the next one.
  */
-export function RegenerateCoverControl({ article }: { article: BlogArticle }) {
+export function RegenerateCoverControl({
+  article,
+  choice,
+  disabled = false,
+}: {
+  article: BlogArticle;
+  choice: ImageModelSelection;
+  disabled?: boolean;
+}) {
   const qc = useQueryClient();
-  const [choice, setChoice] = useState<ImageModelSelection>({ provider: "", model: "" });
   const [busy, setBusy] = useState(false);
 
   async function run() {
@@ -41,18 +48,15 @@ export function RegenerateCoverControl({ article }: { article: BlogArticle }) {
   }
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
-      <ImageModelPicker value={choice} onChange={setChoice} disabled={busy} className="max-w-xs" />
-      <button
-        type="button"
-        onClick={() => void run()}
-        disabled={busy}
-        title={article.post_uuid ? "Redraw the cover and update the CMS post" : "Redraw the cover"}
-        className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-      >
-        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-        {busy ? "Drawing…" : "Regenerate cover"}
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={() => void run()}
+      disabled={busy || disabled}
+      title={article.post_uuid ? "Redraw the cover and update the CMS post" : "Redraw the cover"}
+      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+    >
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+      {busy ? "Drawing…" : "Regenerate cover"}
+    </button>
   );
 }

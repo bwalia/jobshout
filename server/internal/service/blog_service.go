@@ -84,7 +84,7 @@ type BlogService interface {
 	// its content. With syncCMS and a CMS post, the post's body and featured
 	// image are updated. The result says what changed and, in its notes, why
 	// anything did not.
-	RedrawImages(ctx context.Context, orgID, articleID uuid.UUID, syncCMS bool) (*model.BlogArticle, blog.RedrawResult, error)
+	RedrawImages(ctx context.Context, orgID, articleID uuid.UUID, syncCMS bool, choice blog.ImageChoice) (*model.BlogArticle, blog.RedrawResult, error)
 	// ResendArticle sends one stored article to its CMS again without
 	// rewriting it: its existing post is updated in place, or a new draft is
 	// filed when it has none or the CMS lost it. The outcome is recorded on
@@ -2190,7 +2190,9 @@ type postImagesUpdater interface {
 // minutes the budget ran out at the cover on int.
 var redrawBudget = 60 * time.Minute
 
-func (s *blogService) RedrawImages(ctx context.Context, orgID, articleID uuid.UUID, syncCMS bool) (out *model.BlogArticle, res blog.RedrawResult, err error) {
+// RedrawImages redraws an article's cover and figures. choice, when set, draws the cover and the figures with that provider/model
+// instead of the org's routing.
+func (s *blogService) RedrawImages(ctx context.Context, orgID, articleID uuid.UUID, syncCMS bool, choice blog.ImageChoice) (out *model.BlogArticle, res blog.RedrawResult, err error) {
 	if s.runner == nil {
 		return nil, res, fmt.Errorf("blog_svc: generator not configured")
 	}
@@ -2209,7 +2211,8 @@ func (s *blogService) RedrawImages(ctx context.Context, orgID, articleID uuid.UU
 	// leave the article half redrawn: the saves below use ctx, which has no
 	// deadline, so what was drawn in time is kept.
 	ctx = context.WithoutCancel(ctx)
-	drawCtx, cancel := context.WithTimeout(ctx, redrawBudget)
+	choice.Figures = true
+	drawCtx, cancel := context.WithTimeout(blog.WithImageChoice(ctx, choice), redrawBudget)
 	defer cancel()
 	// Whatever happens is kept on the article: the page has usually stopped
 	// waiting, and these notes say why a figure or the cover picture is missing.
