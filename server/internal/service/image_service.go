@@ -191,10 +191,17 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 
 // ListModels reports every image model available across configured providers.
 func (s *ImageService) ListModels(ctx context.Context) []imagegen.ModelInfo {
+	models, _ := s.DiscoverModels(ctx)
+	return models
+}
+
+// DiscoverModels is ListModels plus, per provider whose model list could not
+// be read, the reason.
+func (s *ImageService) DiscoverModels(ctx context.Context) ([]imagegen.ModelInfo, map[string]string) {
 	if !s.Enabled() {
-		return nil
+		return nil, nil
 	}
-	return s.router.ListModels(ctx)
+	return s.router.Discover(ctx)
 }
 
 // HasProvider reports whether the named image provider is configured.

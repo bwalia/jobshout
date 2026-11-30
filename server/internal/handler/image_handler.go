@@ -187,6 +187,9 @@ type imageModelsResponse struct {
 	Enabled         bool                 `json:"enabled"`
 	DefaultProvider string               `json:"default_provider"`
 	Models          []imagegen.ModelInfo `json:"models"`
+	// ProviderErrors says, per provider, why its model list could not be
+	// read; the picker shows it so a missing provider is explained.
+	ProviderErrors map[string]string `json:"provider_errors,omitempty"`
 }
 
 // ListModels handles GET /api/v1/images/models.
@@ -200,7 +203,7 @@ func (h *ImageHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	models := h.images.ListModels(r.Context())
+	models, problems := h.images.DiscoverModels(r.Context())
 	if models == nil {
 		models = []imagegen.ModelInfo{}
 	}
@@ -208,6 +211,7 @@ func (h *ImageHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 		Enabled:         true,
 		DefaultProvider: h.images.DefaultProvider(),
 		Models:          models,
+		ProviderErrors:  problems,
 	})
 }
 
