@@ -363,6 +363,11 @@ type modelCache struct {
 	by map[string]cachedModels
 }
 
+// listModelsTimeout bounds one provider's model discovery. The clients' own
+// timeouts are sized for drawing (up to 30 minutes on the workstation), far
+// longer than anyone waits for a dropdown.
+var listModelsTimeout = 15 * time.Second
+
 func (m *modelCache) get(provider string) ([]ModelInfo, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -371,6 +376,14 @@ func (m *modelCache) get(provider string) ([]ModelInfo, bool) {
 		return nil, false
 	}
 	return entry.models, true
+}
+
+// last returns the last list a provider answered with, however old.
+func (m *modelCache) last(provider string) ([]ModelInfo, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.by[provider]
+	return entry.models, ok
 }
 
 func (m *modelCache) put(provider string, models []ModelInfo) {
@@ -384,29 +397,46 @@ func (m *modelCache) put(provider string, models []ModelInfo) {
 
 // ListModels reports every model every registered provider can run.
 //
-// A provider that cannot be reached contributes nothing and does not fail the
-// call: with the workstation asleep, the honest answer is "here is what the
+// Providers are asked in parallel, each bounded by listModelsTimeout. One that
+// fails or is slow answers with the last list it gave, so a busy workstation
+// does not drop its models from every picker until it is free again; only a
+// provider that has never answered contributes nothing. The call itself never
+// fails: with the workstation asleep, the honest answer is "here is what the
 // hosted provider can do", not an error page where the picker should be.
 func (r *Router) ListModels(ctx context.Context) []ModelInfo {
 	if r == nil {
 		return nil
 	}
 
-	var out []ModelInfo
-	for _, name := range r.Providers() {
+	names := r.Providers()
+	lists := make([][]ModelInfo, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
 		if cached, ok := r.cache.get(name); ok {
-			out = append(out, cached...)
+			lists[i] = cached
 			continue
 		}
-		models, err := r.clients[name].ListModels(ctx)
-		if err != nil {
-			// Not cached: a provider that failed because it was momentarily
-			// unreachable should be retried on the next open, not written off
-			// for five minutes.
-			continue
-		}
-		r.cache.put(name, models)
-		out = append(out, models...)
+		wg.Add(1)
+		go func(i int, name string) {
+			defer wg.Done()
+			lctx, cancel := context.WithTimeout(ctx, listModelsTimeout)
+			defer cancel()
+			models, err := r.clients[name].ListModels(lctx)
+			if err != nil {
+				// Not refreshed, so the next open retries; meanwhile the last
+				// list stands in.
+				lists[i], _ = r.cache.last(name)
+				return
+			}
+			r.cache.put(name, models)
+			lists[i] = models
+		}(i, name)
+	}
+	wg.Wait()
+
+	var out []ModelInfo
+	for _, l := range lists {
+		out = append(out, l...)
 	}
 	return out
 }
