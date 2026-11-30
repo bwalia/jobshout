@@ -7,6 +7,7 @@ import (
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/marketingemail"
+	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
 	"github.com/jobshout/server/internal/tools"
 )
@@ -34,12 +35,13 @@ func (b *blogIllustrator) Letters(need imagegen.TextNeed) bool { return b.images
 
 func (b *blogIllustrator) Generate(ctx context.Context, req blog.IllustrationRequest) (*blog.Illustration, error) {
 	// A provider/model chosen for this one post (WithImageChoice) applies to
-	// its cover only, never to figures or other callers.
+	// its cover, and to its figures when the choice says so (Redraw images);
+	// never to other callers.
 	provider, model := "", req.Model
 	// It is skipped for a picture whose labels must be spelt right when the
 	// chosen provider cannot letter them: the pipeline then draws that one with
 	// the default, and uses the choice for the wordless art under the labels.
-	if c, ok := blog.ImageChoiceFrom(ctx); ok && req.Source == "blog_cover" && model == "" &&
+	if c, ok := blog.ImageChoiceFrom(ctx); ok && choiceApplies(c, req.Source) && model == "" &&
 		(req.NoText || c.Provider == "" || imagegen.Letters(c.Provider, c.Model, req.Text)) {
 		provider, model = c.Provider, c.Model
 	}
@@ -72,6 +74,18 @@ func (b *blogIllustrator) Generate(ctx context.Context, req blog.IllustrationReq
 		Height:   result.Height,
 		PNG:      result.PNG,
 	}, nil
+}
+
+// choiceApplies reports whether a per-post image choice covers a picture of
+// this source: always the cover, figures only when asked for.
+func choiceApplies(c blog.ImageChoice, source string) bool {
+	switch source {
+	case model.ImageSourceBlogCover:
+		return true
+	case model.ImageSourceBlogInline:
+		return c.Figures
+	}
+	return false
 }
 
 // emailIllustrator adapts *service.ImageService to marketingemail.Illustrator.

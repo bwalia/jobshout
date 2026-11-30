@@ -25,6 +25,7 @@ import { blogKeys } from "@/lib/hooks/useBlog";
 import { cn } from "@/lib/utils/cn";
 import { MermaidDiagram } from "@/components/blog/MermaidDiagram";
 import { StoredImage } from "@/components/image/StoredImage";
+import { ImageModelPicker, type ImageModelSelection } from "@/components/image/ImageModelPicker";
 import type { BlogArticle, BlogReference } from "@/lib/types/blog";
 
 type Tab = "article" | "sources" | "markdown" | "html";
@@ -49,6 +50,9 @@ export function ArticleViewer({ article }: { article: BlogArticle }) {
   const [tab, setTab] = useState<Tab>("article");
   const [copied, setCopied] = useState(false);
   const [redrawing, setRedrawing] = useState(false);
+  // The image model for this article's pictures, from the same list as the
+  // Image Generator. Drives both Redraw images and Regenerate cover.
+  const [imageChoice, setImageChoice] = useState<ImageModelSelection>({ provider: "", model: "" });
   const [resending, setResending] = useState(false);
   const qc = useQueryClient();
 
@@ -90,7 +94,7 @@ export function ArticleViewer({ article }: { article: BlogArticle }) {
   async function redrawImages() {
     setRedrawing(true);
     try {
-      const res = await redrawBlogArticleImages(article.id);
+      const res = await redrawBlogArticleImages(article.id, imageChoice);
       await qc.invalidateQueries({ queryKey: blogKeys.articles(article.run_id) });
       const description = res.notes.length ? res.notes.join("; ") : undefined;
       const done = [
@@ -161,7 +165,41 @@ export function ArticleViewer({ article }: { article: BlogArticle }) {
         />
       )}
 
-      {article.cover_image_url && <RegenerateCoverControl article={article} />}
+      {/* The image model and the actions it drives. Always shown, so an
+          article without a cover can still be redrawn with a chosen model. */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label htmlFor={`image-model-${article.id}`} className="text-xs text-muted-foreground">
+          Image model
+        </label>
+        <ImageModelPicker
+          id={`image-model-${article.id}`}
+          value={imageChoice}
+          onChange={setImageChoice}
+          disabled={redrawing}
+          className="max-w-xs py-1.5 text-xs"
+        />
+        <button
+          type="button"
+          onClick={() => void redrawImages()}
+          disabled={redrawing}
+          title={
+            article.post_uuid
+              ? "Redraw the cover and in-article figures, and update the CMS post"
+              : "Redraw the cover and in-article figures"
+          }
+          className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+        >
+          {redrawing ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
+          {redrawing ? "Redrawing…" : "Redraw images"}
+        </button>
+        {article.cover_image_url && (
+          <RegenerateCoverControl article={article} choice={imageChoice} disabled={redrawing} />
+        )}
+      </div>
 
       {/* Header: file path + actions */}
       <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
@@ -181,24 +219,6 @@ export function ArticleViewer({ article }: { article: BlogArticle }) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void redrawImages()}
-            disabled={redrawing}
-            title={
-              article.post_uuid
-                ? "Redraw the cover and in-article figures, and update the CMS post"
-                : "Redraw the cover and in-article figures"
-            }
-            className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-          >
-            {redrawing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            {redrawing ? "Redrawing…" : "Redraw images"}
-          </button>
           <button
             type="button"
             onClick={() => void resendToOpsAPI()}

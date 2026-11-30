@@ -111,6 +111,8 @@ export async function getBlogArticle(id: string): Promise<BlogArticle> {
 /**
  * Redraws an article's in-body figures and cover, and updates its CMS post
  * when it has been filed. Minutes on a busy image service, hence the timeout.
+ * A provider/model draws every picture with that image model; empty uses the
+ * org's routing.
  */
 export type RedrawResult = {
   article: BlogArticle;
@@ -120,10 +122,13 @@ export type RedrawResult = {
   cover_redrawn: boolean;
 };
 
-export async function redrawBlogArticleImages(id: string): Promise<RedrawResult> {
+export async function redrawBlogArticleImages(
+  id: string,
+  choice: { provider?: string; model?: string } = {}
+): Promise<RedrawResult> {
   const { data } = await apiClient.post<RedrawResult>(
     `/blogs/articles/${id}/redraw-images`,
-    { sync_cms: true },
+    { sync_cms: true, provider: choice.provider || undefined, model: choice.model || undefined },
     { timeout: 600_000 }
   );
   return data;

@@ -69,7 +69,7 @@ func TestRedrawImages_SavesWhatItDrewWhenTheBudgetRunsOut(t *testing.T) {
 		`"figures":[{"kind":"process","section":"How the pipeline runs","content":"Commit → Build → Test → Deploy"}]}`},
 		nil, nil, zap.NewNop()).WithCoverStore(newMemCovers())
 
-	_, res, err := svc.RedrawImages(context.Background(), org, store.article.ID, false)
+	_, res, err := svc.RedrawImages(context.Background(), org, store.article.ID, false, blog.ImageChoice{})
 	if err != nil || res.Figures != 1 || !res.Cover || !store.body || !store.cover {
 		t.Fatalf("err=%v res=%+v saved body=%v cover=%v", err, res, store.body, store.cover)
 	}

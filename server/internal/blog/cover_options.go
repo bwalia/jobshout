@@ -16,6 +16,9 @@ import (
 type ImageChoice struct {
 	Provider string
 	Model    string
+	// Figures applies the choice to the in-article figures too (Redraw
+	// images), not only the cover (Regenerate cover).
+	Figures bool
 }
 
 type imageChoiceKey struct{}

@@ -418,6 +418,10 @@ func (h *BlogHandler) RedrawImages(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		SyncCMS bool `json:"sync_cms"`
+		// Provider and Model draw the cover and figures with one image model
+		// (as on the Image Generator). Empty uses the org's routing.
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err != io.EOF {
@@ -425,7 +429,8 @@ func (h *BlogHandler) RedrawImages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	article, res, err := h.svc.RedrawImages(r.Context(), orgID, id, body.SyncCMS)
+	choice := blog.ImageChoice{Provider: strings.TrimSpace(body.Provider), Model: strings.TrimSpace(body.Model)}
+	article, res, err := h.svc.RedrawImages(r.Context(), orgID, id, body.SyncCMS, choice)
 	notes := res.Notes
 	if notes == nil {
 		notes = []string{}
