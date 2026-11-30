@@ -153,6 +153,11 @@ ai:
   # a hosted model to letter them. Its weights are in the workstation's HF cache; a model
   # named here that is not would be downloaded inside the first request.
   imageModel: "ernie-image-turbo"
+  # FLUX via Black Forest Labs. The provider registers once BFL_API_KEY is in
+  # jobshout/int/llm; OpenAI Images (OPENAI_API_KEY) and Claude drawings
+  # (CLAUDE_API_KEY) need only their keys there. Midjourney stays disabled.
+  fluxHost: "bfl"
+  fluxModel: "flux-2-pro"
   imageTimeout: "30m"
   # On. images.workstation.co.uk is registered on the edge behind the JWT
   # gateway. int is the ring where a cover is worth watching before the rest
