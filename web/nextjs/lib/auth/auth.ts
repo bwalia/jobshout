@@ -1,5 +1,10 @@
 import axios from "axios";
-import { API_BASE_URL, apiClient } from "@/lib/api/client";
+import {
+  API_BASE_URL,
+  apiClient,
+  apiErrorMessage,
+  isRequestTimeout,
+} from "@/lib/api/client";
 
 export interface AuthUser {
   id: string;
@@ -181,4 +186,22 @@ export async function completeGoogleAuth(ticket: string): Promise<AuthResponse> 
     }
     throw new GoogleAuthCompleteError("failed");
   }
+}
+
+/**
+ * The message a sign-in or sign-up form shows when the request fails. The
+ * server's own message says what went wrong and what to do; when there is no
+ * response at all, say why and what to try instead of axios's "Network Error".
+ */
+export function authErrorMessage(err: unknown, fallback: string): string {
+  if (isRequestTimeout(err)) {
+    return "JobShout took too long to respond. Please check your connection and try again in a moment.";
+  }
+  if (axios.isAxiosError(err) && !err.response) {
+    return "We couldn't reach JobShout. Check your internet connection, turn off any VPN or ad blocker that might block the site, and try again.";
+  }
+  if (axios.isAxiosError(err) && err.response?.status === 429) {
+    return "Too many attempts in a short time. Please wait a minute and try again.";
+  }
+  return apiErrorMessage(err, fallback);
 }

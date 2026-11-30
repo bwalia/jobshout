@@ -38,17 +38,19 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.validate.Struct(req); err != nil {
-		RespondError(w, http.StatusBadRequest, "validation failed: "+err.Error())
+		RespondError(w, http.StatusBadRequest, validationMessage(err))
 		return
 	}
 
 	resp, err := h.authSvc.Register(r.Context(), req)
 	if err != nil {
 		if errors.Is(err, service.ErrEmailAlreadyExists) {
-			RespondError(w, http.StatusConflict, err.Error())
+			RespondError(w, http.StatusConflict,
+				"An account with this email already exists. Sign in instead (if you signed up with Google, use “Continue with Google”), or use a different email to create a new account.")
 			return
 		}
-		RespondError(w, http.StatusInternalServerError, "registration failed")
+		RespondError(w, http.StatusInternalServerError,
+			"We couldn't create your account because of a problem on our side. Please wait a few minutes and try again. If it keeps happening, contact the JobShout team with the email you used and roughly when you tried.")
 		return
 	}
 
@@ -63,14 +65,15 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.validate.Struct(req); err != nil {
-		RespondError(w, http.StatusBadRequest, "validation failed: "+err.Error())
+		RespondError(w, http.StatusBadRequest, validationMessage(err))
 		return
 	}
 
 	resp, err := h.authSvc.Login(r.Context(), req)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidCredentials) {
-			RespondError(w, http.StatusUnauthorized, err.Error())
+			RespondError(w, http.StatusUnauthorized,
+				"That email and password don't match. Check for typos and that Caps Lock is off. If you signed up with Google, use “Continue with Google”. No account yet? Sign up instead.")
 			return
 		}
 		RespondError(w, http.StatusInternalServerError, "login failed")
@@ -249,4 +252,56 @@ func googleErrorCode(err error) string {
 	default:
 		return "failed"
 	}
+}
+
+// fieldLabels names request fields the way the forms label them.
+var fieldLabels = map[string]string{
+	"Email":    "Email",
+	"Password": "Password",
+	"FullName": "Full name",
+	"OrgName":  "Organization name",
+}
+
+// fieldHints tells the person what to do about a field, after saying what is
+// wrong with it.
+var fieldHints = map[string]string{
+	"Email":    "Use the address you check, like name@company.com.",
+	"Password": "A short phrase of a few words is long enough and easy to remember.",
+	"FullName": "Enter your first and last name.",
+	"OrgName":  "Your company or team name works well.",
+}
+
+// validationMessage turns validator output, which names Go struct fields and
+// tags, into sentences a person filling in the form can act on.
+func validationMessage(err error) string {
+	var fieldErrs validator.ValidationErrors
+	if !errors.As(err, &fieldErrs) || len(fieldErrs) == 0 {
+		return "Some of the details you entered aren't valid. Please check each field and try again."
+	}
+	msgs := make([]string, 0, len(fieldErrs))
+	for _, fe := range fieldErrs {
+		field := fe.Field()
+		label := fieldLabels[field]
+		if label == "" {
+			label = field
+		}
+		var msg string
+		switch fe.Tag() {
+		case "required":
+			msg = label + " is required."
+		case "email":
+			msg = "That email address doesn't look right. Check for typos or extra spaces."
+		case "min":
+			msg = label + " must be at least " + fe.Param() + " characters."
+		case "max":
+			msg = label + " must be at most " + fe.Param() + " characters."
+		default:
+			msg = label + " is not valid."
+		}
+		if hint := fieldHints[field]; hint != "" {
+			msg += " " + hint
+		}
+		msgs = append(msgs, msg)
+	}
+	return strings.Join(msgs, " ")
 }
