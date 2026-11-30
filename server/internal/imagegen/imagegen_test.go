@@ -796,3 +796,58 @@ func TestListModels_OffersTheConfiguredHostedModel(t *testing.T) {
 		t.Errorf("openai: got %+v, want gpt-image-1 once, first", o)
 	}
 }
+
+// A provider that answered once keeps its models in the picker when a later
+// refresh fails: the workstation busy drawing must not empty the dropdown.
+func TestRouter_ListModelsKeepsLastListWhenRefreshFails(t *testing.T) {
+	ws := &stubClient{provider: ProviderMFlux, models: []ModelInfo{{Name: "z-image-turbo"}, {Name: "ernie-image"}}}
+	r := NewTestRouter(ProviderMFlux, map[string]Client{ProviderMFlux: ws})
+
+	if got := r.ListModels(context.Background()); len(got) != 2 {
+		t.Fatalf("first list = %+v", got)
+	}
+	// Expire the cache, then make the refresh fail.
+	r.cache.mu.Lock()
+	e := r.cache.by[ProviderMFlux]
+	e.fetched = time.Now().Add(-2 * modelCacheTTL)
+	r.cache.by[ProviderMFlux] = e
+	r.cache.mu.Unlock()
+	ws.err = context.DeadlineExceeded
+
+	got := r.ListModels(context.Background())
+	if len(got) != 2 {
+		t.Fatalf("after a failed refresh, models = %+v, want the last list", got)
+	}
+	if ws.calls != 2 {
+		t.Errorf("provider queried %d times, want 2 (a stale list must still be refreshed)", ws.calls)
+	}
+}
+
+// blockingLister never answers until its context ends.
+type blockingLister struct{ stubClient }
+
+func (b *blockingLister) ListModels(ctx context.Context) ([]ModelInfo, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// A provider that hangs costs the picker listModelsTimeout, not the client's
+// 30-minute drawing timeout, and the others are still listed.
+func TestRouter_ListModelsBoundsASlowProvider(t *testing.T) {
+	old := listModelsTimeout
+	listModelsTimeout = 50 * time.Millisecond
+	defer func() { listModelsTimeout = old }()
+
+	hung := &blockingLister{stubClient{provider: ProviderMFlux}}
+	ok := &stubClient{provider: ProviderOpenAI, models: []ModelInfo{{Name: "gpt-image-1"}}}
+	r := NewTestRouter(ProviderOpenAI, map[string]Client{ProviderMFlux: hung, ProviderOpenAI: ok})
+
+	start := time.Now()
+	got := r.ListModels(context.Background())
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("ListModels took %s", d)
+	}
+	if len(got) != 1 || got[0].Name != "gpt-image-1" {
+		t.Fatalf("models = %+v", got)
+	}
+}
