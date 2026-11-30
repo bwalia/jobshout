@@ -68,18 +68,13 @@ func (r *Runner) ProviderName() string {
 // The models named here are the ones the benchmark actually ran. On a
 // deployment that has never pulled them the UI simply shows no badge, which is
 // the honest outcome — a recommendation for a model you do not have is noise.
+//
+// The writing model has none. muse-glimmer won the benchmark, but on Ollama
+// 0.34.3 it reasons even with think off (it does not advertise the capability,
+// so the flag is ignored) and a draft spent its whole budget reasoning: every
+// prod and int article drafted on it failed from 2026-11-29.
 func RecommendedModels() []ModelRecommendation {
 	return []ModelRecommendation{
-		{
-			Role:     RoleProse,
-			Label:    "Writing model",
-			Covers:   "Writes the article, revises it, and draws the diagrams.",
-			Model:    "muse-glimmer:latest",
-			Provider: "ollama",
-			Reason: "Scored higher on clarity, accuracy and depth across three runs, " +
-				"and did not invent code the way the alternative did.",
-			Caveat: "Roughly seven minutes per article instead of one.",
-		},
 		{
 			Role:     RoleStructured,
 			Label:    "Structured model",
