@@ -52,6 +52,9 @@ extraSecretRefs:
   # each key set registers that provider in the model picker. Models are
   # chosen with ai.*Model / ai.*Models (values.yaml), not here.
   - jobshout-llm
+  # CLAUDE_API_KEY borrowed from diytaxreturn (see vaultSecrets below). Shares
+  # its quota and bill; replace with a JobShout key in jobshout/int/llm later.
+  - jobshout-llm-diytax
   # Marketing Manager: OPSAPI_MARKETING_API_KEY (scripts/opsapi-api-key.sh
   # with OPSAPI_KEY_PROFILE=marketing — never the CMS key),
   # OPSAPI_MARKETING_NAMESPACE, OPSAPI_MARKETING_ORG_IDS (the only orgs that
@@ -107,6 +110,16 @@ vaultSecrets:
   - name: jobshout-marketing
     store: wslvault-backend
     key: jobshout/int/marketing
+  # Borrowed: diytaxreturn's Anthropic key, read in place from HashiCorp Vault
+  # (vault-backend) so a rotation there reaches JobShout too. Only this one
+  # property is copied, renamed to the name JobShout reads; the rest of
+  # diytaxreturn's config stays out of this namespace.
+  - name: jobshout-llm-diytax
+    store: vault-backend
+    key: secret/diytaxreturnuk/fastapi/int/config
+    data:
+      - secretKey: CLAUDE_API_KEY
+        property: ANTHROPIC_API_KEY
 
 # opsapi CMS — the Article Writer files generated articles there as drafts.
 # The host and namespace slug are not secret; the API key is, and comes from
