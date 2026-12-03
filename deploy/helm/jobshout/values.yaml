@@ -270,11 +270,12 @@ ai:
   blogCoverImages: false
   # What a cover is. "diagram": the article's idea drawn as a vector diagram
   # (no GPU, needs only the image store). "picture": the article's idea as a
-  # lettered infographic, drawn only by a model that captions (Gemini, or
-  # imageModel ernie-image-turbo); with none it is the diagram. "card": the
-  # article's figure and point set in large type, with its trend or steps
-  # beside them; every word typeset, no GPU, needs only the image store.
-  # Needs blogCoverImages. Body figures follow blogCoverImages either way.
+  # lettered infographic drawn by a model that letters labels (Gemini, with a
+  # billed GEMINI_API_KEY); with none, or when it fails, it is the card.
+  # "card": the article's figure and point set in large type, with its trend
+  # or steps beside them; every word typeset, no GPU, needs only the image
+  # store. Needs blogCoverImages. Body figures follow blogCoverImages either
+  # way, and a lettering model also draws the body's Mermaid diagrams.
   blogCoverStyle: card
   # How long a running row may sit without a heartbeat before the reconciler
   # marks it failed. Must outlast a legitimate long LLM call. Max runtime is

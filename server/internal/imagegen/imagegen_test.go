@@ -876,3 +876,31 @@ func TestRouter_DiscoverOffersDefaultAndReasonWhenListFails(t *testing.T) {
 		t.Errorf("gemini listed fine but has a problem: %+v", problems)
 	}
 }
+
+// With Claude registered (it letters) and the workstation the default, a
+// picture that needs its labels lettered must not go to ERNIE: prod's covers
+// would have been ERNIE's, misspelt, six minutes each. A wordless picture
+// still goes to the default.
+func TestRouter_DefaultThatCannotLetterIsNotAskedForLabels(t *testing.T) {
+	ernie := workstationStub{&stubClient{provider: ProviderMFlux}, "ernie-image-turbo"}
+	claude := &stubClient{provider: ProviderClaude}
+	r := NewTestRouter(ProviderMFlux, map[string]Client{ProviderMFlux: ernie, ProviderClaude: claude})
+	if !r.CanLetter(TextLabels) {
+		t.Fatal("Claude letters labels, so the router can")
+	}
+
+	if _, err := r.Generate(context.Background(), "", GenerateRequest{Prompt: "a figure", Text: TextLabels}); err == nil ||
+		!strings.Contains(err.Error(), "cannot letter") {
+		t.Fatalf("err = %v, want the default refused for labels", err)
+	}
+	if ernie.generateCalls != 0 || claude.generateCalls != 0 {
+		t.Fatalf("ernie calls = %d, claude calls = %d; Claude is used only when chosen", ernie.generateCalls, claude.generateCalls)
+	}
+
+	if _, err := r.Generate(context.Background(), "", GenerateRequest{Prompt: "art", NoText: true}); err != nil || ernie.generateCalls != 1 {
+		t.Fatalf("a wordless picture should go to the default: err = %v, calls = %d", err, ernie.generateCalls)
+	}
+	if _, err := r.Generate(context.Background(), ProviderClaude, GenerateRequest{Prompt: "a figure", Text: TextLabels}); err != nil || claude.generateCalls != 1 {
+		t.Fatalf("a chosen provider is honoured: err = %v, calls = %d", err, claude.generateCalls)
+	}
+}

@@ -208,6 +208,14 @@ func (r *Router) generateOnce(ctx context.Context, provider string, req Generate
 	if err != nil {
 		return nil, err
 	}
+	// A request that named no provider goes to the default. When the default
+	// cannot letter what the request needs, it is not asked: with Claude
+	// registered (it letters) and mflux the default, a cover's labels went to
+	// ERNIE, which misspells them and takes minutes. Generate then walks the
+	// fallback order for a provider that letters.
+	if _, named := r.clients[provider]; !named && req.Model == "" && !clientLetters(c, req.Text) {
+		return nil, fmt.Errorf("imagegen: the default image provider (%s) cannot letter this picture's labels", c.Provider())
+	}
 	return c.Generate(ctx, req)
 }
 

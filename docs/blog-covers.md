@@ -79,7 +79,7 @@ Preview every layout from real posts:
 cd server && COVER_PREVIEW_DIR=/tmp/covers go test ./internal/blog -run TestDiagramCover
 ```
 
-### `picture` (chart default)
+### `picture` (prod)
 
 A cover with a picture in it (needs `BLOG_COVER_IMAGES=true`), carrying the
 same `cover_scene` and eyebrow as the diagram. No title: the site prints it
@@ -94,20 +94,33 @@ fixed in the prompts, so covers read as one series.
    the key needs billing), or OpenAI — draws the whole cover: one labelled
    diagram with an icon per label (`infographicPrompt`). It never falls back to
    the workstation for lettering.
-2. **Otherwise, or when that fails, a picture with no words under the diagram.**
-   Any image model draws an illustration of the scene's things (`artPrompt`,
-   1280×720, no text); the cover's diagram is then drawn over it in Go
-   (`drawSceneOn`), dimmed behind the boxes, so every label is spelt exactly.
-   ERNIE-Image letters labels badly — on int it misspelt a five-step cover three
-   times in three ("TPOD", "PROD" for "request") — so it is never asked to
-   letter. The workstation reads the picture back (Apple Vision OCR,
-   `image-service/app/textcheck.py`, `no_text`) and redraws one that shows any
-   word (`IMAGE_TEXT_ATTEMPTS`, default 2, only while the try ends before
-   `IMAGE_TEXT_DEADLINE`, 540 s: the edge drops a request at 600 s); a picture
-   still showing words is refused. The cover's meta is the picture's provider
-   and model plus `+scene:<layout>`.
-3. With no picture, the diagram alone is filed — on a redraw too, rather than
-   keeping the old cover — and the redraw's notes say why.
+   The prompt carries the scene's stat with the headline that says what it
+   means ("43%" then "chose a hybrid approach").
+2. **Otherwise, or when that fails, the card** (`card`, below): every word
+   typeset, so nothing is misspelt. There is no ERNIE picture on a cover any
+   more: it could not letter the labels, and its wordless art under the
+   diagram read as clutter. With Claude registered but mflux the default, the
+   router refuses to send a lettered picture to the default
+   (`Router.generateOnce`), so a cover never waits minutes for ERNIE either.
+   On a redraw the card replaces the old cover, and the notes say why.
+
+### `card` (chart default)
+
+The article's figure and point set in large type, with its trend or steps
+beside them (`cover_card.go`). No image model; needs only the image store.
+
+### In-article images
+
+With a model that letters labels, it draws every image in the body:
+
+- each ```` ```illustration ```` figure (`drawFigure`); when the model fails,
+  the figure is its clean Go diagram — ERNIE's wordless art goes under a
+  diagram only on a ring whose sole model is ERNIE;
+- each Mermaid diagram (`drawDiagrams`, at most 3), from its source, in the
+  figures' light house style. A diagram whose picture fails stays Mermaid.
+  The picture's URL carries the source in its fragment (`#mermaid=…`, never
+  sent to a server), so **Redraw images** puts it back and draws it again.
+  Without a lettering model, diagrams render through mermaid.ink as before.
 
 See [image-generation.md](./image-generation.md) for providers and rings.
 

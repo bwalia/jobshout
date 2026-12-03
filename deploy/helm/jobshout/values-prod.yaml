@@ -17,13 +17,17 @@ ai:
   chatModel: "qwen3-coder:30b"
   chatModelFallback: "llama3.1:8b"
   imageBaseURL: "https://images.workstation.co.uk"
-  # Captions picture covers on the workstation. Figures need a hosted model
-  # (Gemini) to letter them, and are drawn as vector diagrams without one.
+  # The workstation's model draws only wordless art. Covers, figures and the
+  # body's Mermaid diagrams need a model that letters labels: Gemini, once a
+  # billed GEMINI_API_KEY is in jobshout/prod/llm. Without it they fall back
+  # to the typeset card, Go diagrams and mermaid.ink.
   imageModel: "ernie-image-turbo"
-  # Unique listing covers per article (Gemini → mflux). Without this, OpsAPI
-  # posts ship with no featured_image_url and workstation.co.uk falls back to
-  # the same /img/ai-agents-business-hero.jpg for every card.
+  # Unique listing covers per article. Without this, OpsAPI posts ship with
+  # no featured_image_url and workstation.co.uk falls back to the same
+  # /img/ai-agents-business-hero.jpg for every card.
   blogCoverImages: true
+  # Gemini draws the cover whole; the card is its fallback.
+  blogCoverStyle: picture
   # Article writer on qwen3.8, as proved on int (see values-int.yaml): 120m per
   # article, 45m per call, 16384-token window for prose. Research and the JSON
   # stages stay on ollamaModel.

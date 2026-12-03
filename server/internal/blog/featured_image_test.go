@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/imagestore"
 )
 
@@ -81,9 +82,9 @@ func TestRegenerateCover_CoverlessFallsBackWhenDrawingUnavailable(t *testing.T) 
 	}
 }
 
-// A redraw whose picture fails (ERNIE's lettering still wrong) draws the same
-// scene as a diagram rather than keeping the old cover, typos and all.
-func TestRegenerateCover_FailedPictureBecomesItsDiagram(t *testing.T) {
+// A redraw whose picture fails (Gemini down or out of quota) typesets the same
+// scene as the card rather than keeping the old cover, typos and all.
+func TestRegenerateCover_FailedPictureBecomesTheCard(t *testing.T) {
 	r := newTestRunner(&fakeCMS{})
 	r.cfg.CoverStyle = CoverStylePicture
 	r.WithIllustrator(&fakeIllustrator{enabled: true, failAfter: -1})
@@ -96,18 +97,19 @@ func TestRegenerateCover_FailedPictureBecomesItsDiagram(t *testing.T) {
 	if err := r.RegenerateCover(context.Background(), uuid.New(), a); err != nil {
 		t.Fatalf("the diagram should stand in: %v", err)
 	}
-	if a.CoverImageURL == old || a.CoverImageProvider != "diagram" || !r.coverStored(context.Background(), a.CoverImageURL) {
-		t.Fatalf("cover=%q provider=%q", a.CoverImageURL, a.CoverImageProvider)
+	if a.CoverImageURL == old || a.CoverImageProvider != "diagram" || a.CoverImageModel != "card" ||
+		!r.coverStored(context.Background(), a.CoverImageURL) {
+		t.Fatalf("cover=%q provider=%q model=%q", a.CoverImageURL, a.CoverImageProvider, a.CoverImageModel)
 	}
-	if !strings.Contains(a.CoverNote, "diagram alone") {
-		t.Fatalf("no note says why the cover is a plain diagram: %q", a.CoverNote)
+	if !strings.Contains(a.CoverNote, "typeset card") {
+		t.Fatalf("no note says why the cover is the card: %q", a.CoverNote)
 	}
 }
 
-// ERNIE misspelt a five-step cover three times in three on int. With no model
-// that letters labels, it draws only the picture, with no words, and the
-// cover's diagram is lettered over it here.
-func TestDrawCover_ErnieDrawsThePictureUnderTheDiagram(t *testing.T) {
+// ERNIE misspelt a five-step cover three times in three on int, and its
+// wordless art under the diagram was clutter. With no model that letters
+// labels, a picture cover asks for no picture: it is the card.
+func TestDrawCover_PictureWithoutALetteringModelIsTheCard(t *testing.T) {
 	ernie := &captionIllustrator{fakeIllustrator{enabled: true, provider: "mflux", model: "ernie-image-turbo"}}
 	r := newTestRunner(&fakeCMS{})
 	r.cfg.CoverStyle = CoverStylePicture
@@ -118,35 +120,36 @@ func TestDrawCover_ErnieDrawsThePictureUnderTheDiagram(t *testing.T) {
 	if err := r.drawCover(context.Background(), uuid.New(), a); err != nil {
 		t.Fatal(err)
 	}
-	if len(ernie.calls) != 1 || !ernie.calls[0].NoText || len(ernie.calls[0].ExpectText) != 0 {
-		t.Fatalf("want one picture with no words, got %+v", ernie.calls)
+	if len(ernie.calls) != 0 {
+		t.Fatalf("ERNIE was asked for %d pictures", len(ernie.calls))
 	}
-	if !strings.Contains(ernie.calls[0].Prompt, "api security: http request, auth, rate limit, proxy to pod") {
-		t.Fatalf("the picture is not of the cover's things:\n%s", ernie.calls[0].Prompt)
-	}
-	if a.CoverImageProvider != "mflux" || a.CoverImageModel != "ernie-image-turbo+scene:flow" || a.CoverNote != "" ||
-		a.CoverImageWidth != int(designW) || !r.coverStored(context.Background(), a.CoverImageURL) {
+	if a.CoverImageProvider != "diagram" || a.CoverImageModel != "card" || a.CoverImageWidth != int(designW*cardScale) ||
+		!strings.Contains(a.CoverNote, "typeset card") || !r.coverStored(context.Background(), a.CoverImageURL) {
 		t.Fatalf("cover=%q provider=%q model=%q note=%q", a.CoverImageURL, a.CoverImageProvider, a.CoverImageModel, a.CoverNote)
 	}
 }
 
-// The image service makes one try per request, so a picture with a stray word
-// is redrawn here rather than the cover going out as a bare diagram.
-func TestDrawCover_PictureWithWordsIsRedrawnOnce(t *testing.T) {
-	ernie := &captionIllustrator{fakeIllustrator{enabled: true, provider: "mflux", model: "ernie-image-turbo", wordsOnce: true}}
+// With a model that letters (Gemini), a picture cover is its picture, drawn
+// whole: labels, figure and the headline that says what the figure means.
+func TestDrawCover_GeminiDrawsThePictureCover(t *testing.T) {
+	gemini := &fakeIllustrator{enabled: true}
 	r := newTestRunner(&fakeCMS{})
 	r.cfg.CoverStyle = CoverStylePicture
-	r.WithIllustrator(ernie)
-	a := &GeneratedArticle{Title: "Tracing with AWS X-Ray", Slug: "xray",
-		CoverScene: coverScene{Layout: layoutHub, Labels: []string{"AWS X-Ray", "Monitoring", "Distributed Applications", "Resource Allocation"}}}
+	r.WithIllustrator(gemini)
+	a := &GeneratedArticle{Title: "Safe steps in modernization", Slug: "modernization",
+		CoverScene: coverScene{Layout: layoutFlow, Eyebrow: "Modernization", Stat: "43%", Headline: "chose a hybrid approach",
+			Labels: []string{"Inventory", "Assess", "Migrate", "Verify"}}}
 
 	if err := r.drawCover(context.Background(), uuid.New(), a); err != nil {
 		t.Fatal(err)
 	}
-	if len(ernie.calls) != 2 || !ernie.calls[1].NoText {
-		t.Fatalf("want the picture drawn again, got %d calls", len(ernie.calls))
+	if len(gemini.calls) != 1 || gemini.calls[0].Text != imagegen.TextLabels {
+		t.Fatalf("want one lettered picture, got %+v", gemini.calls)
 	}
-	if a.CoverImageProvider != "mflux" || a.CoverImageModel != "ernie-image-turbo+scene:hub" {
-		t.Fatalf("the redrawn picture is not under the cover: provider=%q model=%q note=%q", a.CoverImageProvider, a.CoverImageModel, a.CoverNote)
+	if p := gemini.calls[0].Prompt; !strings.Contains(p, `"43%", followed in large white type by: "chose a hybrid approach"`) {
+		t.Fatalf("the cover prompt does not say what the figure means:\n%s", p)
+	}
+	if a.CoverImageProvider != "gemini" || a.CoverNote != "" {
+		t.Fatalf("provider=%q note=%q", a.CoverImageProvider, a.CoverNote)
 	}
 }

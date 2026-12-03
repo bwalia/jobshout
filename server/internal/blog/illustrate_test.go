@@ -214,13 +214,13 @@ func TestIllustrateBody_DropsWhatItCannotDraw(t *testing.T) {
 	}
 }
 
-// Markdown with no illustration blocks must come back byte-identical, and must
-// not touch the generator at all.
+// Markdown with no illustration blocks or diagrams must come back
+// byte-identical, and must not touch the generator at all.
 func TestIllustrateBody_LeavesPlainMarkdownAlone(t *testing.T) {
 	fake := &fakeIllustrator{enabled: true}
 	r := testRunner(fake)
 
-	markdown := "# Title\n\nSome prose.\n\n```mermaid\nflowchart TD\n A --> B\n```\n"
+	markdown := "# Title\n\nSome prose.\n\n```go\nfmt.Println(1)\n```\n"
 	out, notes := r.illustrateBody(context.Background(), uuid.New(), nil, markdown)
 
 	if out != markdown {

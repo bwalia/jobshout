@@ -76,7 +76,9 @@ func (r *Runner) RedrawImages(ctx context.Context, orgID uuid.UUID, a *Generated
 		ctx = llm.WithProvider(ctx, p)
 	}
 	model := r.structuredModel(models)
-	md := figureImage.ReplaceAllString(a.Markdown, "")
+	// Drawn diagrams go back to Mermaid first, so they are drawn again rather
+	// than stripped with the figures.
+	md := figureImage.ReplaceAllString(restoreDiagrams(a.Markdown), "")
 	plan, scene, planNotes, err := r.planRedraw(ctx, model, a.Title, md)
 	if err != nil {
 		return res, fmt.Errorf("blog: plan the redraw: %w", err)
@@ -258,7 +260,8 @@ func pruneMisfitFigures(markdown, text string) (string, int) {
 	n := 0
 	out := figureImage.ReplaceAllStringFunc(markdown, func(img string) string {
 		alt := img[2:strings.Index(img, "](")]
-		if figureMisfit(alt, text) == "" {
+		// A drawn diagram is the writer's own, not a planned figure.
+		if drawnDiagram.MatchString(img) || figureMisfit(alt, text) == "" {
 			return img
 		}
 		n++
