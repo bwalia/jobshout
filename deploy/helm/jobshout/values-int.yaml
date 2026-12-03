@@ -52,11 +52,12 @@ extraSecretRefs:
   # each key set registers that provider in the model picker. Models are
   # chosen with ai.*Model / ai.*Models (values.yaml), not here.
   - jobshout-llm
-  # CLAUDE_API_KEY and OPENAI_API_KEY borrowed from diytaxreturn (see
-  # vaultSecrets below). Listed after jobshout-secrets, so it overrides that
-  # Secret's empty OPENAI_API_KEY. Shares diytaxreturn's quota and bill;
-  # replace with JobShout keys in jobshout/int/llm later.
+  # CLAUDE_API_KEY borrowed from diytaxreturn (see vaultSecrets below).
+  # Shares its quota and bill; replace with a JobShout key in jobshout/int/llm.
   - jobshout-llm-diytax
+  # OPENAI_API_KEY borrowed from workstation-opsapi (see vaultSecrets below).
+  # Listed after jobshout-secrets, so it overrides that Secret's empty value.
+  - jobshout-llm-opsapi
   # Marketing Manager: OPSAPI_MARKETING_API_KEY (scripts/opsapi-api-key.sh
   # with OPSAPI_KEY_PROFILE=marketing — never the CMS key),
   # OPSAPI_MARKETING_NAMESPACE, OPSAPI_MARKETING_ORG_IDS (the only orgs that
@@ -112,16 +113,23 @@ vaultSecrets:
   - name: jobshout-marketing
     store: wslvault-backend
     key: jobshout/int/marketing
-  # Borrowed: diytaxreturn's Anthropic and OpenAI keys, read in place from
-  # HashiCorp Vault (vault-backend) so a rotation there reaches JobShout too.
-  # Only these two properties are copied, named as JobShout reads them; the
-  # rest of diytaxreturn's config stays out of this namespace.
+  # Borrowed: diytaxreturn's Anthropic key, read in place from HashiCorp
+  # Vault (vault-backend) so a rotation there reaches JobShout too. Only this
+  # property is copied, named as JobShout reads it; the rest of
+  # diytaxreturn's config stays out of this namespace.
   - name: jobshout-llm-diytax
     store: vault-backend
     key: secret/diytaxreturnuk/fastapi/int/config
     data:
       - secretKey: CLAUDE_API_KEY
         property: ANTHROPIC_API_KEY
+  # Borrowed: workstation-opsapi's OpenAI key, read in place from WSL Vault.
+  # Its own ExternalSecret, on a different store from the entry above, so an
+  # outage of either vault cannot block the other key's sync.
+  - name: jobshout-llm-opsapi
+    store: wslvault-backend
+    key: workstation-opsapi/int/config
+    data:
       - secretKey: OPENAI_API_KEY
         property: OPENAI_API_KEY
 
