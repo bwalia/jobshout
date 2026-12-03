@@ -206,6 +206,9 @@ func (r *Runner) storeKey(src string) (string, bool) {
 		s = strings.TrimPrefix(s, base)
 	}
 	key, ok := strings.CutPrefix(s, imagestore.URLPrefix)
+	// A drawn diagram carries its source in the fragment (diagramFragment),
+	// which is not part of the stored object's key.
+	key, _, _ = strings.Cut(key, "#")
 	return key, ok && key != ""
 }
 

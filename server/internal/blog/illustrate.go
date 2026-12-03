@@ -160,8 +160,15 @@ func infographicPrompt(opening string, scene coverScene, accent string) string {
 	for _, l := range labels {
 		fmt.Fprintf(&b, "- %s\n", l)
 	}
-	if scene.Stat != "" {
+	// The headline says what the figure means ("43%" alone says nothing); the
+	// plan writes it to read on from the stat.
+	switch headline := strings.TrimSpace(scene.Headline); {
+	case scene.Stat != "" && headline != "":
+		fmt.Fprintf(&b, "A large callout figure in the accent colour: %q, followed in large white type by: %q\n", scene.Stat, headline)
+	case scene.Stat != "":
 		fmt.Fprintf(&b, "A large callout figure in the accent colour: %q\n", scene.Stat)
+	case headline != "":
+		fmt.Fprintf(&b, "A short headline in large white type: %q\n", headline)
 	}
 	pal, ok := fallbackPalettes[accent]
 	if !ok {
@@ -712,7 +719,16 @@ func transientImageErr(err error) bool {
 // the same reason an unrenderable Mermaid diagram is removed: the reader would
 // otherwise be shown a fenced block of prose describing a picture that is not
 // there, which reads as a bug in the article.
+//
+// Its Mermaid diagrams are then drawn as pictures too (drawDiagrams), so a
+// lettering model draws every image in the article.
 func (r *Runner) illustrateBody(ctx context.Context, orgID uuid.UUID, runID *uuid.UUID, markdown string) (string, []string) {
+	body, notes := r.drawIllustrations(ctx, orgID, runID, markdown)
+	body, more := r.drawDiagrams(ctx, orgID, runID, body)
+	return body, append(notes, more...)
+}
+
+func (r *Runner) drawIllustrations(ctx context.Context, orgID uuid.UUID, runID *uuid.UUID, markdown string) (string, []string) {
 	matches := illustrationFence.FindAllStringSubmatchIndex(markdown, -1)
 	if len(matches) == 0 {
 		return markdown, nil
@@ -796,10 +812,9 @@ func (r *Runner) drawFigure(ctx context.Context, orgID uuid.UUID, runID *uuid.UU
 			return img.URL, ""
 		}
 	}
-	// A flow or a hub is drawn as a diagram lettered here, over a picture with
-	// no words when an image model is free: ERNIE misspelt and repeated the
-	// labels it was asked to letter. A table or prose has no scene, and needs
-	// a model that letters.
+	// A flow or a hub is drawn as a diagram lettered here: ERNIE misspelt and
+	// repeated the labels it was asked to letter. A table or prose has no
+	// scene, and needs a model that letters.
 	scene, ok := figureScene(kind, description)
 	if r.covers == nil {
 		return "", note
@@ -807,8 +822,12 @@ func (r *Runner) drawFigure(ctx context.Context, orgID uuid.UUID, runID *uuid.UU
 	if !ok {
 		return "", note + "; it is not a list of steps or parts to draw as a diagram"
 	}
+	// A wordless picture goes under it only on a ring whose sole model is
+	// ERNIE. Where a lettering model (Gemini) was asked and failed, the clean
+	// diagram is the fallback: asking the same service again fails the same
+	// way, and then ERNIE spends six minutes on art that read as clutter.
 	var art image.Image
-	if r.canIllustrate() {
+	if r.canIllustrate() && !r.canLetterImages() {
 		var err error
 		if art, _, err = r.drawArt(ctx, orgID, runID, scene, figureAccent, "blog_inline"); err != nil && r.logger != nil {
 			r.logger.Warn("blog: figure picture failed; drawing its diagram alone", zap.Error(err))

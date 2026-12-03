@@ -63,18 +63,31 @@ func TestIllustrateBody_FigureLinksAreAbsolute(t *testing.T) {
 	}
 }
 
-// A lettering model that fails is asked once more, for a picture with no words
-// under the figure's diagram, and the diagram alone still leaves the article
-// its figure when that fails too.
+// A lettering model (Gemini) that fails leaves the article the figure's clean
+// diagram. It is not asked again for a picture under it: that fails the same
+// way, and then ERNIE spends minutes on art that read as clutter.
 func TestIllustrateBody_FallsBackToDiagram(t *testing.T) {
 	gpu := &fakeIllustrator{enabled: true, failAfter: -1}
 	r := testRunner(gpu).WithCoverStore(newMemCovers())
 	out, notes := r.illustrateBody(context.Background(), uuid.New(), nil,
 		"The API gateway fronts the auth, orders and billing services, backed by Postgres and a Redis cache.\n\n"+
 			"```illustration architecture\nAPI gateway: auth service, orders service, billing service, Postgres, Redis cache\n```\n")
-	if len(gpu.calls) != 2 || gpu.calls[0].Text != imagegen.TextLabels || !gpu.calls[1].NoText ||
+	if len(gpu.calls) != 1 || gpu.calls[0].Text != imagegen.TextLabels ||
 		len(notes) != 0 || !strings.Contains(out, "]("+imagestore.URLPrefix) {
 		t.Fatalf("calls=%d notes=%v out=%s", len(gpu.calls), notes, out)
+	}
+}
+
+// The image service makes one try per request, so ERNIE's picture under a
+// figure that came back with a stray word is redrawn here, once.
+func TestIllustrateBody_ErniePictureWithWordsIsRedrawnOnce(t *testing.T) {
+	ernie := &captionIllustrator{fakeIllustrator{enabled: true, provider: "mflux", model: "ernie-image-turbo", wordsOnce: true}}
+	r := testRunner(ernie).WithCoverStore(newMemCovers())
+	out, _ := r.illustrateBody(context.Background(), uuid.New(), nil,
+		"Traces reach AWS X-Ray, which feeds monitoring and resource allocation.\n\n"+
+			"```illustration flow\nTraces → AWS X-Ray → Monitoring → Resource allocation\n```\n")
+	if len(ernie.calls) != 2 || !ernie.calls[0].NoText || !ernie.calls[1].NoText || !strings.Contains(out, "]("+imagestore.URLPrefix) {
+		t.Fatalf("want the picture drawn again under the figure: calls=%d\n%s", len(ernie.calls), out)
 	}
 }
 

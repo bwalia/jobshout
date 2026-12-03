@@ -120,10 +120,10 @@ const (
 	// CoverStyleDiagram draws the article's idea as a vector diagram in the
 	// house style. No GPU or provider: it only needs the cover store.
 	CoverStyleDiagram = "diagram"
-	// CoverStylePicture asks the image service for a picture of the article's
-	// idea with its labels lettered, which needs a model that letters text
-	// (Nano Banana, ERNIE-Image). Without one the cover is the diagram: a
-	// picture whose labels are gibberish is worse than either.
+	// CoverStylePicture has a model that letters labels (Gemini) draw the
+	// whole cover. Without one, or when it fails, the cover is the card: a
+	// picture whose labels are gibberish is worse, and ERNIE's wordless art
+	// under the diagram read as clutter on prod.
 	CoverStylePicture = "picture"
 	// CoverStyleCard sets the article's figure and point in large type with
 	// its trend or steps beside them (cover_card.go). Like the diagram it
@@ -131,8 +131,11 @@ const (
 	CoverStyleCard = "card"
 )
 
+// cardCovers reports whether a cover drawn here is the card: the card style,
+// and the picture style when its model cannot draw.
 func (r *Runner) cardCovers() bool {
-	return strings.EqualFold(strings.TrimSpace(r.cfg.CoverStyle), CoverStyleCard)
+	style := strings.TrimSpace(r.cfg.CoverStyle)
+	return strings.EqualFold(style, CoverStyleCard) || strings.EqualFold(style, CoverStylePicture)
 }
 
 func (r *Runner) coverPictures() bool {
@@ -146,9 +149,9 @@ func (r *Runner) canDrawCover() bool {
 }
 
 // drawCover gives a its cover in the configured style. A picture that fails —
-// no model free, or words in a picture meant to have none — becomes the
-// diagram of the same scene alone, which still letters it exactly: a redraw
-// would otherwise keep the old cover, typos and all.
+// no model that letters, or one that is down or out of quota — becomes the
+// card of the same scene, which still letters it exactly: a redraw would
+// otherwise keep the old cover, typos and all.
 func (r *Runner) drawCover(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle) error {
 	err := r.drawCoverImage(ctx, orgID, a)
 	if err == nil {
@@ -163,42 +166,29 @@ func (r *Runner) drawCoverImage(ctx context.Context, orgID uuid.UUID, a *Generat
 		if err == nil || r.covers == nil {
 			return err
 		}
-		a.CoverNote = "the cover is its diagram alone: " + truncateRunes(err.Error(), 200)
+		a.CoverNote = "the cover is the typeset card: " + truncateRunes(err.Error(), 200)
 		if r.logger != nil {
-			r.logger.Warn("blog: cover picture failed; drawing its diagram",
+			r.logger.Warn("blog: cover picture failed; typesetting the card",
 				zap.String("title", a.Title), zap.Error(err))
 		}
 	}
 	return r.storeDiagramCover(ctx, orgID, a)
 }
 
-// pictureCover draws a's cover as a picture. A hosted model that letters
-// labels (Gemini, OpenAI) draws it whole. Otherwise, or when that fails, a
-// picture with no words goes under the cover's diagram, which letters the
-// words itself: ERNIE misspelt a five-step cover three times in three on int.
+// pictureCover has a model that letters labels (Gemini) draw a's cover whole.
+// There is no picture without one: ERNIE misspelt a five-step cover three
+// times in three on int, and its wordless art under a diagram was clutter.
 func (r *Runner) pictureCover(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle) error {
-	if r.canLetterImages() {
-		err := r.generateCover(ctx, orgID, a)
-		if err == nil || r.covers == nil {
-			return err
-		}
-		if r.logger != nil {
-			r.logger.Warn("blog: lettered cover failed; drawing its diagram over a picture",
-				zap.String("title", a.Title), zap.Error(err))
-		}
+	if !r.canLetterImages() {
+		return errors.New("no image model that letters labels is configured")
 	}
-	return r.storeSceneCover(ctx, orgID, a, true)
+	return r.generateCover(ctx, orgID, a)
 }
 
-// storeDiagramCover draws a's cover diagram and records it as a's cover. The
-// scene is kept as the prompt, so the article shows what was drawn and why.
+// storeDiagramCover draws a's cover as the card, or the diagram in the
+// diagram style, and records it as a's cover. The scene is kept as the
+// prompt, so the article shows what was drawn and why.
 func (r *Runner) storeDiagramCover(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle) error {
-	return r.storeSceneCover(ctx, orgID, a, false)
-}
-
-// storeSceneCover is storeDiagramCover, over a picture with no words when
-// withArt is set.
-func (r *Runner) storeSceneCover(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle, withArt bool) error {
 	if r.covers == nil {
 		return errors.New("no image store is configured")
 	}
@@ -211,23 +201,15 @@ func (r *Runner) storeSceneCover(ctx context.Context, orgID uuid.UUID, a *Genera
 	if seed == "" {
 		seed = a.Title
 	}
-	var art image.Image
 	provider, drawnBy, artSeed := "diagram", "scene:"+string(scene.Layout), int64(0)
-	if withArt {
-		pic, drawn, err := r.drawArt(ctx, orgID, a.RunID, scene, accent, "blog_cover")
-		if err != nil {
-			return err
-		}
-		art, provider, drawnBy, artSeed = pic, drawn.Provider, drawn.Model+"+"+drawnBy, drawn.Seed
-	}
 	var img []byte
 	var err error
 	scale := 1.0
-	if art == nil && r.cardCovers() {
+	if r.cardCovers() {
 		img, err = drawCard(scene, a.Title, accent)
 		drawnBy, scale = "card", cardScale
 	} else {
-		img, err = drawSceneOn(art, scene, accent, seed)
+		img, err = drawSceneOn(nil, scene, accent, seed)
 	}
 	if err != nil {
 		return err
