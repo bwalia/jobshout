@@ -176,6 +176,10 @@ ai:
   # gateway. int is the ring where a cover is worth watching before the rest
   # follow.
   blogCoverImages: true
+  # As prod: Gemini draws the cover whole, and the card is its fallback. The
+  # image models need a billed GEMINI_API_KEY in jobshout/int/llm; with a
+  # free-tier key every picture answers 429 and covers stay the card.
+  blogCoverStyle: picture
 
 # ai.provider stays gemini (chat and auto-selection still exercise it), but the
 # heavy, long-running agents are pinned to Ollama: the shared Gemini free-tier
