@@ -156,6 +156,13 @@ ai:
   # jobshout/int/llm.
   claudeModel: "claude-sonnet-5-5"
   claudeModels: "claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5,claude-fable-5-2"
+  # OpenAI models in the picker and on Models & providers. OPENAI_API_KEY is
+  # borrowed from workstation-opsapi (jobshout-llm-opsapi). Every model listed
+  # answered on /v1/chat/completions, the endpoint the client uses; gpt-5.5-pro
+  # and gpt-5-mini did not, so they are left out. Without this list the
+  # picker falls back to the built-in gpt-4o-era set.
+  openaiModel: "gpt-5.4-mini"
+  openaiModels: "gpt-5.4-mini,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6.1-sol,gpt-5.5,gpt-5.4,gpt-5.4-nano"
   ollamaBaseURL: "https://ollama.workstation.co.uk"
   ollamaModel: "llama3.1:8b"
   # Chat stays on Ollama whatever ai.provider is (NewChatInner).
@@ -183,6 +190,9 @@ ai:
   # (CLAUDE_API_KEY) need only their keys there. Midjourney stays disabled.
   fluxHost: "bfl"
   fluxModel: "flux-2-pro"
+  # OpenAI Images: the chart default gpt-image-1 is refused for this key;
+  # gpt-image-2 generates. Gemini stays the default image provider.
+  imageOpenaiModel: "gpt-image-2"
   imageTimeout: "30m"
   # On. images.workstation.co.uk is registered on the edge behind the JWT
   # gateway. int is the ring where a cover is worth watching before the rest
