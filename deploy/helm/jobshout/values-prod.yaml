@@ -45,6 +45,14 @@ ai:
   claudeBaseURL: "https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic"
   claudeModel: "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
   claudeModels: "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+  # Image settings as on int, without keys: FLUX needs BFL_API_KEY and OpenAI
+  # Images OPENAI_API_KEY in jobshout/prod/llm before their cards turn
+  # Available. Claude AI images and drawings use the Bedrock key above.
+  openaiModel: "gpt-5.4-mini"
+  openaiModels: "gpt-5.4-mini,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6.1-sol,gpt-5.5,gpt-5.4,gpt-5.4-nano"
+  imageOpenaiModel: "gpt-image-2"
+  fluxHost: "bfl"
+  fluxModel: "flux-2-pro"
   blogProseNumCtx: 16384
 
 api:
