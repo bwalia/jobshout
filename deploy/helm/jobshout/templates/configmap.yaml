@@ -56,6 +56,8 @@ data:
   COVER_STYLE_PRESET: {{ .Values.ai.coverStylePreset | default "" | quote }}
   IMAGE_ALT_MODEL: {{ .Values.ai.imageAltModel | default "" | quote }}
   IMAGE_FALLBACK_ORDER: {{ .Values.ai.imageFallbackOrder | default "gemini,flux" | quote }}
+  # Image models that paint the prompts Claude writes (claude-art provider).
+  IMAGE_CLAUDE_ART_RENDERERS: {{ .Values.ai.imageClaudeArtRenderers | default "gemini,openai,flux" | quote }}
   GEMINI_BASE_URL: {{ .Values.ai.geminiBaseURL | default "https://generativelanguage.googleapis.com" | quote }}
   # GEMINI_API_KEY also registers Gemini as an LLM provider: used when
   # LLM_PROVIDER is "gemini" or an agent's model_provider is. This is its

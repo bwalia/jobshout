@@ -256,6 +256,9 @@ ai:
   midjourneyEnabled: false
   midjourneyApiUrl: ""
   imageFallbackOrder: "gemini,flux"
+  # Claude-directed images (provider claude-art, needs CLAUDE_API_KEY): Claude
+  # writes the prompt, the first of these that is configured paints it.
+  imageClaudeArtRenderers: "gemini,openai,flux"
   # Picture-cover art style (replaces the built-in one) and the Ollama vision
   # model that writes cover alt text. Both optional.
   coverStylePreset: ""

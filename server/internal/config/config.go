@@ -149,6 +149,10 @@ type Config struct {
 	// ImageFallbackOrder lists providers tried, in order, after the chosen one
 	// fails or is rate limited (IMAGE_FALLBACK_ORDER, comma-separated).
 	ImageFallbackOrder []string
+	// ImageClaudeArtRenderers are the image providers, in order, that paint
+	// the prompt Claude writes for the claude-art provider
+	// (IMAGE_CLAUDE_ART_RENDERERS, comma-separated).
+	ImageClaudeArtRenderers []string
 	// GeminiDefaultModel is the text model an agent gets when it names the
 	// gemini provider but no model. GEMINI_API_KEY also registers Gemini as an
 	// LLM provider; it is used only where an agent or run selects it.
@@ -394,6 +398,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("FLUX_HOST", "bfl")
 	viper.SetDefault("MIDJOURNEY_ENABLED", false)
 	viper.SetDefault("IMAGE_FALLBACK_ORDER", "gemini,flux")
+	viper.SetDefault("IMAGE_CLAUDE_ART_RENDERERS", "gemini,openai,flux")
 	// Off by default: a cover image costs 25 seconds of a shared GPU per
 	// article, and an operator should opt into spending that on every run.
 	viper.SetDefault("BLOG_COVER_IMAGES", false)
@@ -524,6 +529,8 @@ func Load() (*Config, error) {
 		DatabaseConnectTimeout: viper.GetDuration("DATABASE_CONNECT_TIMEOUT"),
 		AutoModelSelection:     viper.GetBool("AUTO_MODEL_SELECTION"),
 	}
+
+	cfg.ImageClaudeArtRenderers = csv(viper.GetString("IMAGE_CLAUDE_ART_RENDERERS"))
 
 	origins := viper.GetString("CORS_ORIGINS")
 	cfg.CORSOrigins = strings.Split(origins, ",")

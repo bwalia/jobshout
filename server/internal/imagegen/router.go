@@ -87,6 +87,25 @@ func NewRouter(cfg *config.Config) *Router {
 			cfg.ClaudeDefaultModel, cfg.ClaudeModels)
 	}
 
+	// Claude-directed art: Claude writes the prompt and a hosted image model
+	// paints it, so the result is a generated picture, not a drawing. It needs
+	// Claude and at least one renderer; like Claude drawings it is only used
+	// when chosen.
+	if cfg.ClaudeAPIKey != "" {
+		var renderers []Client
+		for _, name := range cfg.ImageClaudeArtRenderers {
+			if rc, ok := r.clients[strings.TrimSpace(name)]; ok && name != ProviderClaude {
+				renderers = append(renderers, rc)
+			}
+		}
+		if len(renderers) > 0 {
+			base := strings.TrimSuffix(strings.TrimRight(cfg.ClaudeBaseURL, "/"), "/v1")
+			r.clients[ProviderClaudeArt] = NewClaudeArtClient(
+				llm.NewClaudeClient(base, cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel),
+				cfg.ClaudeDefaultModel, cfg.ClaudeModels, renderers)
+		}
+	}
+
 	// Midjourney is opt-in and only against a bridge the operator named.
 	if cfg.MidjourneyEnabled && cfg.MidjourneyAPIURL != "" {
 		r.clients[ProviderMidjourney] = NewMidjourneyClient(
@@ -347,6 +366,9 @@ func (r *Router) CanLetter(need TextNeed) bool {
 
 // clientLetters reports whether c's default model letters need's text.
 func clientLetters(c Client, need TextNeed) bool {
+	if l, ok := c.(interface{ Letters(TextNeed) bool }); ok {
+		return l.Letters(need)
+	}
 	model := ""
 	if d, ok := c.(interface{ DefaultModel() string }); ok {
 		model = d.DefaultModel()
@@ -552,6 +574,8 @@ func buildStatuses(cfg *config.Config, clients map[string]Client) []ProviderStat
 		st(ProviderOpenAI, "OpenAI Images", cfg.ImageOpenAIModel, "Set OPENAI_API_KEY"),
 		st(ProviderMFlux, "Workstation (mflux)", cfg.ImageDefaultModel, "Set IMAGE_BASE_URL"),
 		st(ProviderClaude, "Claude (vector drawings)", cfg.ClaudeDefaultModel, "Set CLAUDE_API_KEY"),
+		st(ProviderClaudeArt, "Claude (AI images)", cfg.ClaudeDefaultModel,
+			"Set CLAUDE_API_KEY and one of IMAGE_CLAUDE_ART_RENDERERS (Gemini, OpenAI or FLUX)"),
 	}
 }
 
