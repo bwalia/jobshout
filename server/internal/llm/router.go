@@ -242,7 +242,7 @@ func (r *Router) EnableOllamaFallback(model string, logger *zap.Logger) {
 // unavailable. Auth and bad-request errors never fall back — another provider
 // would fail them too.
 func (r *Router) ollamaFallbackFor(ctx context.Context, provider string, err error) (Client, bool) {
-	if !r.ollamaFallback || err == nil {
+	if !r.ollamaFallback || err == nil || IsNoFallback(err) {
 		return nil, false
 	}
 	if NormalizeProvider(provider) == "ollama" {

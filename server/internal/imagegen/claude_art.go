@@ -192,3 +192,6 @@ func cleanArtPrompt(s string) string {
 	}
 	return strings.Trim(s, "\"“” \n")
 }
+
+// Renderers are the clients that paint this client's prompts, in order.
+func (c *ClaudeArtClient) Renderers() []Client { return c.renderers }

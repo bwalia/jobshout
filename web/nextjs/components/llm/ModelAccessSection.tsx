@@ -43,6 +43,15 @@ const IMAGE_PROVIDERS: Record<string, string[]> = {
   flux: ["flux"],
 };
 
+/**
+ * What an image entry draws. Claude has two image providers listing the same
+ * Claude models: without this they read as duplicates.
+ */
+const IMAGE_KIND_LABEL: Record<string, string> = {
+  claude: "vector drawing",
+  "claude-art": "AI image",
+};
+
 const KEY_PLACEHOLDER: Record<string, string> = {
   claude: "sk-ant-…",
   openai: "sk-…",
@@ -62,7 +71,7 @@ export function decisionLabel(d: AccessDecision | undefined, plans: Plan[]): str
   if (d.allowed) {
     if (d.key_source === "customer") return "Your key";
     if (d.access_type === "free") return "Free";
-    if (d.bypassed) return "Platform admin";
+    if (d.bypassed) return "Included (internal access)";
     return "Included in your plan";
   }
   switch (d.reason) {
@@ -109,11 +118,11 @@ function EnforcementBadge({ mode }: { mode: ModelAccessState["enforcement"] }) {
       className="rounded-full bg-amber-100 px-2.5 py-1 text-2xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
       title={
         mode === "log"
-          ? "Locks are shown and recorded, but no model is blocked yet. Your own keys are already used where you chose them."
-          : "Access is not checked on this server."
+          ? "Subscription locks are shown and recorded, but those models still run for now. A provider on your own API key only ever uses your key."
+          : "The subscription check is off on this server. A provider on your own API key only ever uses your key."
       }
     >
-      {mode === "log" ? "Preview · nothing is blocked yet" : "Not enforced"}
+      {mode === "log" ? "Preview · subscription locks not enforced yet" : "Subscription check off"}
     </span>
   );
 }
@@ -135,7 +144,8 @@ function SubscriptionPanel({ state }: { state: ModelAccessState }) {
   };
 
   let status: string;
-  if (state.internal_org) status = "Platform admin organization: every built-in model is included.";
+  if (state.internal_org)
+    status = "Internal organization: every built-in model is included on providers set to the JobShout subscription.";
   else if (current) {
     const end = sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString() : null;
     const verb = sub?.status === "canceled" ? "ends" : "renews";
@@ -209,7 +219,9 @@ function ProviderAccessCard({ access, state }: { access: ProviderAccess; state: 
     if (!access.has_key) source = { text: "No key saved: this provider's models are locked.", tone: "warn" };
     else if (access.key_status === "invalid") source = { text: "Your key was rejected: models are locked until you fix it.", tone: "warn" };
     else source = { text: `Using your ${name} key ••••${access.key_last4 ?? ""}`, tone: "ok" };
-  } else if (state.internal_org || state.subscription?.active) {
+  } else if (state.internal_org) {
+    source = { text: "Included (internal access) on JobShout's keys", tone: "ok" };
+  } else if (state.subscription?.active) {
     source = { text: "Using the JobShout subscription", tone: "ok" };
   } else {
     source = { text: "Needs a JobShout subscription, or your own key", tone: "warn" };
@@ -265,7 +277,7 @@ function ProviderAccessCard({ access, state }: { access: ProviderAccess; state: 
               >
                 {locked ? <Lock className="h-3 w-3" aria-label="Locked" /> : <Check className="h-3 w-3" aria-hidden />}
                 <span>{it.model}</span>
-                {it.kind === "image" && <span className="opacity-70">image</span>}
+                {it.kind === "image" && <span className="opacity-70">{IMAGE_KIND_LABEL[it.provider] ?? "image"}</span>}
                 {d && <span className="font-medium">· {decisionLabel(d, state.plans)}</span>}
               </li>
             );

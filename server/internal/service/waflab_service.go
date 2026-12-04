@@ -15,6 +15,7 @@ import (
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/securityreport"
+	"github.com/jobshout/server/internal/tools"
 	"github.com/jobshout/server/internal/waflab"
 )
 
@@ -154,7 +155,7 @@ func (s *wafLabService) CreateRun(ctx context.Context, req model.CreateWAFLabRun
 	if maxRT <= 0 {
 		maxRT = 10 * time.Minute
 	}
-	runCtx, cancel := context.WithTimeout(context.Background(), maxRT)
+	runCtx, cancel := context.WithTimeout(tools.WithOrg(context.Background(), run.OrgID), maxRT)
 	s.mu.Lock()
 	s.cancels[run.ID] = cancel
 	s.mu.Unlock()

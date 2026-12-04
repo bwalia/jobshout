@@ -19,6 +19,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/model"
+	"github.com/jobshout/server/internal/tools"
 )
 
 const (
@@ -105,7 +106,7 @@ func (s *Service) StartEval(ctx context.Context, orgID, userID uuid.UUID, models
 }
 
 func (s *Service) runEval(e model.MetaLeadEval, cases []model.MetaLead) {
-	ctx, cancel := context.WithTimeout(context.Background(), evalTimeout)
+	ctx, cancel := context.WithTimeout(tools.WithOrg(context.Background(), e.OrgID), evalTimeout)
 	defer cancel()
 	rows := make([]model.MetaLeadEvalRow, len(e.Models))
 	var wg sync.WaitGroup

@@ -264,9 +264,10 @@ func (r *Router) Generate(ctx context.Context, provider string, req GenerateRequ
 	if r.preferGemini(provider, req.Model) {
 		tried[ProviderGemini], tried[ProviderMFlux] = true, true
 	}
+	skip := skipFrom(ctx)
 	for _, name := range r.fallbackOrder {
 		c, ok := r.clients[name]
-		if !ok || tried[name] || !clientLetters(c, req.Text) {
+		if !ok || tried[name] || !clientLetters(c, req.Text) || skip(name) {
 			continue
 		}
 		tried[name] = true
@@ -636,11 +637,72 @@ func (r *Router) KeyedClient(provider, apiKey string) (Client, error) {
 	case ProviderClaude:
 		return NewClaudeDrawClient(llm.NewClaudeClient("", apiKey, claudeModel), claudeModel, nil), nil
 	case ProviderClaudeArt:
-		art, ok := r.clients[ProviderClaudeArt].(*ClaudeArtClient)
-		if !ok {
-			return nil, fmt.Errorf("imagegen: Claude AI images are not configured on this server")
-		}
-		return NewClaudeArtClient(llm.NewClaudeClient("", apiKey, claudeModel), claudeModel, nil, art.renderers), nil
+		// Its renderers need keys of their own: build it with ClaudeArt.
+		return nil, fmt.Errorf("imagegen: Claude AI images are built per call (ClaudeArt)")
 	}
 	return nil, fmt.Errorf("imagegen: %s does not take an organization key", provider)
+}
+
+type skipKey struct{}
+
+// WithFallbackSkip makes Generate's fallback pass over the providers skip
+// names: an org's own-key providers, which must never run on the server's key.
+func WithFallbackSkip(ctx context.Context, skip func(provider string) bool) context.Context {
+	return context.WithValue(ctx, skipKey{}, skip)
+}
+
+func skipFrom(ctx context.Context) func(string) bool {
+	if f, ok := ctx.Value(skipKey{}).(func(string) bool); ok && f != nil {
+		return f
+	}
+	return func(string) bool { return false }
+}
+
+// ClaudeArtRenderers names the providers that paint Claude-directed art, in
+// order. Empty when Claude-directed art is not configured.
+func (r *Router) ClaudeArtRenderers() []string {
+	art, ok := r.clients[ProviderClaudeArt].(*ClaudeArtClient)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(art.renderers))
+	for _, c := range art.renderers {
+		out = append(out, c.Provider())
+	}
+	return out
+}
+
+// ClaudeArt builds Claude-directed art for one call: director writes the
+// prompt (nil: the server's Claude) and renderers paint it. The caller picks
+// each renderer's key, so a call never paints on a key it may not use.
+func (r *Router) ClaudeArt(director llm.Client, directorModel string, renderers []Client) (Client, error) {
+	art, ok := r.clients[ProviderClaudeArt].(*ClaudeArtClient)
+	if !ok {
+		return nil, fmt.Errorf("imagegen: Claude AI images are not configured on this server")
+	}
+	if len(renderers) == 0 {
+		return nil, fmt.Errorf("imagegen: no image model this organization may use can paint Claude's prompt")
+	}
+	if director == nil {
+		return NewClaudeArtClient(art.gen, art.defaultModel, art.models, renderers), nil
+	}
+	return NewClaudeArtClient(director, directorModel, nil, renderers), nil
+}
+
+// OrgClaudeModel is the Claude model an org's own Anthropic key directs with:
+// the server's default, unless that is a Bedrock id ("" = the client's own).
+func (r *Router) OrgClaudeModel() string {
+	if r == nil || r.cfg == nil || strings.Contains(r.cfg.ClaudeDefaultModel, "anthropic.") {
+		return ""
+	}
+	return r.cfg.ClaudeDefaultModel
+}
+
+// Client is the server's client for provider, if it has one.
+func (r *Router) Client(provider string) (Client, bool) {
+	if r == nil {
+		return nil, false
+	}
+	c, ok := r.clients[provider]
+	return c, ok
 }

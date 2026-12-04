@@ -16,6 +16,7 @@ import (
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/secretsrot"
+	"github.com/jobshout/server/internal/tools"
 )
 
 var (
@@ -128,7 +129,7 @@ func (s *linuxPatchService) CreateRun(ctx context.Context, req model.CreateLinux
 	if err := s.repo.Create(ctx, run); err != nil {
 		return nil, err
 	}
-	runCtx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(tools.WithOrg(context.Background(), run.OrgID))
 	s.mu.Lock()
 	s.cancels[run.ID] = cancel
 	s.mu.Unlock()

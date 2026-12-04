@@ -16,6 +16,7 @@ import (
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/tools"
 )
 
 // ErrCourseRunNotFound is returned when a run is missing or belongs to another org.
@@ -162,7 +163,7 @@ func (s *courseService) CreateRun(ctx context.Context, req model.CreateCourseRun
 // launch starts run's current attempt from state. If the server began
 // shutting down in the meantime, the run is handed back for the next server.
 func (s *courseService) launch(run *model.CourseRun, state course.State) bool {
-	runCtx, cancel := context.WithCancelCause(context.Background())
+	runCtx, cancel := context.WithCancelCause(tools.WithOrg(context.Background(), run.OrgID))
 	runCtx, cancelTimeout := context.WithTimeoutCause(runCtx, s.budget(run, state), errCourseTimedOut)
 
 	s.mu.Lock()

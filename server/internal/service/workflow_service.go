@@ -11,6 +11,7 @@ import (
 	"github.com/jobshout/server/internal/executor"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/tools"
 	wfengine "github.com/jobshout/server/internal/workflow"
 )
 
@@ -188,7 +189,7 @@ func (s *workflowService) Execute(ctx context.Context, wfID uuid.UUID, orgID uui
 
 	// Execute asynchronously so the HTTP handler can return immediately with
 	// the run record, and callers can poll GET /runs/{id} for the result.
-	go s.runAsync(context.Background(), wf, run, input)
+	go s.runAsync(tools.WithOrg(context.Background(), run.OrgID), wf, run, input)
 
 	return run, nil
 }

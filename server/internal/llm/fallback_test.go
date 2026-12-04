@@ -94,3 +94,23 @@ func TestForWithFallback(t *testing.T) {
 		t.Fatalf("ForWithFallback client should fall back to ollama, got %q", resp.Content)
 	}
 }
+
+// A call on a customer's own key, or one the org was refused, is never
+// retried on the server's Ollama.
+func TestOllamaFallback_NotForNoFallbackErrors(t *testing.T) {
+	r := fallbackRouter(noFallbackClient{failing{"gemini", ErrProviderRateLimited}})
+	_, err := r.Routed("gemini").Generate(context.Background(), GenerateRequest{})
+	if err == nil || !IsNoFallback(err) {
+		t.Fatalf("want the marked error back, got %v", err)
+	}
+	if !errors.Is(err, ErrProviderRateLimited) {
+		t.Fatal("marking hid the cause")
+	}
+}
+
+type noFallbackClient struct{ failing }
+
+func (c noFallbackClient) Generate(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
+	_, err := c.failing.Generate(ctx, req)
+	return nil, NoFallback(err)
+}

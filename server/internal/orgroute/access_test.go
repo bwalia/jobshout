@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jobshout/server/internal/llm"
+	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 )
 
@@ -82,13 +83,30 @@ func TestAccess_RoutesEnvCallsByDecision(t *testing.T) {
 	}
 }
 
-func TestAccess_NoOrgSkipsTheCheck(t *testing.T) {
+// A call with no org is the server's own: it is still put to the access
+// check (which logs it and returns the platform key) so a call that lost its
+// org is visible, and it runs on the platform client.
+func TestAccess_NoOrgIsCheckedAsTheServers(t *testing.T) {
 	platform := &namedClient{name: "claude"}
-	res := NewResolver(emptyStore{}, Options{Access: func(context.Context, uuid.UUID, string, string) (llm.Client, string, error) {
-		t.Fatal("access asked for a call with no org")
-		return nil, "", nil
+	var asked uuid.UUID = uuid.New()
+	res := NewResolver(emptyStore{}, Options{Access: func(_ context.Context, org uuid.UUID, _, _ string) (llm.Client, string, error) {
+		asked = org
+		return nil, "platform", nil
 	}})
 	if _, err := res.Wrap(platform).Generate(context.Background(), llm.GenerateRequest{}); err != nil || platform.calls != 1 {
 		t.Fatalf("err=%v calls=%d", err, platform.calls)
+	}
+	if asked != uuid.Nil {
+		t.Fatalf("asked for org %s, want none", asked)
+	}
+}
+
+// Chat, intent, research and the other API-driven calls carry the signed-in
+// user's org only on the request context: it must reach the access check.
+func TestOrgFromContext_RequestOrg(t *testing.T) {
+	want := uuid.New()
+	ctx := context.WithValue(context.Background(), middleware.ContextKeyOrgID, want.String())
+	if got, ok := OrgFromContext(ctx); !ok || got != want {
+		t.Fatalf("got %s %v", got, ok)
 	}
 }

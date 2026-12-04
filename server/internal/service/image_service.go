@@ -38,13 +38,17 @@ type ImageService struct {
 
 // ImageAccess is the model-access check for image calls (entitlement).
 type ImageAccess interface {
-	// Gate returns a client on the org's own key when the org chose that,
-	// nil to use the server's providers, or an error when the org may not use
-	// the provider. keySource is "platform" or "customer".
+	// Gate returns a client built for this call (the org's own key, or
+	// Claude-directed art with the renderers the org may use), nil to use the
+	// server's providers, or an error when the org may not use the provider.
+	// keySource is "platform" or "customer".
 	Gate(ctx context.Context, orgID uuid.UUID, provider, model string) (client imagegen.Client, keySource string, err error)
 	// Failed reports a failed call on the org's own key, so a rejected key is
 	// marked invalid.
 	Failed(ctx context.Context, orgID uuid.UUID, provider string, err error)
+	// FallbackOK reports whether a failed call may be retried on provider's
+	// server client: never for a provider the org set to its own key.
+	FallbackOK(ctx context.Context, orgID uuid.UUID, provider string) bool
 }
 
 // WithAccess installs the model-access check.
@@ -174,7 +178,7 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 		}
 	}
 	if own != nil {
-		// The org's own key: this provider only, no fallback to the server's.
+		// Built for this call: this provider only, no fallback to the server's.
 		if err := genReq.Normalize(); err != nil {
 			return nil, err
 		}
@@ -184,7 +188,14 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 			return nil, err
 		}
 	} else {
-		resp, err = s.router.Generate(ctx, req.Provider, genReq)
+		genCtx := ctx
+		if s.access != nil && req.OrgID != uuid.Nil {
+			// The fallback order never reaches a provider on the org's own key.
+			genCtx = imagegen.WithFallbackSkip(ctx, func(p string) bool {
+				return !s.access.FallbackOK(ctx, req.OrgID, p)
+			})
+		}
+		resp, err = s.router.Generate(genCtx, req.Provider, genReq)
 		if err != nil {
 			return nil, err
 		}

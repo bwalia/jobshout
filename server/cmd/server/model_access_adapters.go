@@ -25,7 +25,8 @@ func textAccess(svc *entitlement.Service, decorate func(llm.Client) llm.Client) 
 	return func(ctx context.Context, orgID uuid.UUID, provider, modelName string) (llm.Client, string, error) {
 		d, err := svc.Gate(ctx, orgID, entitlement.KindText, provider, modelName)
 		if err != nil {
-			return nil, "", err
+			// Refused: no fallback may answer it on the server's keys.
+			return nil, "", llm.NoFallback(err)
 		}
 		if d.KeySource != entitlement.KeyCustomer {
 			return nil, string(entitlement.KeyPlatform), nil
@@ -34,7 +35,7 @@ func textAccess(svc *entitlement.Service, decorate func(llm.Client) llm.Client) 
 			ProviderType: provider, APIKey: d.APIKey, DefaultModel: modelName,
 		})
 		if err != nil {
-			return nil, "", fmt.Errorf("your %s key: %w", provider, err)
+			return nil, "", llm.NoFallback(fmt.Errorf("your %s key: %w", provider, err))
 		}
 		return &keyedClient{Client: decorate(c), onErr: func(err error) {
 			svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindText, provider, err)
@@ -43,7 +44,7 @@ func textAccess(svc *entitlement.Service, decorate func(llm.Client) llm.Client) 
 }
 
 // keyedClient is a client on an org's own key: a rejected key is reported so
-// it is marked invalid.
+// it is marked invalid, and a failure is never retried on the server's keys.
 type keyedClient struct {
 	llm.Client
 	onErr func(error)
@@ -53,6 +54,7 @@ func (c *keyedClient) Generate(ctx context.Context, req llm.GenerateRequest) (*l
 	resp, err := c.Client.Generate(ctx, req)
 	if err != nil {
 		c.onErr(err)
+		return resp, llm.NoFallback(err)
 	}
 	return resp, err
 }
@@ -68,6 +70,9 @@ func (a imageAccess) Gate(ctx context.Context, orgID uuid.UUID, provider, modelN
 	if err != nil {
 		return nil, "", err
 	}
+	if provider == imagegen.ProviderClaudeArt {
+		return a.claudeArt(ctx, orgID, d)
+	}
 	if d.KeySource != entitlement.KeyCustomer {
 		return nil, string(entitlement.KeyPlatform), nil
 	}
@@ -75,11 +80,99 @@ func (a imageAccess) Gate(ctx context.Context, orgID uuid.UUID, provider, modelN
 	if err != nil {
 		return nil, "", err
 	}
-	return c, string(entitlement.KeyCustomer), nil
+	return a.marking(ctx, orgID, provider, c), string(entitlement.KeyCustomer), nil
 }
 
-func (a imageAccess) Failed(ctx context.Context, orgID uuid.UUID, provider string, err error) {
-	a.svc.KeyFailed(ctx, orgID, entitlement.KindImage, provider, err)
+// claudeArt builds Claude-directed art for one call. Claude directs on the
+// key d chose; each renderer paints on the key its own provider's access
+// allows (the org's, or the server's in subscription mode), and a renderer
+// the org may not use is left out, so the picture never lands on a key the
+// org did not choose.
+func (a imageAccess) claudeArt(ctx context.Context, orgID uuid.UUID, d entitlement.Decision) (imagegen.Client, string, error) {
+	var renderers []imagegen.Client
+	var refused error
+	for _, name := range a.router.ClaudeArtRenderers() {
+		rd, err := a.svc.Gate(ctx, orgID, entitlement.KindImage, name, "")
+		switch {
+		case err != nil:
+			if refused == nil {
+				refused = err
+			}
+		case rd.KeySource == entitlement.KeyCustomer:
+			if c, err := a.router.KeyedClient(name, rd.APIKey); err == nil {
+				renderers = append(renderers, a.marking(ctx, orgID, name, c))
+			}
+		default:
+			if c, ok := a.router.Client(name); ok {
+				renderers = append(renderers, c)
+			}
+		}
+	}
+	if len(renderers) == 0 && refused != nil {
+		return nil, "", refused
+	}
+	var director llm.Client
+	source := string(entitlement.KeyPlatform)
+	if d.KeySource == entitlement.KeyCustomer {
+		director = &keyedClient{
+			Client: llm.NewClaudeClient("", d.APIKey, a.router.OrgClaudeModel()),
+			onErr: func(err error) {
+				a.svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindText, "claude", err)
+			},
+		}
+		source = string(entitlement.KeyCustomer)
+	}
+	c, err := a.router.ClaudeArt(director, a.router.OrgClaudeModel(), renderers)
+	if err != nil {
+		return nil, "", err
+	}
+	return c, source, nil
+}
+
+// marking wraps an image client on an org's key: a rejected key is marked
+// invalid for its own provider.
+func (a imageAccess) marking(ctx context.Context, orgID uuid.UUID, provider string, c imagegen.Client) imagegen.Client {
+	return &markingImageClient{Client: c, onErr: func(err error) {
+		a.svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindImage, provider, err)
+	}}
+}
+
+type markingImageClient struct {
+	imagegen.Client
+	onErr func(error)
+}
+
+func (c *markingImageClient) Generate(ctx context.Context, req imagegen.GenerateRequest) (*imagegen.GenerateResponse, error) {
+	resp, err := c.Client.Generate(ctx, req)
+	if err != nil {
+		c.onErr(err)
+	}
+	return resp, err
+}
+
+// DefaultModel and Letters forward what the router and Claude art ask of a
+// client, which embedding the interface would hide.
+func (c *markingImageClient) DefaultModel() string {
+	if d, ok := c.Client.(interface{ DefaultModel() string }); ok {
+		return d.DefaultModel()
+	}
+	return ""
+}
+
+func (c *markingImageClient) Letters(need imagegen.TextNeed) bool {
+	if l, ok := c.Client.(interface{ Letters(imagegen.TextNeed) bool }); ok {
+		return l.Letters(need)
+	}
+	return imagegen.Letters(c.Client.Provider(), c.DefaultModel(), need)
+}
+
+// Failed is a no-op: clients on an org's key mark their own key (marking).
+func (a imageAccess) Failed(context.Context, uuid.UUID, string, error) {}
+
+// FallbackOK reports whether a failed image call may be retried on
+// provider's server client for this org.
+func (a imageAccess) FallbackOK(ctx context.Context, orgID uuid.UUID, provider string) bool {
+	return a.svc.PlatformFallbackOK(ctx, orgID, entitlement.KindImage, provider)
 }
 
 // keyTester makes one cheap call with an org's key: a 16-token prompt for the
@@ -141,4 +234,39 @@ func testBFLKey(ctx context.Context, apiKey string) error {
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 	return fmt.Errorf("flux: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+}
+
+// accessEmbedder puts embeddings (knowledge ingestion, long-term memory)
+// through the model-access check: on the org's own OpenAI key when it chose
+// that, refused when that key is missing or rejected, never silently on ours.
+type accessEmbedder struct {
+	llm.Embedder
+	svc      *entitlement.Service
+	provider string
+}
+
+func (e *accessEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	orgID, _ := orgroute.OrgFromContext(ctx)
+	modelName := ""
+	if oe, ok := e.Embedder.(*llm.OpenAIEmbedder); ok {
+		modelName = oe.Model
+	}
+	d, err := e.svc.Gate(ctx, orgID, entitlement.KindText, e.provider, modelName)
+	if err != nil {
+		return nil, err
+	}
+	if d.KeySource != entitlement.KeyCustomer {
+		return e.Embedder.Embed(ctx, texts)
+	}
+	oe, ok := e.Embedder.(*llm.OpenAIEmbedder)
+	if !ok {
+		return nil, fmt.Errorf("embeddings: %s cannot run on an organization's own key", e.provider)
+	}
+	// The same model, so vectors stay comparable with the ones already stored.
+	own := llm.NewOpenAIEmbedder("", d.APIKey, oe.Model, oe.Dimensions())
+	vecs, err := own.Embed(ctx, texts)
+	if err != nil {
+		e.svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindText, e.provider, err)
+	}
+	return vecs, err
 }
