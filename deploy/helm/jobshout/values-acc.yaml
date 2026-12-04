@@ -109,14 +109,15 @@ vaultSecrets:
     data:
       - secretKey: CLAUDE_API_KEY
         property: ANTHROPIC_API_KEY
+      - secretKey: OPENAI_API_KEY
+        property: OPENAI_API_KEY
+  # Borrowed: JobShout int's Gemini key.
   - name: jobshout-llm-gemini
     store: wslvault-backend
     key: jobshout/int/llm
     data:
       - secretKey: GEMINI_API_KEY
         property: GEMINI_API_KEY
-      - secretKey: OPENAI_API_KEY
-        property: OPENAI_API_KEY
 
 insights:
   siteURL: "https://acc.jobshout.com"
