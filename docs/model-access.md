@@ -90,3 +90,65 @@ Set in Vault `jobshout/<ring>/billing`: `STRIPE_SECRET_KEY`,
 and `customer.subscription.created|updated|deleted`. A subscription becomes
 active only from a verified webhook; the checkout return page only says it is
 activating. Platform admins can also set a plan by hand.
+
+## Plan limits
+
+Each plan has a monthly allowance per scope of models on JobShout's key
+(table `plan_limits`, seeded by migration 000082). Calls count, not tokens,
+per calendar month (UTC): text from `usage_records`, images from
+`generated_images`, both where `key_source = 'platform'`. The most specific
+scope wins: a provider before `*`, then an exact model, the longest pattern,
+`*`.
+
+| Plan     | Text (per provider) | Opus / Fable | Images |
+|----------|---------------------|--------------|--------|
+| Pro      | 1,000               | (not in plan) | 100   |
+| Pro Plus | 3,000               | 300 each      | 300   |
+
+Own keys and internal orgs have no limit. A count that cannot be read lets the
+call through (the limit is fair use, not access control). Used up, the call is
+refused with `PLAN_LIMIT_REACHED` (402) carrying `limit`, `used` and
+`reset_at`, under the same enforcement mode as the rest. Counts are cached for
+30 seconds. `GET /api/v1/model-access/usage` returns the meters.
+
+## When a model call fails
+
+`internal/modelerr` turns any failure into a code and a plain message. The raw
+provider error is logged on the server and never returned.
+
+| Code | Meaning |
+|------|---------|
+| `PLAN_LIMIT_REACHED` | This month's allowance in the plan is used up (`reset_at`). |
+| `PROVIDER_QUOTA_EXCEEDED` | The provider account is out of credit. `own_key: true` = the org's own account. |
+| `RATE_LIMITED` | The provider is busy; `retry_after_seconds` when known. |
+| `MODEL_UNAVAILABLE` | Outage, timeout, or the provider is not set up here. |
+| `CONTENT_BLOCKED` | An image provider declined the prompt. |
+| `OWN_KEY_INVALID`, `SUBSCRIPTION_REQUIRED`, ... | Access denials, as before. |
+
+A passing rate limit is retried once, after the provider's Retry-After (at
+most 5 s), in `orgroute`. A quota that needs paying is not retried.
+
+`GET /api/v1/models/available-alternatives?kind=&provider=&model=&code=&limit=`
+lists up to `limit` (default 3) models of the same kind the org can use now:
+own-key providers only with a valid key, platform models only where JobShout
+has a key, the plan includes them and the allowance is not used up. After a
+provider-wide failure (rate limit, quota, outage, bad key) that provider's
+other models are left out. Order follows `MODEL_TIERS`
+(`tier=glob|glob;...`, best first; chart `ai.modelTiers`): the closest tier
+first, a better model before a weaker one. Nothing switches by itself; the
+client offers the list.
+
+## Chat on a chosen model
+
+`POST /chat/sessions/{id}/messages[/stream]` accepts `provider` and `model`.
+The turn then runs on that model through the access check, with no fallback
+to the chat's own model. A failure ends the turn with an `error` event whose
+`model_error` carries the code above.
+
+## Grok
+
+xAI Grok uses the OpenAI-compatible client (`https://api.x.ai`). Its models
+come from `GROK_DEFAULT_MODEL` / `GROK_MODELS` (chart `ai.grokModel` /
+`ai.grokModels`). Without `GROK_API_KEY` (or `XAI_API_KEY`) in Vault, Grok is
+listed for orgs on their own xAI key only, and is never offered as an
+alternative on JobShout's key.

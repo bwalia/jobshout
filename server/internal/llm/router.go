@@ -44,6 +44,8 @@ type Router struct {
 	// set it (<PROVIDER>_MODELS plus its default model). Nil in test routers,
 	// which then get the built-in lists.
 	configuredModels map[string][]ModelInfo
+	// keyless are providers listed for own keys only (no JobShout key).
+	keyless map[string]bool
 }
 
 // NewRouter builds a Router pre-populated with the configured LLM providers.
@@ -89,6 +91,23 @@ func NewRouter(cfg *config.Config) *Router {
 	if cfg.ClaudeAPIKey != "" {
 		r.clients["claude"] = NewClaudeClient(apiRoot(cfg.ClaudeBaseURL), cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel)
 		r.configuredModels["claude"] = ConfiguredModels("claude", cfg.ClaudeDefaultModel, cfg.ClaudeModels)
+	}
+
+	// xAI Grok serves the OpenAI chat-completions API. On JobShout's key when
+	// GROK_API_KEY is set; otherwise its models (GROK_MODELS) are still listed
+	// for orgs on their own xAI key, and a call on JobShout's key says Grok is
+	// not set up here rather than reaching xAI with no key.
+	grokBase := apiRoot(cfg.GrokBaseURL)
+	if grokBase == "" {
+		grokBase = "https://api.x.ai"
+	}
+	if cfg.GrokAPIKey != "" {
+		r.clients["grok"] = NewOpenAICompatibleClient("grok", grokBase, cfg.GrokAPIKey, cfg.GrokDefaultModel)
+		r.configuredModels["grok"] = ConfiguredModels("grok", cfg.GrokDefaultModel, cfg.GrokModels)
+	} else if len(cfg.GrokModels) > 0 || cfg.GrokDefaultModel != "" {
+		r.clients["grok"] = keylessClient{name: "grok", model: cfg.GrokDefaultModel}
+		r.keyless = map[string]bool{"grok": true}
+		r.configuredModels["grok"] = ConfiguredModels("grok", cfg.GrokDefaultModel, cfg.GrokModels)
 	}
 
 	// ─── Embedders ───────────────────────────────────────────────────────────
@@ -425,4 +444,40 @@ func (r *Router) registeredNames() []string {
 		names = append(names, n)
 	}
 	return names
+}
+
+// keylessClient stands in for a hosted provider JobShout has no key for: its
+// models are listed (an org may run them on its own key), and a call on
+// JobShout's key fails as not configured.
+type keylessClient struct{ name, model string }
+
+func (c keylessClient) Generate(context.Context, GenerateRequest) (*GenerateResponse, error) {
+	return nil, &ProviderError{Provider: c.name, Kind: ErrProviderNotConfigured,
+		Message: c.name + " is not set up on JobShout's account"}
+}
+func (c keylessClient) ProviderName() string { return c.name }
+func (c keylessClient) ModelName() string    { return c.model }
+
+// HasPlatformKey reports whether provider runs on JobShout's own key here.
+// Self-hosted Ollama always does.
+func (r *Router) HasPlatformKey(provider string) bool {
+	_, ok := r.clients[provider]
+	return ok && !r.keyless[provider]
+}
+
+type chatModelKey struct{}
+
+// ChatModel is a provider and model chosen for one chat turn.
+type ChatModel struct{ Provider, Model string }
+
+// WithChatModel runs the chat turn under ctx on provider/model instead of the
+// chat's own model.
+func WithChatModel(ctx context.Context, provider, model string) context.Context {
+	return context.WithValue(ctx, chatModelKey{}, ChatModel{Provider: NormalizeProvider(provider), Model: strings.TrimSpace(model)})
+}
+
+// ChatModelFrom is the model chosen with WithChatModel, if any.
+func ChatModelFrom(ctx context.Context) (ChatModel, bool) {
+	m, ok := ctx.Value(chatModelKey{}).(ChatModel)
+	return m, ok && m.Provider != ""
 }

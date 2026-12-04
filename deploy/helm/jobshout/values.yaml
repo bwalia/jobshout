@@ -260,15 +260,6 @@ ai:
   # writes the prompt, the first of these that is configured paints it.
   imageClaudeArtRenderers: "gemini,openai,flux"
 
-# Access to the built-in AI models: a JobShout subscription or the org's own
-# key, per provider (docs/model-access.md). enforce: off (no check), log
-# (decide and log, block nothing), on (deny). stripePrices maps plans to
-# Stripe price ids: "pro=price_...,pro_plus=price_...". STRIPE_SECRET_KEY,
-# STRIPE_WEBHOOK_SECRET and PLATFORM_ADMIN_EMAILS go in Vault
-# jobshout/<ring>/billing (secret jobshout-billing), never here.
-modelAccess:
-  enforce: "off"
-  stripePrices: ""
   # Picture-cover art style (replaces the built-in one) and the Ollama vision
   # model that writes cover alt text. Both optional.
   coverStylePreset: ""
@@ -276,6 +267,11 @@ modelAccess:
   # Text model for agents set to the gemini provider (same GEMINI_API_KEY).
   geminiModel: "gemini-flash-latest"
   geminiModels: ""
+  # xAI Grok: own-key only until a GROK_API_KEY is in Vault.
+  grokModel: "grok-4.7"
+  grokModels: ""
+  # "tier=glob|glob;tier=..." best first; empty uses the server's default.
+  modelTiers: ""
   imageBucket: "images"
   # Off by default: a cover costs roughly 25 seconds of a single shared GPU per
   # article, and that is a cost an operator should choose to pay. Image
@@ -318,6 +314,16 @@ modelAccess:
 # Same shape as image generation: one service on the Mac, every ring reaches it
 # over a JWT-gated public endpoint. Off by default — empty baseURL means the
 # feature is disabled without spending a timeout discovering that.
+# Access to the built-in AI models: a JobShout subscription or the org's own
+# key, per provider (docs/model-access.md). enforce: off (no check), log
+# (decide and log, block nothing), on (deny). stripePrices maps plans to
+# Stripe price ids: "pro=price_...,pro_plus=price_...". STRIPE_SECRET_KEY,
+# STRIPE_WEBHOOK_SECRET and PLATFORM_ADMIN_EMAILS go in Vault
+# jobshout/<ring>/billing (secret jobshout-billing), never here.
+modelAccess:
+  enforce: "off"
+  stripePrices: ""
+
 pentest:
   enabled: false
   baseURL: ""

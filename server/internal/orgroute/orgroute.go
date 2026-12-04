@@ -368,9 +368,13 @@ func (r *Resolver) callBuiltin(ctx context.Context, orgID uuid.UUID, client llm.
 	}
 	ctx = llm.WithKeySource(ctx, source)
 	if own != nil {
-		return own.Generate(ctx, req)
+		client = own
 	}
-	return client.Generate(ctx, req)
+	// A passing rate limit is retried once after a short wait; anything else
+	// (and a second rate limit) goes back to the caller.
+	return llm.RetryRateLimitedOnce(ctx, func() (*llm.GenerateResponse, error) {
+		return client.Generate(ctx, req)
+	})
 }
 
 func (c *orgClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {

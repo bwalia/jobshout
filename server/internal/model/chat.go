@@ -61,4 +61,9 @@ type SendChatMessageRequest struct {
 	// the machine value (e.g. a project UUID) and DisplayContent the label the
 	// user actually clicked. The agent always acts on Content.
 	DisplayContent string `json:"display_content,omitempty" validate:"omitempty,max=2000"`
+	// Provider and Model, when set, answer this turn instead of the chat's
+	// own model (Ask AI's picker). The model access check applies; a failure
+	// is reported, never silently answered by another model.
+	Provider string `json:"provider,omitempty" validate:"omitempty,max=50"`
+	Model    string `json:"model,omitempty" validate:"required_with=Provider,omitempty,max=200"`
 }

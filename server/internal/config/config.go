@@ -168,8 +168,16 @@ type Config struct {
 	StripeSecretKey     string
 	StripeWebhookSecret string
 	StripePrices        string
-	// GrokDefaultModel is the model an org's own xAI key is tested with.
+	// xAI Grok (OpenAI-compatible API). GROK_API_KEY (or XAI_API_KEY)
+	// registers Grok on JobShout's key; without it Grok is still listed, from
+	// GROK_MODELS, for orgs that use their own xAI key.
 	GrokDefaultModel string
+	GrokAPIKey       string
+	GrokBaseURL      string
+	GrokModels       []string
+	// ModelTiers orders "switch to another model" suggestions
+	// (MODEL_TIERS): "tier=glob|glob;tier=glob|...", best first.
+	ModelTiers string
 	// GeminiDefaultModel is the text model an agent gets when it names the
 	// gemini provider but no model. GEMINI_API_KEY also registers Gemini as an
 	// LLM provider; it is used only where an agent or run selects it.
@@ -555,6 +563,14 @@ func Load() (*Config, error) {
 	cfg.StripeWebhookSecret = viper.GetString("STRIPE_WEBHOOK_SECRET")
 	cfg.StripePrices = viper.GetString("STRIPE_PRICES")
 	cfg.GrokDefaultModel = viper.GetString("GROK_DEFAULT_MODEL")
+	_ = viper.BindEnv("GROK_API_KEY", "GROK_API_KEY", "XAI_API_KEY")
+	cfg.GrokAPIKey = viper.GetString("GROK_API_KEY")
+	cfg.GrokBaseURL = viper.GetString("GROK_BASE_URL")
+	cfg.GrokModels = csv(viper.GetString("GROK_MODELS"))
+	cfg.ModelTiers = viper.GetString("MODEL_TIERS")
+	if cfg.ModelTiers == "" {
+		cfg.ModelTiers = DefaultModelTiers
+	}
 
 	origins := viper.GetString("CORS_ORIGINS")
 	cfg.CORSOrigins = strings.Split(origins, ",")
@@ -589,3 +605,9 @@ const (
 	DefaultChatModelFallback = "llama3.1:8b"
 	DefaultChatNumCtx        = 16384
 )
+
+// DefaultModelTiers is MODEL_TIERS when unset: model families by capability,
+// best first. Alternatives in the same tier are suggested first.
+const DefaultModelTiers = "frontier=*opus*|*fable*|gpt-6*|*-pro*|grok-4*;" +
+	"balanced=*sonnet*|gpt-5.5|gpt-5.4|gemini-*pro*|gemini-flash-latest;" +
+	"fast=*haiku*|*mini*|*nano*|*flash*|*lite*"

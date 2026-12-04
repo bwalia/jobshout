@@ -294,7 +294,14 @@ func (c *OpenAIClient) send(ctx context.Context, body *openAIChatRequest) (int, 
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		err := fmt.Errorf("openai: unexpected status %d: %s", resp.StatusCode, string(rawBody))
+		// Classified like Claude and Gemini, so a rate limit, an exhausted
+		// quota and a rejected key can each be told apart.
+		msg := string(rawBody)
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		err := &ProviderError{Provider: c.ProviderName(), Kind: kindForStatus(resp.StatusCode),
+			Status: resp.StatusCode, Message: msg, RetryAfter: retryAfterHeader(resp.Header)}
 		attempt.end(err)
 		return resp.StatusCode, rawBody, err
 	}

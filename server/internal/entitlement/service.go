@@ -74,6 +74,10 @@ type Service struct {
 	plans    map[string]Plan
 	globalAt time.Time
 	orgs     map[uuid.UUID]cachedOrg
+
+	planLimits []Limit
+	limitsAt   time.Time
+	usage      map[string]cachedCount
 }
 
 type cachedOrg struct {
@@ -95,7 +99,7 @@ func NewService(store Store, mode Mode, adminEmails []string, logger *zap.Logger
 	}
 	return &Service{
 		store: store, mode: mode, adminEmails: emails, logger: logger,
-		ttl: 30 * time.Second, now: time.Now, orgs: map[uuid.UUID]cachedOrg{},
+		ttl: 30 * time.Second, now: time.Now, orgs: map[uuid.UUID]cachedOrg{}, usage: map[string]cachedCount{},
 	}
 }
 
@@ -139,10 +143,15 @@ func (s *Service) Invalidate(orgID uuid.UUID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if orgID == uuid.Nil {
-		s.globalAt = time.Time{}
+		s.globalAt, s.limitsAt = time.Time{}, time.Time{}
 		return
 	}
 	delete(s.orgs, orgID)
+	for k := range s.usage {
+		if strings.HasPrefix(k, orgID.String()+"|") {
+			delete(s.usage, k)
+		}
+	}
 }
 
 func (s *Service) global(ctx context.Context) ([]Rule, map[string]Plan, error) {
@@ -208,7 +217,8 @@ func (s *Service) Resolve(ctx context.Context, orgID uuid.UUID, kind Kind, provi
 	if err != nil {
 		return Decision{}, fmt.Errorf("model access could not be checked: %w", err)
 	}
-	return s.decide(rules, plans, st, kind, provider, model), nil
+	d := s.decide(rules, plans, st, kind, provider, model)
+	return s.applyLimit(ctx, orgID, st, kind, provider, model, d), nil
 }
 
 func (s *Service) decide(rules []Rule, plans map[string]Plan, st OrgState, kind Kind, provider, model string) Decision {
@@ -260,7 +270,7 @@ func (s *Service) ResolveForDisplay(ctx context.Context, orgID uuid.UUID, kind K
 	if err != nil {
 		return Decision{Allowed: true, KeySource: KeyPlatform, AccessType: AccessFree}
 	}
-	return s.decide(rules, plans, st, kind, provider, model)
+	return s.applyLimit(ctx, orgID, st, kind, provider, model, s.decide(rules, plans, st, kind, provider, model))
 }
 
 // CheckItem names a model to check.

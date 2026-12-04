@@ -12,6 +12,7 @@ import (
 
 	"github.com/jobshout/server/internal/chatagent"
 	"github.com/jobshout/server/internal/chatsvc"
+	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 )
@@ -189,7 +190,11 @@ func (h *ChatHandler) StreamMessage(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
-	_, err = h.svc.SendTurn(r.Context(), orgID, userID, sessionID, req.Content, req.DisplayContent, source, req.ConfirmationToken, writeEv)
+	ctx := r.Context()
+	if req.Provider != "" {
+		ctx = llm.WithChatModel(ctx, req.Provider, req.Model)
+	}
+	_, err = h.svc.SendTurn(ctx, orgID, userID, sessionID, req.Content, req.DisplayContent, source, req.ConfirmationToken, writeEv)
 	if err != nil {
 		writeEv(chatagent.Event{Type: chatagent.EventError, Error: "couldn't send that message"})
 	}

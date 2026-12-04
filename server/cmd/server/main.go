@@ -81,6 +81,7 @@ import (
 	"github.com/jobshout/server/internal/metalead"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
+	"github.com/jobshout/server/internal/modelerr"
 	"github.com/jobshout/server/internal/modelselect"
 	"github.com/jobshout/server/internal/orgroute"
 	"github.com/jobshout/server/internal/platformtools"
@@ -398,7 +399,9 @@ func main() {
 		logger.Info("llm: ollama fallback enabled for cloud providers",
 			zap.String("fallback_model", firstNonEmptyStr(cfg.OllamaFallbackModel, cfg.OllamaDefaultModel)))
 	}
-	chatClient := llm.NewChatClient(chatInner, cfg.ChatModel, cfg.ChatModelFallback, logger)
+	// WithRouter: a model chosen for one turn (Ask AI) runs through the
+	// router's access-checked clients.
+	chatClient := llm.NewChatClient(chatInner, cfg.ChatModel, cfg.ChatModelFallback, logger).WithRouter(llmRouter)
 	logger.Info("chat LLM client",
 		zap.String("model", llm.SanitizeChatModel(cfg.ChatModel)),
 		zap.String("fallback", llm.SanitizeChatFallback(cfg.ChatModelFallback)),
@@ -1362,7 +1365,8 @@ func main() {
 	llmProviderHandler := handler.NewLLMProviderHandler(llmProviderRepo, llmRouter, cfg.AutoModelSelection)
 	modelAccessHandler := handler.NewModelAccessHandler(accessSvc, modelAccessRepo,
 		billing.NewStripe(cfg.StripeSecretKey, cfg.StripeWebhookSecret, billing.ParsePrices(cfg.StripePrices)),
-		keyTester(cfg), cfg.FrontendBaseURL, logger)
+		keyTester(cfg), cfg.FrontendBaseURL, logger).
+		WithAlternatives(modelCatalog(llmRouter, imageRouter), modelerr.ParseTiers(cfg.ModelTiers))
 	llmProviderHandler.OnChange(orgResolver.Invalidate)
 	llmRoutingHandler := handler.NewLLMRoutingHandler(orgRoutingRepo, llmProviderRepo, orgResolver)
 	schedulerHandler := handler.NewSchedulerHandler(schedulerRepo)
@@ -1934,6 +1938,7 @@ func main() {
 			r.Route("/model-access", func(r chi.Router) {
 				r.Get("/", modelAccessHandler.Get)
 				r.Post("/check", modelAccessHandler.Check)
+				r.Get("/usage", modelAccessHandler.Usage)
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequirePermission(rbacSvc, model.PermOrgManage))
 					r.Put("/providers/{provider}/mode", modelAccessHandler.SetMode)
@@ -1942,6 +1947,8 @@ func main() {
 					r.Post("/providers/{provider}/test", modelAccessHandler.TestKey)
 				})
 			})
+			// Models of the same kind the org can use right now, after one failed.
+			r.Get("/models/available-alternatives", modelAccessHandler.Alternatives)
 			// Platform admins (PLATFORM_ADMIN_EMAILS) only; checked in the handler.
 			r.Route("/admin/model-access", func(r chi.Router) {
 				r.Put("/rules", modelAccessHandler.UpsertRule)

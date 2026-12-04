@@ -13,6 +13,7 @@ import (
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
+	"github.com/jobshout/server/internal/modelerr"
 	"github.com/jobshout/server/internal/platformtools"
 )
 
@@ -285,7 +286,14 @@ func (a *Agent) loop(ctx context.Context, req TurnRequest, meta map[string]any, 
 		maxIter = MaxIterations
 	}
 
-	caller, mode := turnCallerFor(a.client, a.logger)
+	// A model the user chose for this turn answers it, with no fallback.
+	client := a.client
+	if ft, ok := a.client.(interface {
+		ForTurn(context.Context) llm.Client
+	}); ok {
+		client = ft.ForTurn(ctx)
+	}
+	caller, mode := turnCallerFor(client, a.logger)
 	// Forward streamed content chunks to the client as they arrive. Content
 	// that precedes tool calls ("Let me check…") streams too — that is normal
 	// chat UX. The done event still carries the authoritative sanitised
@@ -308,10 +316,10 @@ func (a *Agent) loop(ctx context.Context, req TurnRequest, meta map[string]any, 
 	// Say who is answering before the first token. A slow model can leave the
 	// user staring at a spinner for minutes; the name is the difference
 	// between "it is broken" and "the 30B one is busy".
-	if named, ok := a.client.(llm.ModelNamed); ok {
+	if named, ok := client.(llm.ModelNamed); ok {
 		if name := named.ModelName(); name != "" {
 			modelName = name
-			emit(req.Stream, Event{Type: EventModel, Model: name, Provider: a.client.ProviderName()})
+			emit(req.Stream, Event{Type: EventModel, Model: name, Provider: client.ProviderName()})
 		}
 	}
 
@@ -321,6 +329,15 @@ func (a *Agent) loop(ctx context.Context, req TurnRequest, meta map[string]any, 
 
 		llmResp, err := caller.next(ctx, messages, defs, onToken)
 		if err != nil {
+			if chosen, ok := llm.ChatModelFrom(ctx); ok {
+				// A model the user picked: say why in plain words, with a code
+				// the client offers a way forward for. Details stay in the log.
+				me := modelerr.Normalize(err, chosen.Provider, chosen.Model)
+				modelerr.Log(a.logger, "chatagent: chosen model failed", err, me)
+				resp := failResponse(me.Message, start)
+				emit(req.Stream, Event{Type: EventError, Error: me.Message, ModelError: me})
+				return &TurnResult{Response: resp, Metadata: meta}, nil
+			}
 			resp := failResponse(HumaniseError(err), start)
 			emit(req.Stream, Event{Type: EventError, Error: resp.Message})
 			return &TurnResult{Response: resp, Metadata: meta}, nil
@@ -331,7 +348,7 @@ func (a *Agent) loop(ctx context.Context, req TurnRequest, meta map[string]any, 
 			// The fallback client swaps models mid-turn when the primary is
 			// unusable — tell the client so the label stops lying.
 			modelName = llmResp.Model
-			emit(req.Stream, Event{Type: EventModel, Model: modelName, Provider: a.client.ProviderName()})
+			emit(req.Stream, Event{Type: EventModel, Model: modelName, Provider: client.ProviderName()})
 		}
 
 		if len(llmResp.ToolCalls) == 0 {

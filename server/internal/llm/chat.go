@@ -23,6 +23,60 @@ type ChatFallbackClient struct {
 	primary  string
 	fallback string
 	logger   *zap.Logger
+	// router serves a turn whose model was chosen (WithChatModel).
+	router *Router
+}
+
+// ForTurn is the client a chat turn under ctx runs on: the model the user
+// chose (WithChatModel), through the router's access-checked clients, with no
+// fallback to another model; otherwise c itself.
+func (c *ChatFallbackClient) ForTurn(ctx context.Context) Client {
+	chosen, ok := ChatModelFrom(ctx)
+	if !ok || c.router == nil {
+		return c
+	}
+	client, err := c.router.For(chosen.Provider)
+	if err != nil {
+		return pinnedModel{Client: keylessClient{name: chosen.Provider, model: chosen.Model}, model: chosen.Model}
+	}
+	return pinnedModel{Client: client, model: chosen.Model}
+}
+
+// pinnedModel runs every call on one model; a failure is never retried on
+// another.
+type pinnedModel struct {
+	Client
+	model string
+}
+
+func (p pinnedModel) Generate(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
+	if p.model != "" {
+		req.Model = p.model
+	}
+	resp, err := p.Client.Generate(ctx, req)
+	return resp, NoFallback(err)
+}
+
+func (p pinnedModel) ModelName() string {
+	if p.model != "" {
+		return p.model
+	}
+	if n, ok := p.Client.(ModelNamed); ok {
+		return n.ModelName()
+	}
+	return ""
+}
+
+func (p pinnedModel) SupportsTools() bool {
+	tc, ok := p.Client.(ToolCapableClient)
+	return ok && tc.SupportsTools()
+}
+
+// WithRouter lets a chat turn run on a model the user chose (WithChatModel),
+// through router's clients and so through the access check.
+func (c *ChatFallbackClient) WithRouter(r *Router) *ChatFallbackClient {
+	c.router = r
+	return c
 }
 
 // NewChatInner builds the unwrapped chat generate client. For Ollama this is a
