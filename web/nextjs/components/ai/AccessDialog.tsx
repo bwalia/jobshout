@@ -6,6 +6,7 @@ import axios from "axios";
 import Link from "next/link";
 import { CreditCard, KeyRound, Loader2, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   checkModelAccess,
   MODEL_ACCESS_PAGE,
@@ -32,6 +33,8 @@ interface Props {
   onUnlocked: () => void;
   /** Called before leaving for Stripe, so the typed message survives the trip. */
   onLeave?: () => void;
+  /** Where focus goes when the pop-up closes (the message box). */
+  returnFocus?: () => void;
 }
 
 /**
@@ -40,7 +43,17 @@ interface Props {
  * message is kept by the caller and sent once access works. A centred dialog
  * on larger screens, a bottom sheet on phones.
  */
-export function AccessDialog({ open, onOpenChange, kind = "text", provider, model, decision, onUnlocked, onLeave }: Props) {
+export function AccessDialog({
+  open,
+  onOpenChange,
+  kind = "text",
+  provider,
+  model,
+  decision,
+  onUnlocked,
+  onLeave,
+  returnFocus,
+}: Props) {
   const qc = useQueryClient();
   const { data: state } = useModelAccess();
   const account = accountOf(provider);
@@ -84,6 +97,7 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
       }
       if (await recheck()) {
         setStatus(ACCESS_DIALOG.keyWorks);
+        toast.success(ACCESS_DIALOG.successKey(info.account));
         onUnlocked();
       } else {
         setError(ACCESS_DIALOG.keyRejected);
@@ -103,6 +117,7 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
       if (state?.subscription?.active && access?.access_mode === "own_key") {
         await setAccessMode(account, "platform_subscription");
         if (await recheck()) {
+          toast.success(ACCESS_DIALOG.successSubscription);
           onUnlocked();
           return;
         }
@@ -118,6 +133,10 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
 
   const canCheckout = !!state?.billing.checkout_enabled;
   const subscribed = !!state?.subscription?.active;
+  // Subscribed, but the model needs a higher plan.
+  const needsUpgrade = subscribed && decision?.reason === "PLAN_UPGRADE_REQUIRED";
+  // Subscribed and the plan covers it: the provider is just set to own key.
+  const canSwitch = subscribed && access?.access_mode === "own_key" && !needsUpgrade;
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -125,14 +144,20 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content
           data-testid="access-dialog"
+          onCloseAutoFocus={(e) => {
+            if (returnFocus) {
+              e.preventDefault();
+              returnFocus();
+            }
+          }}
           className="fixed inset-x-0 bottom-0 z-50 max-h-[90vh] overflow-y-auto rounded-t-2xl border border-border bg-card p-5 shadow-xl focus:outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:p-6"
         >
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border sm:hidden" aria-hidden />
           <div className="flex items-start justify-between gap-3">
             <div>
-              <Dialog.Title className="text-base font-semibold">{ACCESS_DIALOG.title(model)}</Dialog.Title>
+              <Dialog.Title className="text-base font-semibold">{ACCESS_DIALOG.title}</Dialog.Title>
               <Dialog.Description className="mt-1 text-sm text-muted-foreground">
-                {ACCESS_DIALOG.description}
+                {ACCESS_DIALOG.description(model)} {ACCESS_DIALOG.kept}
               </Dialog.Description>
             </div>
             <Dialog.Close
@@ -147,11 +172,14 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
             {/* JobShout subscription */}
             <section className="rounded-lg border border-border p-4" aria-labelledby="access-sub-title">
               <h3 id="access-sub-title" className="flex items-center gap-2 text-sm font-semibold">
-                <CreditCard className="h-4 w-4 text-primary" aria-hidden /> {ACCESS_DIALOG.subscriptionTitle}
+                <CreditCard className="h-4 w-4 text-primary" aria-hidden />{" "}
+                {subscribed ? ACCESS_DIALOG.subscriptionTitleSubscribed : ACCESS_DIALOG.subscriptionTitle}
               </h3>
-              <p className="mt-1 text-sm text-muted-foreground">{ACCESS_DIALOG.subscriptionBody(plan)}</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {needsUpgrade ? ACCESS_DIALOG.upgradeBody(plan, model) : ACCESS_DIALOG.subscriptionBody}
+              </p>
               <div className="mt-3">
-                {canCheckout || (subscribed && access?.access_mode === "own_key") ? (
+                {canSwitch || (canCheckout && !needsUpgrade) ? (
                   <button
                     type="button"
                     onClick={chooseSubscription}
@@ -159,7 +187,7 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
                     className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                   >
                     {busy === "sub" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-                    {ACCESS_DIALOG.subscriptionCheckout(plan)}
+                    {canSwitch ? ACCESS_DIALOG.switchToSubscription : ACCESS_DIALOG.subscriptionCta}
                   </button>
                 ) : (
                   <Link
@@ -167,7 +195,7 @@ export function AccessDialog({ open, onOpenChange, kind = "text", provider, mode
                     onClick={onLeave}
                     className="inline-flex rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
                   >
-                    {ACCESS_DIALOG.subscriptionCta}
+                    {needsUpgrade ? ACCESS_DIALOG.upgradeCta : ACCESS_DIALOG.subscriptionCta}
                   </Link>
                 )}
               </div>

@@ -13,8 +13,10 @@ import {
 import { toast } from "sonner";
 import { streamChatMessage } from "@/lib/api/chat";
 import { ModelErrorNotice } from "@/components/ai/ModelErrorNotice";
-import { pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
-import { MODEL_ERROR } from "@/lib/strings/ai";
+import { AccessDialog } from "@/components/ai/AccessDialog";
+import { ModelSelect, useTextModelAccess } from "@/components/ai/ModelSelect";
+import { lastModel, pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
+import { CHAT_ACCESS, MODEL_ERROR } from "@/lib/strings/ai";
 import type { ModelError } from "@/lib/types/model-access";
 import { useQueryClient } from "@tanstack/react-query";
 import { sessionTitle, type ChatMessage, type ChatResponse } from "@/lib/types/chat";
@@ -51,6 +53,15 @@ export function ChatPage({ className }: { className?: string }) {
   );
   const chosenRef = useRef<ChosenModel | null>(chosen);
   const [modelError, setModelError] = useState<ModelError | null>(null);
+  const modelAccess = useTextModelAccess(chosen);
+  // Only a chosen model can be refused: the chat's own model is free.
+  const noAccess = !!modelAccess.selected && modelAccess.blocked;
+  const [accessOpen, setAccessOpen] = useState(false);
+  // Dismissed: no more pop-ups on focus or typing, a note under the box instead.
+  const accessDismissedRef = useRef(false);
+  const [accessDismissed, setAccessDismissed] = useState(false);
+  const sendAfterUnlockRef = useRef(false);
+  const pickedRef = useRef(false);
   const messagesQuery = useChatMessages(sessionId, { pollForReply: !busy });
   const sessionsQuery = useChatSessions();
   const abortRef = useRef<AbortController | null>(null);
@@ -76,7 +87,7 @@ export function ChatPage({ className }: { className?: string }) {
     setTurnFailed(false);
     setServingModel(null);
     setModelError(null);
-    const m = sessionFromUrl ? sessionModel.get(sessionFromUrl) : null;
+    const m = sessionFromUrl ? sessionModel.get(sessionFromUrl) : lastModel.get();
     chosenRef.current = m;
     setChosen(m);
     setDraft("");
@@ -190,11 +201,60 @@ export function ChatPage({ className }: { className?: string }) {
     [ensureSession, qc, sessionId]
   );
 
-  const onSend = () => {
+  const doSend = () => {
     const text = draft;
     setDraft("");
     void send(text);
   };
+
+  /** Pop-up when the chosen model can't be used — unless it was dismissed. */
+  const checkAccess = () => {
+    if (noAccess && !accessDismissedRef.current) setAccessOpen(true);
+  };
+
+  const dismissAccess = (dismissed: boolean) => {
+    accessDismissedRef.current = dismissed;
+    setAccessDismissed(dismissed);
+  };
+
+  // Without access, sending opens the pop-up instead (the typed text stays).
+  // The server refuses such a request on its own as well.
+  const onSend = () => {
+    if (noAccess) {
+      sendAfterUnlockRef.current = true;
+      setAccessOpen(true);
+      return;
+    }
+    doSend();
+  };
+
+  /** A different model in the picker: remembered for this chat, access re-checked. */
+  const pickModel = (m: ChosenModel | null) => {
+    chosenRef.current = m;
+    setChosen(m);
+    lastModel.set(m);
+    if (sessionIdRef.current) sessionModel.set(sessionIdRef.current, m);
+    dismissAccess(false);
+    pickedRef.current = true;
+  };
+
+  // Re-check once the new model's access is known.
+  useEffect(() => {
+    if (!pickedRef.current || !modelAccess.locksLoaded) return;
+    pickedRef.current = false;
+    if (noAccess) setAccessOpen(true);
+  }, [chosen, noAccess, modelAccess.locksLoaded]);
+
+  // New chat: start on the last model used.
+  useEffect(() => {
+    if (sessionFromUrl || chosenRef.current) return;
+    const m = lastModel.get();
+    if (m) {
+      chosenRef.current = m;
+      setChosen(m);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Ask AI hands its question over here: sent once, on the model it chose.
   const askedRef = useRef(false);
@@ -341,7 +401,40 @@ export function ChatPage({ className }: { className?: string }) {
   const composer = (
     <Composer
       value={draft}
-      onChange={setDraft}
+      onChange={(v) => {
+        setDraft(v);
+        checkAccess();
+      }}
+      onInputFocus={checkAccess}
+      toolbar={
+        <>
+          <label htmlFor="chat-model" className="sr-only">
+            {CHAT_ACCESS.modelLabel}
+          </label>
+          <ModelSelect
+            id="chat-model"
+            compact
+            value={modelAccess.selected}
+            onChange={pickModel}
+            state={modelAccess}
+            describedBy={noAccess && accessDismissed ? "chat-access-note" : undefined}
+          />
+        </>
+      }
+      below={
+        noAccess && accessDismissed ? (
+          <p id="chat-access-note" role="status" className="mt-2 px-1 text-sm text-amber-800 dark:text-amber-300">
+            {CHAT_ACCESS.note}{" "}
+            <button
+              type="button"
+              onClick={() => setAccessOpen(true)}
+              className="font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {CHAT_ACCESS.setUp}
+            </button>
+          </p>
+        ) : null
+      }
       onSend={onSend}
       onStop={onStop}
       streaming={inFlight}
@@ -355,6 +448,29 @@ export function ChatPage({ className }: { className?: string }) {
       className={cn("flex h-[calc(100dvh-3rem)] bg-background lg:h-screen", className)}
       data-chat-layout={isEmpty ? "hero" : "docked"}
     >
+      {modelAccess.selected && (
+        <AccessDialog
+          open={accessOpen}
+          onOpenChange={(open) => {
+            setAccessOpen(open);
+            if (!open) {
+              sendAfterUnlockRef.current = false;
+              dismissAccess(true);
+            }
+          }}
+          provider={modelAccess.selected.provider}
+          model={modelAccess.selected.model}
+          decision={modelAccess.decision}
+          returnFocus={() => document.getElementById("chat-composer")?.focus()}
+          onUnlocked={() => {
+            const sendNow = sendAfterUnlockRef.current;
+            sendAfterUnlockRef.current = false;
+            dismissAccess(false);
+            setAccessOpen(false);
+            if (sendNow) doSend();
+          }}
+        />
+      )}
       {/* The transcript takes the whole column rather than a centred strip;
           the rail beside it is what used to be empty margin. */}
       <div className="flex min-w-0 flex-1 flex-col">

@@ -20,6 +20,9 @@ export function Composer({
   streaming,
   placeholder,
   variant = "docked",
+  onInputFocus,
+  toolbar,
+  below,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -30,6 +33,12 @@ export function Composer({
   streaming?: boolean;
   placeholder?: string;
   variant?: "hero" | "docked";
+  /** The message box got focus (access is checked here). */
+  onInputFocus?: () => void;
+  /** Shown at the start of the toolbar row (the model picker). */
+  toolbar?: React.ReactNode;
+  /** Shown under the box (the "no access yet" note). */
+  below?: React.ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const matches =
@@ -131,6 +140,7 @@ export function Composer({
             hero ? "min-h-[72px]" : "min-h-[24px]"
           )}
           onChange={(e) => onChange(e.target.value)}
+          onFocus={onInputFocus}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (showSlash) {
@@ -163,6 +173,7 @@ export function Composer({
         />
 
         <div className="mt-1.5 flex items-center gap-2">
+          {toolbar}
           <p className="hidden min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground sm:flex">
             <Kbd>
               <CornerDownLeft className="h-2.5 w-2.5" />
@@ -209,6 +220,7 @@ export function Composer({
           )}
         </div>
       </div>
+      {below}
     </div>
   );
 }
