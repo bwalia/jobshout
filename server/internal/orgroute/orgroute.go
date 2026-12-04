@@ -30,6 +30,7 @@ import (
 
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmtrace"
+	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/tools"
 )
@@ -308,7 +309,8 @@ func WithOrg(ctx context.Context, orgID uuid.UUID) context.Context {
 
 // OrgFromContext finds the org of a call: WithOrg, else the executor's
 // tools.WithOrg, else the Langfuse trace label (set on approval resumes and by
-// most specialist runners).
+// most specialist runners), else the signed-in user's org on an API request
+// (chat, intent, research and every other handler-driven call).
 func OrgFromContext(ctx context.Context) (uuid.UUID, bool) {
 	if id, ok := ctx.Value(orgCtxKey{}).(uuid.UUID); ok && id != uuid.Nil {
 		return id, true
@@ -318,6 +320,11 @@ func OrgFromContext(ctx context.Context) (uuid.UUID, bool) {
 	}
 	if info, ok := llmtrace.FromContext(ctx); ok && info.OrgID != "" {
 		if id, err := uuid.Parse(info.OrgID); err == nil && id != uuid.Nil {
+			return id, true
+		}
+	}
+	if s := middleware.GetOrgID(ctx); s != "" {
+		if id, err := uuid.Parse(s); err == nil && id != uuid.Nil {
 			return id, true
 		}
 	}
@@ -369,7 +376,9 @@ func (r *Resolver) callBuiltin(ctx context.Context, orgID uuid.UUID, client llm.
 func (c *orgClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
 	orgID, ok := OrgFromContext(ctx)
 	if !ok {
-		return c.inner.Generate(ctx, req)
+		// The server's own call (no org): the access check logs it and lets
+		// it run on the platform key, so a call that lost its org shows up.
+		return c.res.callBuiltin(ctx, uuid.Nil, c.inner, req)
 	}
 	chain, err := c.res.chain(ctx, orgID)
 	if err != nil {

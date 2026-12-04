@@ -9,6 +9,10 @@ import { planName } from "@/components/llm/ModelAccessSection";
 import type { AvailableModel } from "@/lib/types/llm-provider";
 import type { CheckItem } from "@/lib/types/model-access";
 
+function isOwnKeyReason(reason?: string): boolean {
+  return reason === "OWN_KEY_MISSING" || reason === "OWN_KEY_INVALID";
+}
+
 /** The two fields an agent stores. Mirrors the API shape exactly. */
 export interface ModelSelection {
   provider: string;
@@ -125,8 +129,10 @@ export function ModelPicker({
     [data]
   );
   const { locks } = useModelLocks(lockItems);
-  // Locked models stay selectable while access is only previewed (log), so
-  // nothing a team uses today stops working; once enforced they cannot be picked.
+  // A model locked by the subscription check stays selectable while that check
+  // is only previewed, so nothing a team uses today stops working. A model on a
+  // provider set to the org's own key, with no usable key, is never selectable:
+  // that lock is enforced everywhere.
   const enforced = access?.enforcement === "on";
 
   const options = useMemo<Option[]>(() => {
@@ -168,7 +174,7 @@ export function ModelPicker({
               : `${providerName(p.provider)} · ${describe(m)}`),
           selection: { provider: p.provider, model: m.name },
           group,
-          disabled: enforced && lock !== undefined && !lock.allowed,
+          disabled: lock !== undefined && !lock.allowed && (enforced || isOwnKeyReason(lock.reason)),
           lockReason: lock && !lock.allowed ? lock.reason : undefined,
         });
       }
@@ -262,7 +268,7 @@ export function ModelPicker({
           <Link href="/panel/llm-providers" className="font-medium text-primary hover:underline">
             Models &amp; providers
           </Link>
-          {!enforced && " · Preview: still runs for now."}
+          {!enforced && !isOwnKeyReason(allOptions[currentIndex].lockReason) && " · Preview: still runs for now."}
         </p>
       )}
       {isError && (

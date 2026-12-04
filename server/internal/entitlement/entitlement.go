@@ -205,8 +205,13 @@ type Decision struct {
 	Message      string `json:"message,omitempty"`
 	AccessType   string `json:"access_type"`
 	RequiredPlan string `json:"required_plan,omitempty"`
-	// Bypassed is true when a platform admin got in without a subscription.
+	// Bypassed is true when an internal org got in without a subscription.
 	Bypassed bool `json:"bypassed,omitempty"`
+	// AccessMode is the org's mode for the model's account: own_key or
+	// platform_subscription.
+	AccessMode string `json:"access_mode,omitempty"`
+	// Internal is true for an internal (platform admin) org.
+	Internal bool `json:"internal,omitempty"`
 }
 
 // Decide applies the rules. It is pure, so every case is unit-tested.

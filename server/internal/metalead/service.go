@@ -20,6 +20,7 @@ import (
 
 	"github.com/jobshout/server/internal/mail"
 	"github.com/jobshout/server/internal/model"
+	"github.com/jobshout/server/internal/tools"
 )
 
 // Tasks is the board-task surface launches need (optional).
@@ -93,7 +94,7 @@ func (s *Service) Launch(ctx context.Context, req LaunchRequest) (*LaunchResult,
 	if err := s.store.CreateRun(ctx, run); err != nil {
 		return nil, err
 	}
-	go s.runLaunch(context.Background(), run.ID, req, conn, token, limit)
+	go s.runLaunch(tools.WithOrg(context.Background(), req.OrgID), run.ID, req, conn, token, limit)
 	what := map[string]string{IncludeForms: "Lead Ads form leads", IncludeInbox: "DMs, comments and tags"}[req.Include]
 	if what == "" {
 		what = "form leads, DMs, comments and tags"

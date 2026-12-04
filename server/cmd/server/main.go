@@ -376,7 +376,8 @@ func main() {
 	// provider). MODEL_ACCESS_ENFORCE: off | log | on.
 	modelAccessRepo := repository.NewModelAccessRepository(pool, secretBox)
 	accessSvc := entitlement.NewService(modelAccessRepo,
-		entitlement.ParseMode(cfg.ModelAccessEnforce), cfg.PlatformAdminEmails, logger)
+		entitlement.ParseMode(cfg.ModelAccessEnforce), cfg.PlatformAdminEmails, logger).
+		WithLogContext(cfg.LangfuseEnvironment, middleware.GetUserID)
 	logger.Info("model access", zap.String("enforce", string(accessSvc.Mode())),
 		zap.Int("platform_admins", len(cfg.PlatformAdminEmails)))
 	decorate := func(c llm.Client) llm.Client { return llmBench.Wrap(tracing.Wrap(c)) }
@@ -417,7 +418,7 @@ func main() {
 		logger.Info("embeddings not configured — knowledge ingestion will be skipped",
 			zap.String("embedding_provider", cfg.EmbeddingProvider), zap.Error(err))
 	} else {
-		embedder = e
+		embedder = &accessEmbedder{Embedder: e, svc: accessSvc, provider: cfg.EmbeddingProvider}
 		logger.Info("embedder initialised",
 			zap.String("provider", e.EmbedderName()), zap.Int("dimensions", e.Dimensions()))
 	}

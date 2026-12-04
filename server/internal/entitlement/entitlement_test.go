@@ -120,7 +120,7 @@ func TestResolve(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := svc(tc.st, ModeOn)
-			d := s.Resolve(context.Background(), org, tc.kind, tc.provider, tc.model)
+			d, _ := s.Resolve(context.Background(), org, tc.kind, tc.provider, tc.model)
 			if d.Allowed != tc.allowed || d.KeySource != tc.source || d.Reason != tc.reason {
 				t.Fatalf("got allowed=%v source=%q reason=%q, want %v %q %q", d.Allowed, d.KeySource, d.Reason, tc.allowed, tc.source, tc.reason)
 			}
@@ -156,10 +156,10 @@ func TestGate_OnModeDenies(t *testing.T) {
 	}
 }
 
-func TestOffModeAllowsEverything(t *testing.T) {
+func TestOffModeSkipsOnlyTheSubscriptionCheck(t *testing.T) {
 	s, _ := svc(OrgState{}, ModeOff)
-	if d := s.Resolve(context.Background(), org, KindText, "claude", "claude-opus-5-5"); !d.Allowed {
-		t.Fatal("off mode denied")
+	if d, err := s.Gate(context.Background(), org, KindText, "claude", "claude-opus-5-5"); err != nil || !d.Allowed || d.KeySource != KeyPlatform {
+		t.Fatalf("off mode should let a subscription denial run: %+v %v", d, err)
 	}
 	if d := s.ResolveForDisplay(context.Background(), org, KindText, "claude", "claude-opus-5-5"); d.Allowed {
 		t.Fatal("display should still show the lock")
@@ -177,7 +177,7 @@ func TestKeyFailed_MarksInvalidOnAuthErrorsOnly(t *testing.T) {
 	if _, ok := m.invalid["claude"]; !ok {
 		t.Fatal("auth error did not mark the key invalid")
 	}
-	if d := s.Resolve(context.Background(), org, KindText, "claude", "x"); d.Reason != ReasonOwnKeyInvalid {
+	if d, _ := s.Resolve(context.Background(), org, KindText, "claude", "x"); d.Reason != ReasonOwnKeyInvalid {
 		t.Fatalf("after invalidation: %+v", d)
 	}
 }

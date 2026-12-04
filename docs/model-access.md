@@ -32,17 +32,43 @@ inherits its provider's `*` rule. Platform admins edit rules on the page.
 Seeded: Claude, OpenAI, Gemini, Grok and the hosted image providers need `pro`;
 Claude `*opus*` and `*fable*` need `pro_plus`; Ollama and the workstation (mflux) are free.
 
+## The two modes
+
+- **My own API key** is strict everywhere (int, test, acc, prod) and for
+  everyone, internal orgs included: the org's saved key or nothing. No key, or
+  a rejected key, refuses the call (403 `OWN_KEY_MISSING` / `OWN_KEY_INVALID`).
+  It never falls back to a JobShout key: not through the image fallback order,
+  not through Claude-directed art's renderers (each paints only on a key its
+  own provider's mode allows), not through the Ollama fallback.
+- **JobShout subscription** runs on JobShout's keys: for an internal org
+  (a member's email in `PLATFORM_ADMIN_EMAILS`), or with an active
+  subscription meeting the model's plan; otherwise 402
+  `SUBSCRIPTION_REQUIRED` / `PLAN_UPGRADE_REQUIRED`. The internal bypass
+  exists only here.
+
+When an org's access state cannot be read, the call is refused rather than
+run on a JobShout key. A call with no org is the server's own (health checks,
+discovery) and runs on JobShout's keys.
+
 ## Enforcement
 
-`MODEL_ACCESS_ENFORCE` (chart `modelAccess.enforce`):
+`MODEL_ACCESS_ENFORCE` (chart `modelAccess.enforce`) governs the
+**subscription** check only:
 
-- `off`: no check (prod today).
-- `log`: every call is decided; a denial is logged (`entitlement: model access denied`) and the call still runs on the platform key. An org's own-key choice is honoured. int, test and acc today.
-- `on`: denied calls fail with 402 (`SUBSCRIPTION_REQUIRED`, `PLAN_UPGRADE_REQUIRED`) or 403 (`OWN_KEY_MISSING`, `OWN_KEY_INVALID`).
+- `off`: subscription denials are not applied (prod today).
+- `log`: they are logged and the call still runs on JobShout's key (int, test, acc today).
+- `on`: they are refused.
 
-Not yet gated (they carry no org): chat, intent detection, mail, career,
-meta-leads, Linux patching, standalone research, embeddings and cover alt-text.
-Attach the org to these before turning enforcement `on`.
+Every call logs one line, `entitlement: model access`, with `env`, `org_id`,
+`user_id`, `internal`, `provider`, `model`, `access_mode`, `key_source` and
+`outcome` (never the key). A line with an empty `org_id` for a customer
+feature is a call that lost its org: attach it (`tools.WithOrg`).
+
+The org is found from `orgroute.WithOrg`, `tools.WithOrg`, the trace label or
+the signed-in user's request. Background runs (meta-leads, Linux patching,
+courses, task runs, workflows, WAF lab) attach their run's org. Embeddings go
+through the check too (on the org's own OpenAI key in own-key mode). Alt-text
+runs on self-hosted Ollama, which uses no paid key.
 
 Usage rows (`usage_records`, `generated_images`) carry `key_source`
 (`platform` / `customer`); only platform usage should count toward limits.

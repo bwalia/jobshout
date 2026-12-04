@@ -14,6 +14,7 @@ import (
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/tools"
 )
 
 // ErrTaskRunNotFound is returned when a run does not exist, or exists but
@@ -129,7 +130,7 @@ func (s *taskRunService) CreateRun(ctx context.Context, taskID uuid.UUID, req mo
 	// must not block for the whole agent run (it can take minutes and would trip
 	// the client's timeout). A detached context keeps the run alive past the
 	// request. The Task Manager polls GetRun for progress.
-	go s.execute(context.Background(), run, agentID)
+	go s.execute(tools.WithOrg(context.Background(), run.OrgID), run, agentID)
 
 	s.logger.Info("task run queued",
 		zap.String("run_id", run.ID.String()),

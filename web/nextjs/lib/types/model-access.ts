@@ -67,7 +67,10 @@ export interface AccessDecision {
   message?: string;
   access_type: "free" | "subscription";
   required_plan?: string;
+  /** Included because the org is internal (no subscription needed). */
   bypassed?: boolean;
+  access_mode?: AccessMode;
+  internal?: boolean;
 }
 
 export interface CheckResult extends CheckItem {
