@@ -45,8 +45,8 @@ ai:
   claudeBaseURL: "https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic"
   claudeModel: "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
   claudeModels: "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
-  # Image settings as on int, without keys: FLUX needs BFL_API_KEY and OpenAI
-  # Images OPENAI_API_KEY in jobshout/prod/llm before their cards turn
+  # Image settings as on int. OPENAI_API_KEY is borrowed (jobshout-llm-opsapi);
+  # FLUX needs BFL_API_KEY in jobshout/prod/llm before its card turns
   # Available. Claude AI images and drawings use the Bedrock key above.
   openaiModel: "gpt-5.4-mini"
   openaiModels: "gpt-5.4-mini,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6.1-sol,gpt-5.5,gpt-5.4,gpt-5.4-nano"
@@ -126,6 +126,11 @@ extraSecretRefs:
   # each key set registers that provider in the model picker. Models are
   # chosen with ai.*Model / ai.*Models (values.yaml), not here.
   - jobshout-llm
+  # OPENAI_API_KEY borrowed from workstation-opsapi's int config, the key int,
+  # test and acc use: shared quota and bill. Replace with a JobShout key in
+  # jobshout/prod/llm later. Listed after jobshout-secrets, so it overrides
+  # that Secret's empty value.
+  - jobshout-llm-opsapi
 
 vaultSecrets:
   - name: jobshout-core
@@ -152,6 +157,15 @@ vaultSecrets:
   - name: jobshout-llm
     store: wslvault-backend
     key: jobshout/prod/llm
+  # Borrowed: workstation-opsapi's OpenAI key only. Claude is NOT borrowed
+  # here: prod's CLAUDE_API_KEY is a Bedrock key matching claudeBaseURL, and an
+  # Anthropic key would break it.
+  - name: jobshout-llm-opsapi
+    store: wslvault-backend
+    key: workstation-opsapi/int/config
+    data:
+      - secretKey: OPENAI_API_KEY
+        property: OPENAI_API_KEY
 
 # Workstation CMS — articles reach www.workstation.co.uk through it, as int's
 # reach int.workstation.co.uk through int-opsapi. Drafts only: going live is
