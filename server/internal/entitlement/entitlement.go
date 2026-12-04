@@ -212,6 +212,11 @@ type Decision struct {
 	AccessMode string `json:"access_mode,omitempty"`
 	// Internal is true for an internal (platform admin) org.
 	Internal bool `json:"internal,omitempty"`
+	// Limit, Used and ResetAt are this month's allowance for the model on
+	// JobShout's key under the org's plan, when it has one.
+	Limit   int        `json:"limit,omitempty"`
+	Used    int        `json:"used,omitempty"`
+	ResetAt *time.Time `json:"reset_at,omitempty"`
 }
 
 // Decide applies the rules. It is pure, so every case is unit-tested.
@@ -288,7 +293,7 @@ func AsDenied(err error) (*DeniedError, bool) {
 // would fix it, 403 when the org's own key is the problem.
 func (e *DeniedError) HTTPStatus() int {
 	switch e.Decision.Reason {
-	case ReasonSubscriptionRequired, ReasonPlanUpgradeRequired:
+	case ReasonSubscriptionRequired, ReasonPlanUpgradeRequired, ReasonPlanLimitReached:
 		return 402
 	}
 	return 403

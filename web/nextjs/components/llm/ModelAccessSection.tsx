@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/api/client";
 import { openBillingPortal, startCheckout } from "@/lib/api/model-access";
 import { cn } from "@/lib/utils/cn";
+import { UsageMeters } from "@/components/ai/UsageMeter";
 import { useAvailableModels } from "@/lib/hooks/useLLMProviders";
 import { useImageModels } from "@/lib/hooks/useImages";
 import {
@@ -90,7 +91,7 @@ export function ModelAccessSection() {
   const { data: state, isLoading } = useModelAccess();
   if (isLoading || !state) return null;
   return (
-    <section className="rounded-xl border border-border bg-card p-6">
+    <section id="subscription" className="scroll-mt-20 rounded-xl border border-border bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">Access to built-in models</h2>
@@ -102,6 +103,7 @@ export function ModelAccessSection() {
         <EnforcementBadge mode={state.enforcement} />
       </div>
       <SubscriptionPanel state={state} />
+      <UsageMeters />
       <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {state.providers.map((p) => (
           <ProviderAccessCard key={p.provider} access={p} state={state} />

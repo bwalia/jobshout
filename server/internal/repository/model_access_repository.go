@@ -375,3 +375,43 @@ func (r *ModelAccessRepository) UserEmail(ctx context.Context, userID uuid.UUID)
 	_ = r.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&e)
 	return e
 }
+
+// PlanLimits are the monthly allowances per plan (entitlement.LimitStore).
+func (r *ModelAccessRepository) PlanLimits(ctx context.Context) ([]entitlement.Limit, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id::text, plan_code, kind, provider, model, monthly_limit
+		FROM plan_limits ORDER BY plan_code, kind, provider, model`)
+	if err != nil {
+		return nil, fmt.Errorf("model_access_repo: plan limits: %w", err)
+	}
+	defer rows.Close()
+	var out []entitlement.Limit
+	for rows.Next() {
+		var l entitlement.Limit
+		var kind string
+		if err := rows.Scan(&l.ID, &l.PlanCode, &kind, &l.Provider, &l.Model, &l.MonthlyLimit); err != nil {
+			return nil, fmt.Errorf("model_access_repo: scan plan limit: %w", err)
+		}
+		l.Kind = entitlement.Kind(kind)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// CountUsage counts the org's successful calls on JobShout's key since since:
+// text from usage_records, images from generated_images.
+func (r *ModelAccessRepository) CountUsage(ctx context.Context, orgID uuid.UUID, kind entitlement.Kind, provider, modelLike string, since time.Time) (int, error) {
+	q := `SELECT COUNT(*) FROM usage_records
+		WHERE org_id = $1 AND key_source = 'platform' AND NOT is_error AND created_at >= $2
+		  AND ($3 = '' OR provider = $3) AND ($4 = '' OR lower(model) LIKE lower($4))`
+	if kind == entitlement.KindImage {
+		q = `SELECT COUNT(*) FROM generated_images
+		WHERE org_id = $1 AND key_source = 'platform' AND created_at >= $2
+		  AND ($3 = '' OR provider = $3) AND ($4 = '' OR lower(model) LIKE lower($4))`
+	}
+	var n int
+	if err := r.pool.QueryRow(ctx, q, orgID, since, provider, modelLike).Scan(&n); err != nil {
+		return 0, fmt.Errorf("model_access_repo: count usage: %w", err)
+	}
+	return n, nil
+}

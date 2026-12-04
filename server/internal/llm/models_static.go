@@ -67,7 +67,15 @@ func StaticModels(provider string) []ModelInfo {
 func ConfiguredModels(provider, defaultModel string, names []string) []ModelInfo {
 	builtin := StaticModels(provider)
 	if len(builtin) == 0 {
-		return nil
+		if !configuredOnly[provider] || (len(names) == 0 && defaultModel == "") {
+			return nil
+		}
+		// A provider with no fallback list (Grok): its models come only from
+		// configuration, as chat models with tools.
+		builtin = []ModelInfo{{Provider: provider, Capabilities: []string{CapCompletion, CapTools}}}
+		if len(names) == 0 {
+			names = []string{defaultModel}
+		}
 	}
 	if len(names) == 0 {
 		for _, m := range builtin {
@@ -89,3 +97,7 @@ func ConfiguredModels(provider, defaultModel string, names []string) []ModelInfo
 	}
 	return out
 }
+
+// configuredOnly are hosted providers with no built-in model list: their
+// models come from <PROVIDER>_MODELS alone. (Ollama is discovered live.)
+var configuredOnly = map[string]bool{"grok": true}

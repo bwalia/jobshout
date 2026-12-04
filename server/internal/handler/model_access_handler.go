@@ -15,6 +15,7 @@ import (
 
 	"github.com/jobshout/server/internal/billing"
 	"github.com/jobshout/server/internal/entitlement"
+	"github.com/jobshout/server/internal/modelerr"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/repository"
 )
@@ -32,6 +33,8 @@ type ModelAccessHandler struct {
 	test        KeyTester
 	frontendURL string
 	logger      *zap.Logger
+	catalog     ModelCatalog
+	tiers       modelerr.Tiers
 }
 
 // NewModelAccessHandler builds the handler.

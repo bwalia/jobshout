@@ -7,7 +7,8 @@ export type AccessReason =
   | "SUBSCRIPTION_REQUIRED"
   | "PLAN_UPGRADE_REQUIRED"
   | "OWN_KEY_MISSING"
-  | "OWN_KEY_INVALID";
+  | "OWN_KEY_INVALID"
+  | "PLAN_LIMIT_REACHED";
 
 export interface Plan {
   code: string;
@@ -71,11 +72,48 @@ export interface AccessDecision {
   bypassed?: boolean;
   access_mode?: AccessMode;
   internal?: boolean;
+  limit?: number;
+  used?: number;
+  reset_at?: string;
 }
 
 export interface CheckResult extends CheckItem {
   account?: string;
   decision: AccessDecision;
+}
+
+/** A failed model call as the customer sees it (server: internal/modelerr). */
+export interface ModelError {
+  code: string;
+  message: string;
+  provider?: string;
+  model?: string;
+  /** The call ran on the org's own key: a quota is their provider account's. */
+  own_key?: boolean;
+  retry_after_seconds?: number;
+  reset_at?: string;
+  limit?: number;
+  used?: number;
+  suggest_alternatives: boolean;
+}
+
+/** A model the org can use right now, offered after another one failed. */
+export interface ModelAlternative {
+  provider: string;
+  model: string;
+  kind: ModelKind;
+  key_source: "platform" | "customer";
+  tier?: string;
+}
+
+/** One allowance of the org's plan and this month's use of it. */
+export interface UsageMeter {
+  kind: ModelKind;
+  provider: string;
+  model: string;
+  limit: number;
+  used: number;
+  reset_at: string;
 }
 
 export interface KeyTestResult {

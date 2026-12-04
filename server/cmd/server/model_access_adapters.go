@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jobshout/server/internal/config"
 	"github.com/jobshout/server/internal/entitlement"
+	"github.com/jobshout/server/internal/handler"
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/model"
@@ -35,7 +37,7 @@ func textAccess(svc *entitlement.Service, decorate func(llm.Client) llm.Client) 
 			ProviderType: provider, APIKey: d.APIKey, DefaultModel: modelName,
 		})
 		if err != nil {
-			return nil, "", llm.NoFallback(fmt.Errorf("your %s key: %w", provider, err))
+			return nil, "", llm.NoFallback(llm.OnCustomerKey(fmt.Errorf("your %s key: %w", provider, err)))
 		}
 		return &keyedClient{Client: decorate(c), onErr: func(err error) {
 			svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindText, provider, err)
@@ -54,7 +56,7 @@ func (c *keyedClient) Generate(ctx context.Context, req llm.GenerateRequest) (*l
 	resp, err := c.Client.Generate(ctx, req)
 	if err != nil {
 		c.onErr(err)
-		return resp, llm.NoFallback(err)
+		return resp, llm.NoFallback(llm.OnCustomerKey(err))
 	}
 	return resp, err
 }
@@ -269,4 +271,37 @@ func (e *accessEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 		e.svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindText, e.provider, err)
 	}
 	return vecs, err
+}
+
+// modelCatalog lists the models alternatives are chosen from: the text
+// models of every registered provider (embedding-only models and providers
+// whose list could not be read left out), and the image models that can run
+// now.
+func modelCatalog(text *llm.Router, images *imagegen.Router) handler.ModelCatalog {
+	return func(ctx context.Context, kind entitlement.Kind) []handler.CatalogModel {
+		var out []handler.CatalogModel
+		if kind == entitlement.KindImage {
+			for _, m := range images.ListModels(ctx) {
+				if m.Available {
+					out = append(out, handler.CatalogModel{Provider: m.Provider, Model: m.Name, PlatformKey: true})
+				}
+			}
+			return out
+		}
+		providers := text.CachedModels()
+		sort.SliceStable(providers, func(i, j int) bool { return providers[i].Provider < providers[j].Provider })
+		for _, pm := range providers {
+			if pm.Error != "" {
+				continue
+			}
+			for _, m := range pm.Models {
+				if m.IsEmbeddingOnly() {
+					continue
+				}
+				out = append(out, handler.CatalogModel{Provider: pm.Provider, Model: m.Name,
+					PlatformKey: text.HasPlatformKey(pm.Provider)})
+			}
+		}
+		return out
+	}
 }

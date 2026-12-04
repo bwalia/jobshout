@@ -63,6 +63,9 @@ export interface StreamChatOptions {
    * and the clicked label here.
    */
   displayContent?: string;
+  /** Answer this turn on a chosen model instead of the chat's own (Ask AI). */
+  provider?: string;
+  model?: string;
 }
 
 export async function streamChatMessage(
@@ -117,6 +120,8 @@ async function postChatStream(
         source: "web",
         confirmation_token: options.confirmationToken || undefined,
         display_content: options.displayContent || undefined,
+        provider: options.provider || undefined,
+        model: options.provider ? options.model : undefined,
       }),
       signal: options.signal,
     }

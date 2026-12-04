@@ -10,7 +10,12 @@ import {
   awaitingAssistant,
   chatKeys,
 } from "@/lib/hooks/useChat";
+import { toast } from "sonner";
 import { streamChatMessage } from "@/lib/api/chat";
+import { ModelErrorNotice } from "@/components/ai/ModelErrorNotice";
+import { pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
+import { MODEL_ERROR } from "@/lib/strings/ai";
+import type { ModelError } from "@/lib/types/model-access";
 import { useQueryClient } from "@tanstack/react-query";
 import { sessionTitle, type ChatMessage, type ChatResponse } from "@/lib/types/chat";
 import { MessageList } from "./MessageList";
@@ -39,6 +44,13 @@ export function ChatPage({ className }: { className?: string }) {
   /** Model the server said is answering. Sticky between turns so the header
    *  keeps naming it once the reply lands. */
   const [servingModel, setServingModel] = useState<string | null>(null);
+  /** The model this chat answers on when one was chosen (Ask AI, or a
+   *  one-click switch after a failure); null is the chat's own model. */
+  const [chosen, setChosen] = useState<ChosenModel | null>(() =>
+    sessionFromUrl ? sessionModel.get(sessionFromUrl) : null
+  );
+  const chosenRef = useRef<ChosenModel | null>(chosen);
+  const [modelError, setModelError] = useState<ModelError | null>(null);
   const messagesQuery = useChatMessages(sessionId, { pollForReply: !busy });
   const sessionsQuery = useChatSessions();
   const abortRef = useRef<AbortController | null>(null);
@@ -63,6 +75,10 @@ export function ChatPage({ className }: { className?: string }) {
     setRunningLabel(null);
     setTurnFailed(false);
     setServingModel(null);
+    setModelError(null);
+    const m = sessionFromUrl ? sessionModel.get(sessionFromUrl) : null;
+    chosenRef.current = m;
+    setChosen(m);
     setDraft("");
   }, [sessionFromUrl]);
 
@@ -83,12 +99,13 @@ export function ChatPage({ className }: { className?: string }) {
     const s = await createSession.mutateAsync();
     sessionIdRef.current = s.id;
     setSessionId(s.id);
+    if (chosenRef.current) sessionModel.set(s.id, chosenRef.current);
     router.replace(`/chat?session=${s.id}`);
     return s.id;
   }, [sessionId, createSession, router]);
 
   const send = useCallback(
-    async (text: string, opts?: { token?: string; display?: string }) => {
+    async (text: string, opts?: { token?: string; display?: string; model?: ChosenModel | null }) => {
       const content = text.trim();
       const token = opts?.token;
       if (!content && !token) return;
@@ -100,8 +117,16 @@ export function ChatPage({ className }: { className?: string }) {
       abortRef.current = ac;
       lastSentRef.current = shown;
 
+      if (opts?.model !== undefined) {
+        chosenRef.current = opts.model;
+        setChosen(opts.model);
+        if (sessionIdRef.current) sessionModel.set(sessionIdRef.current, opts.model);
+      }
+      const use = chosenRef.current;
+
       setFailedDraft(null);
       setErrorText(null);
+      setModelError(null);
       setTurnFailed(false);
       setPending(optimisticUserMessage(shown, sessionId));
       setBusy(true);
@@ -127,6 +152,7 @@ export function ChatPage({ className }: { className?: string }) {
               setRunningLabel(ev.label || humanise(ev.tool) || "Working");
             }
             if (ev.type === "error") {
+              if (ev.model_error) setModelError(ev.model_error);
               setFailedDraft(shown);
               setErrorText(ev.error || "The agent could not finish this turn.");
               setTurnFailed(true);
@@ -136,6 +162,8 @@ export function ChatPage({ className }: { className?: string }) {
             confirmationToken: token,
             displayContent: shown !== content ? shown : undefined,
             signal: ac.signal,
+            provider: use?.provider || undefined,
+            model: use?.provider ? use.model : undefined,
           }
         );
         if (turn !== turnRef.current) return;
@@ -166,6 +194,24 @@ export function ChatPage({ className }: { className?: string }) {
     const text = draft;
     setDraft("");
     void send(text);
+  };
+
+  // Ask AI hands its question over here: sent once, on the model it chose.
+  const askedRef = useRef(false);
+  useEffect(() => {
+    if (askedRef.current || sessionFromUrl) return;
+    askedRef.current = true;
+    const ask = pendingAsk.take();
+    if (!ask) return;
+    void send(ask.content, { model: ask.provider ? { provider: ask.provider, model: ask.model } : null });
+  }, [send, sessionFromUrl]);
+
+  /** One click on "Continue with …": switch this chat's model and resend. */
+  const switchModel = (alt: ChosenModel) => {
+    const text = failedDraft ?? lastSentRef.current;
+    if (!text) return;
+    toast.info(MODEL_ERROR.switched(alt.model));
+    void send(text, { model: { provider: alt.provider, model: alt.model } });
   };
 
   /** Abort the in-flight turn. The server keeps whatever it already wrote,
@@ -227,7 +273,17 @@ export function ChatPage({ className }: { className?: string }) {
     setStreaming("");
   }, [messagesQuery.data, streaming]);
 
-  const errorBanner = errorText ? (
+  const errorBanner = modelError ? (
+    <ModelErrorNotice
+      error={modelError}
+      disabled={busy}
+      onSwitch={switchModel}
+      onRetry={() => {
+        const text = failedDraft ?? lastSentRef.current;
+        if (text) void send(text);
+      }}
+    />
+  ) : errorText ? (
     <div
       role="alert"
       className="mb-2 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2.5"

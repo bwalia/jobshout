@@ -50,6 +50,9 @@ type ProviderError struct {
 	// noRetry marks a failure that looks transient by status but is not — a
 	// 429 for an exhausted billing quota clears only when someone pays.
 	noRetry bool
+	// retried marks a failure the client already retried itself, so callers
+	// do not retry it again.
+	retried bool
 }
 
 func (e *ProviderError) Error() string {
@@ -68,6 +71,74 @@ func (e *ProviderError) Error() string {
 }
 
 func (e *ProviderError) Unwrap() error { return e.Kind }
+
+// QuotaExhausted reports a failure only paying the provider fixes: the
+// account's credit or billing quota is used up (not a passing rate limit).
+func (e *ProviderError) QuotaExhausted() bool {
+	return e.noRetry || IsQuotaMessage(e.Message)
+}
+
+// IsQuotaMessage reports provider wording for an account out of credit or
+// over its billing quota: OpenAI insufficient_quota, Anthropic "credit
+// balance is too low", Gemini billing RESOURCE_EXHAUSTED, xAI credits, BFL
+// 402.
+func IsQuotaMessage(s string) bool {
+	s = strings.ToLower(s)
+	for _, m := range []string{
+		"insufficient_quota", "exceeded your current quota", "credit balance",
+		"billing", "insufficient credit", "out of credit", "no credits",
+		"payment required", "spending limit", "purchase credits",
+	} {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// customerKeyError marks a failure on an organization's own key.
+type customerKeyError struct{ error }
+
+func (e customerKeyError) Unwrap() error { return e.error }
+
+// OnCustomerKey marks err as the result of a call on the org's own key, so
+// the message speaks of their account, not JobShout's.
+func OnCustomerKey(err error) error {
+	if err == nil || IsCustomerKey(err) {
+		return err
+	}
+	return customerKeyError{err}
+}
+
+// IsCustomerKey reports whether err came from a call on the org's own key.
+func IsCustomerKey(err error) bool {
+	var c customerKeyError
+	return errors.As(err, &c)
+}
+
+// RetryRateLimitedOnce runs call and, when it is turned away by a passing
+// rate limit, waits briefly (the provider's Retry-After, at most 5s) and runs
+// it once more. A quota that needs paying is not retried.
+func RetryRateLimitedOnce(ctx context.Context, call func() (*GenerateResponse, error)) (*GenerateResponse, error) {
+	resp, err := call()
+	var pe *ProviderError
+	if err == nil || !errors.As(err, &pe) || pe.Kind != ErrProviderRateLimited || pe.QuotaExhausted() || pe.retried {
+		return resp, err
+	}
+	wait := pe.RetryAfter
+	if wait <= 0 {
+		wait = 2 * time.Second
+	}
+	if wait > 5*time.Second {
+		wait = 5 * time.Second
+	}
+	select {
+	case <-ctx.Done():
+		return resp, err
+	case <-time.After(wait):
+	}
+	return call()
+}
 
 // IsContentBlocked reports whether err is a provider refusing a request because
 // its safety filter blocked the prompt or the response (e.g. Gemini's
@@ -140,6 +211,9 @@ func doHosted(
 		}
 		var pe *ProviderError
 		if !errors.As(perr, &pe) || !pe.Retryable() || attempt == attempts {
+			if pe != nil && attempt > 1 {
+				pe.retried = true
+			}
 			return nil, perr
 		}
 		lastErr = perr
