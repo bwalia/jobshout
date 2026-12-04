@@ -23,12 +23,16 @@ export const ASK_AI = {
 } as const;
 
 export const ACCESS_DIALOG = {
-  title: (model: string) => `Unlock ${model}`,
-  description: "Choose how you'd like to use this model. Your message is kept and sent as soon as you're set up.",
-  subscriptionTitle: "Get a JobShout subscription",
-  subscriptionBody: (plan: string) => `${plan} includes this model, billed by JobShout. Nothing to set up.`,
-  subscriptionCta: "See plans",
-  subscriptionCheckout: (plan: string) => `Subscribe to ${plan}`,
+  title: "How would you like to chat with AI?",
+  description: (model: string) => `To use ${model}, choose one of these options.`,
+  kept: "Your message is kept.",
+  subscriptionTitle: "Get JobShout subscription",
+  subscriptionTitleSubscribed: "I have a JobShout subscription",
+  subscriptionBody: "All frontier models included, no keys to manage.",
+  upgradeBody: (plan: string, model: string) => `Your plan doesn't include ${model}. ${plan} does.`,
+  subscriptionCta: "Get JobShout subscription",
+  upgradeCta: "Upgrade plan",
+  switchToSubscription: "Use my subscription",
   ownKeyTitle: "Use my own API key",
   ownKeyBody: (account: string) => `Use your ${account} account. You pay the provider directly.`,
   keyLabel: (account: string) => `${account} API key`,
@@ -37,7 +41,9 @@ export const ACCESS_DIALOG = {
   saveAndTest: "Save and test",
   testing: "Testing…",
   testConnection: "Test connection",
-  keyWorks: "Connected. Sending your message…",
+  keyWorks: "Connected.",
+  successKey: (account: string) => `You're all set. Your ${account} key is working.`,
+  successSubscription: "You're all set. Your JobShout subscription covers this model.",
   keySaved: (last4: string) => `Saved key ••••${last4}`,
   keyRejected: "The provider didn't accept this key. Check it and try again.",
   notAdmin: "Only an organization admin can change model access. Ask an admin to set this up.",
@@ -48,6 +54,12 @@ export const ACCESS_DIALOG = {
 } as const;
 
 /** Headline per normalized error code (server: internal/modelerr). */
+export const CHAT_ACCESS = {
+  modelLabel: "Model",
+  note: "Choose a JobShout subscription or add your own API key to start chatting.",
+  setUp: "Set up access",
+} as const;
+
 export const MODEL_ERROR_TITLE: Record<string, string> = {
   PLAN_LIMIT_REACHED: "You've reached this month's limit for this model",
   PROVIDER_QUOTA_EXCEEDED: "This model's usage limit is reached",

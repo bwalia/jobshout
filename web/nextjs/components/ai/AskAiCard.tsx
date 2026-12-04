@@ -1,36 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, Send, Settings2, Sparkles } from "lucide-react";
-import { useAvailableModels } from "@/lib/hooks/useLLMProviders";
-import { lockKey, useModelAccess, useModelLocks, useUsage } from "@/lib/hooks/useModelAccess";
+import { useUsage } from "@/lib/hooks/useModelAccess";
 import { MODEL_ACCESS_PAGE } from "@/lib/api/model-access";
-import { planName } from "@/components/llm/ModelAccessSection";
-import { providerName } from "@/components/agent/ModelPicker";
 import { AccessDialog } from "@/components/ai/AccessDialog";
 import { GetKeyLink } from "@/components/ai/GetKeyLink";
 import { UsageBar } from "@/components/ai/UsageMeter";
+import { ModelSelect, useTextModelAccess } from "@/components/ai/ModelSelect";
 import { accessPopup, askDraft, lastModel, meterFor, pendingAsk, usageLevel, type ChosenModel } from "@/lib/ask-ai";
 import { ASK_AI } from "@/lib/strings/ai";
-import type { AccessDecision, CheckItem } from "@/lib/types/model-access";
-
-const PROVIDER_GROUP: Record<string, string> = {
-  ollama: "JobShout (self-hosted)",
-  claude: "Anthropic · Claude",
-  openai: "OpenAI",
-  gemini: "Google · Gemini",
-  grok: "xAI · Grok",
-};
-
-/** A locked model only blocks when access is really refused: an own-key lock
- *  always; a subscription lock once the check is enforced. */
-export function blocksSending(d: AccessDecision | undefined, enforcement?: string): boolean {
-  if (!d || d.allowed) return false;
-  if (d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID") return true;
-  return enforcement === "on";
-}
 
 /**
  * Dashboard "Ask AI": type a question, pick a model, send. The answer opens in
@@ -39,8 +20,6 @@ export function blocksSending(d: AccessDecision | undefined, enforcement?: strin
  */
 export function AskAiCard() {
   const router = useRouter();
-  const { data: models, isLoading } = useAvailableModels();
-  const { data: access } = useModelAccess();
   const { data: meters } = useUsage();
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<ChosenModel | null>(null);
@@ -61,36 +40,10 @@ export function AskAiCard() {
     setChoice(lastModel.get());
   }, []);
 
-  const groups = useMemo(
-    () =>
-      (models?.providers ?? [])
-        .filter((p) => !p.error && p.models.length > 0)
-        .map((p) => ({ provider: p.provider, models: p.models.map((m) => m.name) })),
-    [models]
-  );
-  const items = useMemo<CheckItem[]>(
-    () => groups.flatMap((g) => g.models.map((m) => ({ kind: "text" as const, provider: g.provider, model: m }))),
-    [groups]
-  );
-  const { locks } = useModelLocks(items);
-
-  // A remembered model that is no longer offered falls back to the default.
-  const known = !choice || groups.some((g) => g.provider === choice.provider && g.models.includes(choice.model));
-  const selected = known ? choice : null;
-  const decision = selected ? locks.get(lockKey({ kind: "text", ...selected })) : undefined;
-  const blocked = blocksSending(decision, access?.enforcement);
+  const state = useTextModelAccess(choice);
+  const { selected, decision, blocked } = state;
   const meter = selected && meters ? meterFor(meters, "text", selected.provider, selected.model) : undefined;
   const showMeter = meter && usageLevel(meter.used, meter.limit) !== "ok";
-
-  const optionLabel = (provider: string, model: string) => {
-    const d = locks.get(lockKey({ kind: "text", provider, model }));
-    if (!d || d.allowed) return model;
-    const why =
-      d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID"
-        ? ASK_AI.lockedNoKey
-        : ASK_AI.lockedPlan(planName(access?.plans ?? [], d.required_plan));
-    return `Locked · ${model} · ${why}`;
-  };
 
   const go = (c: ChosenModel | null) => {
     const content = text.trim();
@@ -117,15 +70,8 @@ export function AskAiCard() {
     go(selected);
   };
 
-  const onPick = (value: string) => {
+  const onPick = (c: ChosenModel | null) => {
     setNote(null);
-    if (!value) {
-      setChoice(null);
-      lastModel.set(null);
-      return;
-    }
-    const [provider, ...rest] = value.split("\u0000");
-    const c = { provider, model: rest.join("\u0000") };
     setChoice(c);
     lastModel.set(c);
   };
@@ -171,25 +117,13 @@ export function AskAiCard() {
           <label htmlFor="ask-ai-model" className="text-sm font-medium sm:sr-only">
             {ASK_AI.modelLabel}
           </label>
-          <select
+          <ModelSelect
             id="ask-ai-model"
-            value={selected ? `${selected.provider}\u0000${selected.model}` : ""}
-            onChange={(e) => onPick(e.target.value)}
-            disabled={isLoading}
-            aria-describedby={note ? "ask-ai-note" : undefined}
-            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-          >
-            <option value="">{isLoading ? ASK_AI.loadingModels : ASK_AI.defaultModel}</option>
-            {groups.map((g) => (
-              <optgroup key={g.provider} label={PROVIDER_GROUP[g.provider] ?? providerName(g.provider)}>
-                {g.models.map((m) => (
-                  <option key={m} value={`${g.provider}\u0000${m}`}>
-                    {optionLabel(g.provider, m)}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            value={selected}
+            onChange={onPick}
+            state={state}
+            describedBy={note ? "ask-ai-note" : undefined}
+          />
           <button
             type="submit"
             disabled={!text.trim() || sending}
