@@ -92,10 +92,10 @@ func TestInsertLLMCallSQLPlaceholdersMatchColumns(t *testing.T) {
 		n, _ := strconv.Atoi(m[1])
 		maxN = max(maxN, n)
 	}
-	if nCols != 29 || maxN != 28 {
-		t.Errorf("columns = %d, distinct args = %d; want 29 and 28", nCols, maxN)
+	if nCols != 30 || maxN != 29 {
+		t.Errorf("columns = %d, distinct args = %d; want 30 and 29", nCols, maxN)
 	}
-	for _, c := range []string{"task_run_id", "execution_id", "model_reported", "requested_model",
+	for _, c := range []string{"key_source", "task_run_id", "execution_id", "model_reported", "requested_model",
 		"tokens_total", "tokens_reasoning", "api_duration_ms", "api_attempts", "metadata", "provider_request_id"} {
 		if !strings.Contains(cols, c) {
 			t.Errorf("insert misses %s", c)

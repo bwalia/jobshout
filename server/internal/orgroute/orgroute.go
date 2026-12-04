@@ -68,7 +68,16 @@ type Options struct {
 	// coming back through the org wrapper.
 	Builtin map[string]llm.Client
 	Logger  *zap.Logger
+	// Access, when set, decides each call that would run on one of the
+	// server's own providers (entitlement): it returns a client on the org's
+	// own key when the org chose that, nil to use the server's key, or an
+	// error when the org may not use the model. keySource tags usage.
+	Access AccessFunc
 }
+
+// AccessFunc decides whether an org may call provider/model on the server's
+// providers, and on whose key. See Options.Access.
+type AccessFunc func(ctx context.Context, orgID uuid.UUID, provider, model string) (client llm.Client, keySource string, err error)
 
 // Resolver resolves and caches org chains.
 type Resolver struct {
@@ -261,7 +270,15 @@ func (r *Resolver) Generate(ctx context.Context, orgID uuid.UUID, steps []Step, 
 	for i, s := range steps {
 		hop := req
 		hop.Model = s.Model
-		resp, err := s.Client.Generate(ctx, hop)
+		var resp *llm.GenerateResponse
+		var err error
+		if s.Provider != "" {
+			// A hop to one of the server's providers is a built-in model like
+			// any other: it needs the same access, so a chain is no way round it.
+			resp, err = r.callBuiltin(ctx, orgID, s.Client, hop)
+		} else {
+			resp, err = s.Client.Generate(llm.WithKeySource(ctx, "customer"), hop)
+		}
 		if err == nil {
 			return resp, nil
 		}
@@ -326,6 +343,29 @@ type orgClient struct {
 	res   *Resolver
 }
 
+// callBuiltin runs req on one of the server's own provider clients, after
+// Options.Access has decided whose key it runs on.
+func (r *Resolver) callBuiltin(ctx context.Context, orgID uuid.UUID, client llm.Client, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	if r.opts.Access == nil {
+		return client.Generate(ctx, req)
+	}
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		if mn, ok := client.(llm.ModelNamed); ok {
+			model = mn.ModelName()
+		}
+	}
+	own, source, err := r.opts.Access(ctx, orgID, client.ProviderName(), model)
+	if err != nil {
+		return nil, err
+	}
+	ctx = llm.WithKeySource(ctx, source)
+	if own != nil {
+		return own.Generate(ctx, req)
+	}
+	return client.Generate(ctx, req)
+}
+
 func (c *orgClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
 	orgID, ok := OrgFromContext(ctx)
 	if !ok {
@@ -337,16 +377,16 @@ func (c *orgClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm
 		// if it had no configs (env routing), which is today's behaviour.
 		c.res.opts.Logger.Warn("orgroute: chain lookup failed; using env provider",
 			zap.String("org_id", orgID.String()), zap.Error(err))
-		return c.inner.Generate(ctx, req)
+		return c.res.callBuiltin(ctx, orgID, c.inner, req)
 	}
 	if len(chain.steps) == 0 {
-		return c.inner.Generate(ctx, req)
+		return c.res.callBuiltin(ctx, orgID, c.inner, req)
 	}
 	if chain.agentFirst {
 		// Fallback mode: the agent's own provider and model answer when they
 		// can. The chain is what keeps the run going when they cannot — a
 		// self-hosted model that is busy or unreachable, a key over quota.
-		resp, err := c.inner.Generate(llm.WithFallbackAvailable(ctx), req)
+		resp, err := c.res.callBuiltin(llm.WithFallbackAvailable(ctx), orgID, c.inner, req)
 		if err == nil || ctx.Err() != nil {
 			return resp, err
 		}

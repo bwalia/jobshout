@@ -33,6 +33,9 @@ type Router struct {
 	// HTTP call to a machine that may be asleep, and a picker that hangs for
 	// ten seconds every time it opens is a picker nobody opens.
 	cache modelCache
+
+	// cfg is kept to build clients on an org's own key (KeyedClient).
+	cfg *config.Config
 }
 
 // NewRouter builds a Router from configuration. Providers without enough
@@ -42,6 +45,7 @@ func NewRouter(cfg *config.Config) *Router {
 	r := &Router{
 		clients:         make(map[string]Client),
 		defaultProvider: cfg.ImageProvider,
+		cfg:             cfg,
 	}
 
 	// The workstation image service is registered whenever it has an address.
@@ -598,4 +602,45 @@ func (r *Router) FallbackOrder() []string {
 		return nil
 	}
 	return append([]string(nil), r.fallbackOrder...)
+}
+
+// KeyedClient builds a client for provider that runs on apiKey (an org's own
+// key) with the server's model settings. Its calls never fall back to the
+// server's key or to another provider. Claude AI images paint with the
+// server's renderers: only the Claude half runs on the org's key.
+func (r *Router) KeyedClient(provider, apiKey string) (Client, error) {
+	if r == nil || r.cfg == nil {
+		return nil, fmt.Errorf("imagegen: no image configuration")
+	}
+	cfg := r.cfg
+	if strings.TrimSpace(apiKey) == "" {
+		return nil, fmt.Errorf("imagegen: no API key")
+	}
+	// An org's Claude key is an Anthropic key: it always talks to Anthropic,
+	// whatever the server's own Claude endpoint is (Bedrock on prod), with the
+	// server's default model unless that is a Bedrock id.
+	claudeModel := cfg.ClaudeDefaultModel
+	if strings.Contains(claudeModel, "anthropic.") {
+		claudeModel = ""
+	}
+	switch provider {
+	case ProviderGemini:
+		return NewGeminiClient(cfg.GeminiBaseURL, apiKey, cfg.ImageGeminiModel), nil
+	case ProviderOpenAI:
+		return NewOpenAIClient(cfg.OpenAIBaseURL, apiKey, cfg.ImageOpenAIModel), nil
+	case ProviderFlux:
+		if cfg.FluxModel == "" {
+			return nil, fmt.Errorf("imagegen: FLUX has no model configured on this server")
+		}
+		return NewFluxClient(FluxHostBFL, "", apiKey, cfg.FluxModel), nil
+	case ProviderClaude:
+		return NewClaudeDrawClient(llm.NewClaudeClient("", apiKey, claudeModel), claudeModel, nil), nil
+	case ProviderClaudeArt:
+		art, ok := r.clients[ProviderClaudeArt].(*ClaudeArtClient)
+		if !ok {
+			return nil, fmt.Errorf("imagegen: Claude AI images are not configured on this server")
+		}
+		return NewClaudeArtClient(llm.NewClaudeClient("", apiKey, claudeModel), claudeModel, nil, art.renderers), nil
+	}
+	return nil, fmt.Errorf("imagegen: %s does not take an organization key", provider)
 }

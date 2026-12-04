@@ -3,7 +3,11 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { useAvailableModels } from "@/lib/hooks/useLLMProviders";
+import { lockKey, useModelAccess, useModelLocks } from "@/lib/hooks/useModelAccess";
+import { ACCESS_ACTION } from "@/lib/api/model-access";
+import { planName } from "@/components/llm/ModelAccessSection";
 import type { AvailableModel } from "@/lib/types/llm-provider";
+import type { CheckItem } from "@/lib/types/model-access";
 
 /** The two fields an agent stores. Mirrors the API shape exactly. */
 export interface ModelSelection {
@@ -81,6 +85,8 @@ interface Option {
   group: string;
   /** Listed so people can see it exists, but it cannot be chosen. */
   disabled?: boolean;
+  /** Why the model is locked for this org, when it is. */
+  lockReason?: keyof typeof ACCESS_ACTION;
 }
 
 const SELECT_CLASS =
@@ -110,6 +116,18 @@ export function ModelPicker({
   recommendedProvider,
 }: ModelPickerProps) {
   const { data, isLoading, isError } = useAvailableModels();
+  const { data: access } = useModelAccess();
+  const lockItems = useMemo<CheckItem[]>(
+    () =>
+      (data?.providers ?? []).flatMap((p) =>
+        p.models.map((m) => ({ kind: "text" as const, provider: p.provider, model: m.name }))
+      ),
+    [data]
+  );
+  const { locks } = useModelLocks(lockItems);
+  // Locked models stay selectable while access is only previewed (log), so
+  // nothing a team uses today stops working; once enforced they cannot be picked.
+  const enforced = access?.enforcement === "on";
 
   const options = useMemo<Option[]>(() => {
     const out: Option[] = [
@@ -132,16 +150,26 @@ export function ModelPicker({
       if (providerFilter && p.provider !== providerFilter) continue;
       const group = PROVIDER_LABELS[p.provider] ?? p.provider;
       for (const m of p.models) {
+        const lock = locks.get(lockKey({ kind: "text", provider: p.provider, model: m.name }));
+        const lockLabel =
+          lock && !lock.allowed
+            ? lock.reason === "OWN_KEY_MISSING" || lock.reason === "OWN_KEY_INVALID"
+              ? "Locked · needs your key · "
+              : `Locked · ${planName(access?.plans ?? [], lock.required_plan)} · `
+            : "";
         out.push({
           // The marker leads rather than trails: a closed <select> truncates on
           // the right, and these labels are long enough that a suffix is the
           // first thing to disappear — leaving a dangling dash and no badge.
           label:
-            m.name === recommended && (!recommendedProvider || p.provider === recommendedProvider)
+            lockLabel +
+            (m.name === recommended && (!recommendedProvider || p.provider === recommendedProvider)
               ? `Recommended · ${providerName(p.provider)} · ${describe(m)}`
-              : `${providerName(p.provider)} · ${describe(m)}`,
+              : `${providerName(p.provider)} · ${describe(m)}`),
           selection: { provider: p.provider, model: m.name },
           group,
+          disabled: enforced && lock !== undefined && !lock.allowed,
+          lockReason: lock && !lock.allowed ? lock.reason : undefined,
         });
       }
     }
@@ -163,9 +191,9 @@ export function ModelPicker({
     }
 
     return out;
-  }, [data, includeAuto, providerFilter, recommended, inheritedModel, defaultLabel, recommendedProvider]);
+  }, [data, includeAuto, providerFilter, recommended, inheritedModel, defaultLabel, recommendedProvider, locks, access, enforced]);
 
-  const missingRecommended = options.find((o) => o.disabled)?.selection;
+  const missingRecommended = options.find((o) => o.disabled && !o.lockReason)?.selection;
   // Providers that contribute nothing to this list, so an empty section is
   // explained rather than silently missing.
   const silentProviders = (data?.providers ?? []).filter(
@@ -228,6 +256,15 @@ export function ModelPicker({
           </optgroup>
         ))}
       </select>
+      {allOptions[currentIndex]?.lockReason && (
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+          {ACCESS_ACTION[allOptions[currentIndex].lockReason!]}{" "}
+          <Link href="/panel/llm-providers" className="font-medium text-primary hover:underline">
+            Models &amp; providers
+          </Link>
+          {!enforced && " · Preview: still runs for now."}
+        </p>
+      )}
       {isError && (
         <p className="mt-1 text-xs text-destructive">
           Could not load the model list. The platform default will be used.

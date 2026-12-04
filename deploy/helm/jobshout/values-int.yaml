@@ -65,12 +65,18 @@ extraSecretRefs:
   # MARKETING_LIVE_SEND here: int sends only from a workspace in OpsAPI test
   # mode (docs/marketing-manager.md).
   - jobshout-marketing
+  # Stripe keys and PLATFORM_ADMIN_EMAILS for model access (Vault
+  # jobshout/int/billing). Optional until that path exists.
+  - jobshout-billing
 
 # ExternalSecrets → WSL Vault (ClusterSecretStore wslvault-backend). Each entry
 # materialises every key under `key` into a Secret of the same `name`. Keys in
 # Vault must match env names exactly (GEMINI_API_KEY, not geminiApiKey).
 # cms must hold CMS-only keys (OPSAPI_API_KEY) — not gateway/Gemini overlays.
 vaultSecrets:
+  - name: jobshout-billing
+    store: wslvault-backend
+    key: jobshout/int/billing
   - name: jobshout-core
     store: wslvault-backend
     key: jobshout/int/core
@@ -304,3 +310,8 @@ nodeSelector:
 
 insights:
   siteURL: "https://int.jobshout.com"
+
+# Built-in model access: decided and logged, nothing blocked yet. Lock icons,
+# own-key switches and key management show in Models & providers.
+modelAccess:
+  enforce: "log"

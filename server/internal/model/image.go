@@ -66,10 +66,12 @@ type GeneratedImage struct {
 
 	// URL is where the image is served from, or empty when object storage was
 	// not configured and the bytes were handed straight back to the caller.
-	URL        string    `json:"url,omitempty"`
-	Source     string    `json:"source"`
-	DurationMS int       `json:"duration_ms"`
-	CreatedAt  time.Time `json:"created_at"`
+	URL        string `json:"url,omitempty"`
+	Source     string `json:"source"`
+	DurationMS int    `json:"duration_ms"`
+	// KeySource is whose key paid: platform or customer ("" before tracking).
+	KeySource string    `json:"key_source,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 
 	// BlogRunID is the article run a blog cover or inline figure was drawn
 	// for, so the image can open its article. Nil for every other source.

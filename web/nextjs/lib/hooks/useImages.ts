@@ -5,6 +5,7 @@ import {
   getGeneratedImages,
   getImageModels,
 } from "@/lib/api/images";
+import { toastAccessAwareError } from "@/lib/api/model-access";
 import type { GenerateImageRequest } from "@/lib/types/image";
 
 export const imageKeys = {
@@ -49,7 +50,7 @@ export function useGenerateImage() {
         (error as { response?: { data?: { error?: string } } })?.response?.data?.error ??
         (error as Error)?.message ??
         "Image generation failed";
-      toast.error(message);
+      toastAccessAwareError(toast, error, message);
     },
   });
 }

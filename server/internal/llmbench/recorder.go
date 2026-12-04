@@ -99,6 +99,8 @@ type Record struct {
 	Retries     int
 	Status      string
 	Error       string
+	// KeySource is whose key paid: platform or customer (llm.WithKeySource).
+	KeySource   string
 	StartedAt   time.Time
 	CompletedAt time.Time
 }
@@ -230,6 +232,7 @@ func buildRecord(
 		Stage:       llm.StageFrom(ctx),
 		Attempt:     llm.AttemptFrom(ctx),
 		Provider:    provider,
+		KeySource:   llm.KeySourceFrom(ctx),
 		LatencyMs:   int(end.Sub(start).Milliseconds()),
 		Status:      StatusSuccess,
 		StartedAt:   start.UTC(),

@@ -101,6 +101,9 @@ func (h *ImageHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		Source:   model.ImageSourceManual,
 	})
 	if err != nil {
+		if RespondAccessDenied(w, err) {
+			return
+		}
 		RespondError(w, imageErrorStatus(err), err.Error())
 		return
 	}

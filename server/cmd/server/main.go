@@ -24,6 +24,7 @@ import (
 	"github.com/jobshout/server/internal/agentschema"
 	"github.com/jobshout/server/internal/apikey"
 	"github.com/jobshout/server/internal/appleauth"
+	"github.com/jobshout/server/internal/billing"
 	"github.com/jobshout/server/internal/blog"
 	"github.com/jobshout/server/internal/bridge"
 	"github.com/jobshout/server/internal/chatagent"
@@ -33,6 +34,7 @@ import (
 	"github.com/jobshout/server/internal/costengine"
 	"github.com/jobshout/server/internal/course"
 	"github.com/jobshout/server/internal/creditcontroller"
+	"github.com/jobshout/server/internal/entitlement"
 	"github.com/jobshout/server/internal/facebook"
 	"github.com/jobshout/server/internal/linkedin"
 	"github.com/jobshout/server/internal/linuxpatch"
@@ -58,7 +60,6 @@ import (
 	"github.com/jobshout/server/internal/hiringassist"
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/imagestore"
-	"github.com/jobshout/server/internal/interviewprep"
 	integ "github.com/jobshout/server/internal/integration"
 	emailAdapter "github.com/jobshout/server/internal/integration/adapters/email"
 	githubAdapter "github.com/jobshout/server/internal/integration/adapters/github"
@@ -68,6 +69,7 @@ import (
 	slackAdapter "github.com/jobshout/server/internal/integration/adapters/slack"
 	teamsAdapter "github.com/jobshout/server/internal/integration/adapters/teams"
 	telegramBot "github.com/jobshout/server/internal/integration/adapters/telegram"
+	"github.com/jobshout/server/internal/interviewprep"
 	"github.com/jobshout/server/internal/langchain"
 	"github.com/jobshout/server/internal/langfuse"
 	"github.com/jobshout/server/internal/langgraph"
@@ -370,12 +372,21 @@ func main() {
 	// Installed last so it is the outermost wrapper; the org's own clients
 	// get the same tracing + benchmark decorators.
 	orgRoutingRepo := repository.NewOrgLLMRoutingRepository(pool)
+	// Access to built-in models (subscription or the org's own key, per
+	// provider). MODEL_ACCESS_ENFORCE: off | log | on.
+	modelAccessRepo := repository.NewModelAccessRepository(pool, secretBox)
+	accessSvc := entitlement.NewService(modelAccessRepo,
+		entitlement.ParseMode(cfg.ModelAccessEnforce), cfg.PlatformAdminEmails, logger)
+	logger.Info("model access", zap.String("enforce", string(accessSvc.Mode())),
+		zap.Int("platform_admins", len(cfg.PlatformAdminEmails)))
+	decorate := func(c llm.Client) llm.Client { return llmBench.Wrap(tracing.Wrap(c)) }
 	orgResolver := orgroute.NewResolver(orgroute.Stores{Providers: llmProviderRepo, Routing: orgRoutingRepo}, orgroute.Options{
-		Decorate: func(c llm.Client) llm.Client { return llmBench.Wrap(tracing.Wrap(c)) },
+		Decorate: decorate,
 		// Taken before the org wrap below, so a chain hop to a server
 		// provider does not route back through the org's chain.
 		Builtin: llmRouter.Clients(),
 		Logger:  logger,
+		Access:  textAccess(accessSvc, decorate),
 	})
 	llmRouter.WrapClients(orgResolver.Wrap)
 	// Self-hosted Ollama is the fallback when a cloud provider is over quota or
@@ -454,7 +465,8 @@ func main() {
 		imgStore = imagestore.NewPGStore(pool)
 		logger.Info("image storage using Postgres (MinIO unset)")
 	}
-	imageSvc := service.NewImageService(imageRouter, imgStore, repository.NewImageRepository(pool), logger)
+	imageSvc := service.NewImageService(imageRouter, imgStore, repository.NewImageRepository(pool), logger).
+		WithAccess(imageAccess{svc: accessSvc, router: imageRouter})
 	if imageSvc.Enabled() {
 		logger.Info("image generation initialised",
 			zap.Strings("providers", imageRouter.Providers()),
@@ -677,16 +689,16 @@ func main() {
 			zap.Error(err))
 	} else {
 		blogRunner = blog.NewRunner(blog.Config{
-			ContentDir:      cfg.BlogContentDir,
-			AuthorName:      cfg.BlogAuthorName,
-			PublicBaseURL:   cfg.FrontendBaseURL,
-			CoverStyle:      cfg.BlogCoverStyle,
+			ContentDir:       cfg.BlogContentDir,
+			AuthorName:       cfg.BlogAuthorName,
+			PublicBaseURL:    cfg.FrontendBaseURL,
+			CoverStyle:       cfg.BlogCoverStyle,
 			CoverStylePreset: cfg.CoverStylePreset,
-			Model:           firstNonEmptyStr(blogModel, cfg.BlogModel),
-			ProseModel:      cfg.BlogProseModel,
-			StructuredModel: cfg.BlogStructuredModel,
-			ProseNumCtx:     cfg.BlogProseNumCtx,
-			Provider:        blogProvider,
+			Model:            firstNonEmptyStr(blogModel, cfg.BlogModel),
+			ProseModel:       cfg.BlogProseModel,
+			StructuredModel:  cfg.BlogStructuredModel,
+			ProseNumCtx:      cfg.BlogProseNumCtx,
+			Provider:         blogProvider,
 		}, llmRouter.Routed(blogProvider), cmsClient, researchSvc, logger)
 		// Cover images and in-article illustrations are opt-in per environment:
 		// each costs tens of seconds on a single shared GPU, so an operator
@@ -1347,6 +1359,9 @@ func main() {
 	pluginHandler := handler.NewPluginHandler(pluginSvc)
 	streamHandler := handler.NewStreamHandler(bridgeClient, logger)
 	llmProviderHandler := handler.NewLLMProviderHandler(llmProviderRepo, llmRouter, cfg.AutoModelSelection)
+	modelAccessHandler := handler.NewModelAccessHandler(accessSvc, modelAccessRepo,
+		billing.NewStripe(cfg.StripeSecretKey, cfg.StripeWebhookSecret, billing.ParsePrices(cfg.StripePrices)),
+		keyTester(cfg), cfg.FrontendBaseURL, logger)
 	llmProviderHandler.OnChange(orgResolver.Invalidate)
 	llmRoutingHandler := handler.NewLLMRoutingHandler(orgRoutingRepo, llmProviderRepo, orgResolver)
 	schedulerHandler := handler.NewSchedulerHandler(schedulerRepo)
@@ -1480,6 +1495,10 @@ func main() {
 		// would break opsapi's featured-image preview and any public site
 		// that loads the cover with a plain <img> (no Authorization header).
 		r.Get("/images/file/*", imageHandler.Serve)
+
+		// Stripe calls this; the signature is its authentication. It is the
+		// only way a paid subscription becomes active.
+		r.Post("/billing/stripe/webhook", modelAccessHandler.StripeWebhook)
 
 		// Protected routes
 		r.Group(func(r chi.Router) {
@@ -1906,6 +1925,32 @@ func main() {
 					r.Delete("/", llmProviderHandler.Delete)
 					r.Post("/test", llmProviderHandler.Test)
 				})
+			})
+
+			// Access to built-in models: subscription or own key per provider.
+			// Reading is for every member; changing modes and keys is an
+			// org-admin action. Keys are never returned, only their last four.
+			r.Route("/model-access", func(r chi.Router) {
+				r.Get("/", modelAccessHandler.Get)
+				r.Post("/check", modelAccessHandler.Check)
+				r.Group(func(r chi.Router) {
+					r.Use(middleware.RequirePermission(rbacSvc, model.PermOrgManage))
+					r.Put("/providers/{provider}/mode", modelAccessHandler.SetMode)
+					r.Put("/providers/{provider}/key", modelAccessHandler.SaveKey)
+					r.Delete("/providers/{provider}/key", modelAccessHandler.DeleteKey)
+					r.Post("/providers/{provider}/test", modelAccessHandler.TestKey)
+				})
+			})
+			// Platform admins (PLATFORM_ADMIN_EMAILS) only; checked in the handler.
+			r.Route("/admin/model-access", func(r chi.Router) {
+				r.Put("/rules", modelAccessHandler.UpsertRule)
+				r.Delete("/rules/{ruleID}", modelAccessHandler.DeleteRule)
+				r.Put("/subscriptions/{orgID}", modelAccessHandler.SetSubscription)
+			})
+			r.Route("/billing", func(r chi.Router) {
+				r.Use(middleware.RequirePermission(rbacSvc, model.PermOrgManage))
+				r.Post("/checkout", modelAccessHandler.Checkout)
+				r.Post("/portal", modelAccessHandler.Portal)
 			})
 
 			// Scheduled Tasks
