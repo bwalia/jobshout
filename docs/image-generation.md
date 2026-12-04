@@ -232,6 +232,7 @@ only; keys and models are server settings.
 |---|---|---|
 | Nano Banana (`gemini`) | `GEMINI_API_KEY`, model `IMAGE_GEMINI_MODEL` | Gemini `generateContent`, base64 image parts. |
 | FLUX (`flux`) | `FLUX_HOST=bfl` + `BFL_API_KEY`, or `FLUX_HOST=fal` + `FAL_KEY`; and `FLUX_MODEL` | Async: submit, then poll the URL the API returns (BFL `polling_url`; fal `status_url`/`response_url`). No model id is hardcoded. Optional `FLUX_BASE_URL` for BFL's EU/US endpoints. |
+| Claude AI images (`claude-art`) | `CLAUDE_API_KEY`, plus one renderer from `IMAGE_CLAUDE_ART_RENDERERS` (default `gemini,openai,flux`) | Claude writes a detailed image prompt from the brief; the first configured renderer that letters the picture's text paints it. A generated picture, unlike `claude`'s vector drawings. The model picked is the Claude model; renderers use their own defaults. |
 | Midjourney (`midjourney`) | `MIDJOURNEY_ENABLED=true`, `MIDJOURNEY_API_URL` (+ `MIDJOURNEY_API_KEY`) | **Unofficial.** No public API exists; the adapter calls a bridge you choose and may breach Midjourney's terms. Contract below. |
 
 **Fallback.** `IMAGE_FALLBACK_ORDER` (default `gemini,flux`) is tried in order
