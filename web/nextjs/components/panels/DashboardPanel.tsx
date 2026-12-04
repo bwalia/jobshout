@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { agentHref } from "@/lib/agents/links";
 import { NeedsAttention } from "@/components/dashboard/NeedsAttention";
+import { AskAiCard } from "@/components/ai/AskAiCard";
 import { useRunFailures } from "@/lib/hooks/useRunFailures";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -312,6 +313,8 @@ export function DashboardPanel() {
           </button>
         </div>
       </div>
+
+      <AskAiCard />
 
       <NeedsAttention />
 

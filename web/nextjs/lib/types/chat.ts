@@ -1,3 +1,5 @@
+import type { ModelError } from "@/lib/types/model-access";
+
 export interface EntityRef {
   kind: string;
   id: string;
@@ -104,6 +106,8 @@ export interface ChatStreamEvent {
   /** Model serving this turn — sent up front, and again on a mid-turn fallback. */
   model?: string;
   provider?: string;
+  /** On an error event for a chosen model: why, as a code with a plain message. */
+  model_error?: ModelError;
 }
 
 export function sessionTitle(session: ChatSession): string {

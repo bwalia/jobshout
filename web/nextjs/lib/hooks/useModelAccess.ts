@@ -5,20 +5,41 @@ import {
   checkModelAccess,
   deleteAccessRule,
   deleteProviderKey,
+  getAlternatives,
   getModelAccess,
+  getUsage,
   saveProviderKey,
   setAccessMode,
   setOrgSubscription,
   testProviderKey,
   upsertAccessRule,
 } from "@/lib/api/model-access";
-import type { AccessDecision, AccessMode, AccessRule, CheckItem } from "@/lib/types/model-access";
+import type { AccessDecision, AccessMode, AccessRule, CheckItem, ModelKind } from "@/lib/types/model-access";
 
 export const modelAccessKeys = {
   all: ["model-access"] as const,
   state: () => [...modelAccessKeys.all, "state"] as const,
   check: (items: CheckItem[]) => [...modelAccessKeys.all, "check", items] as const,
+  usage: () => [...modelAccessKeys.all, "usage"] as const,
+  alternatives: (q: object) => [...modelAccessKeys.all, "alternatives", q] as const,
 };
+
+/** This month's plan allowances and their use, for the usage meters. */
+export function useUsage(enabled = true) {
+  return useQuery({ queryKey: modelAccessKeys.usage(), queryFn: getUsage, staleTime: 30_000, enabled });
+}
+
+/** Up to three models usable now in place of one that failed. */
+export function useAlternatives(
+  q: { kind: ModelKind; provider?: string; model?: string; code?: string } | null
+) {
+  return useQuery({
+    queryKey: modelAccessKeys.alternatives(q ?? {}),
+    queryFn: () => getAlternatives({ ...q!, limit: 3 }),
+    enabled: q !== null,
+    staleTime: 15_000,
+  });
+}
 
 export function useModelAccess() {
   return useQuery({ queryKey: modelAccessKeys.state(), queryFn: getModelAccess, staleTime: 30_000 });

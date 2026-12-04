@@ -8,6 +8,9 @@ import type {
   CheckResult,
   KeyTestResult,
   ModelAccessState,
+  ModelAlternative,
+  ModelKind,
+  UsageMeter,
 } from "@/lib/types/model-access";
 
 export async function getModelAccess(): Promise<ModelAccessState> {
@@ -44,6 +47,26 @@ export async function testProviderKey(provider: string, model?: string): Promise
   return data;
 }
 
+/** Models of the same kind the org can use now, best substitutes first. */
+export async function getAlternatives(q: {
+  kind: ModelKind;
+  provider?: string;
+  model?: string;
+  code?: string;
+  limit?: number;
+}): Promise<ModelAlternative[]> {
+  const { data } = await apiClient.get<{ alternatives: ModelAlternative[] }>("/models/available-alternatives", {
+    params: q,
+  });
+  return data.alternatives ?? [];
+}
+
+/** This month's use of each allowance in the org's plan. */
+export async function getUsage(): Promise<UsageMeter[]> {
+  const { data } = await apiClient.get<{ meters: UsageMeter[] }>("/model-access/usage");
+  return data.meters ?? [];
+}
+
 export async function startCheckout(plan_code: string): Promise<string> {
   const { data } = await apiClient.post<{ url: string }>("/billing/checkout", { plan_code });
   return data.url;
@@ -75,6 +98,7 @@ const ACCESS_REASONS: AccessReason[] = [
   "PLAN_UPGRADE_REQUIRED",
   "OWN_KEY_MISSING",
   "OWN_KEY_INVALID",
+  "PLAN_LIMIT_REACHED",
 ];
 
 /** The model-access reason code of a failed request (402/403), if it was one. */
@@ -90,6 +114,7 @@ export const ACCESS_ACTION: Record<AccessReason, string> = {
   PLAN_UPGRADE_REQUIRED: "Upgrade your plan, or add your own API key for this provider.",
   OWN_KEY_MISSING: "Add your API key for this provider, or switch it to the JobShout subscription.",
   OWN_KEY_INVALID: "Fix your API key for this provider, or switch it to the JobShout subscription.",
+  PLAN_LIMIT_REACHED: "This month's allowance for this model is used up. Pick another model or upgrade.",
 };
 
 export const MODEL_ACCESS_PAGE = "/panel/llm-providers";
