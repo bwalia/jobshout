@@ -58,6 +58,10 @@ data:
   IMAGE_FALLBACK_ORDER: {{ .Values.ai.imageFallbackOrder | default "gemini,flux" | quote }}
   # Image models that paint the prompts Claude writes (claude-art provider).
   IMAGE_CLAUDE_ART_RENDERERS: {{ .Values.ai.imageClaudeArtRenderers | default "gemini,openai,flux" | quote }}
+  # Built-in model access (subscription or own key): off | log | on. Stripe
+  # keys and PLATFORM_ADMIN_EMAILS come from Vault (jobshout-billing).
+  MODEL_ACCESS_ENFORCE: {{ .Values.modelAccess.enforce | default "off" | quote }}
+  STRIPE_PRICES: {{ .Values.modelAccess.stripePrices | default "" | quote }}
   GEMINI_BASE_URL: {{ .Values.ai.geminiBaseURL | default "https://generativelanguage.googleapis.com" | quote }}
   # GEMINI_API_KEY also registers Gemini as an LLM provider: used when
   # LLM_PROVIDER is "gemini" or an agent's model_provider is. This is its

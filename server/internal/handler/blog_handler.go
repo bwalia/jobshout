@@ -385,6 +385,9 @@ func (h *BlogHandler) RegenerateCover(w http.ResponseWriter, r *http.Request) {
 	}
 	article, err := h.svc.RegenerateCover(r.Context(), orgID, id, body.SyncCMS, blog.ImageChoice{Provider: strings.TrimSpace(body.Provider), Model: strings.TrimSpace(body.Model)})
 	if err != nil {
+		if RespondAccessDenied(w, err) {
+			return
+		}
 		msg := err.Error()
 		switch {
 		case strings.Contains(msg, "not found"):

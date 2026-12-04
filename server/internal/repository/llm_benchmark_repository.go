@@ -53,12 +53,12 @@ const insertLLMCallSQL = `
 	    tokens_in, tokens_out, tokens_total, tokens_reasoning,
 	    latency_ms, api_duration_ms, api_attempts, retries, is_error,
 	    run_kind, run_id, stage, attempt, status, error, provider_request_id,
-	    metadata, started_at, completed_at, created_at)
+	    metadata, started_at, completed_at, created_at, key_source)
 	VALUES ($1,$2,
 	    COALESCE($3, (SELECT tr.task_id FROM task_runs tr WHERE tr.execution_id = $5 AND tr.org_id = $1 LIMIT 1)),
 	    COALESCE($4, (SELECT tr.id FROM task_runs tr WHERE tr.execution_id = $5 AND tr.org_id = $1 LIMIT 1)),
 	    $5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,
-	    NULLIF($25, ''),$26,$27,$28,$27)`
+	    NULLIF($25, ''),$26,$27,$28,$27, NULLIF($29, ''))`
 
 // apiAttempts is NULL when the client did not report its HTTP exchanges,
 // rather than a misleading 0.
@@ -95,7 +95,7 @@ func (r *llmBenchmarkRepository) InsertLLMCalls(ctx context.Context, recs []llmb
 			rec.TokensIn, rec.TokensOut, rec.TokensTotal, rec.TokensReasoning,
 			rec.LatencyMs, rec.APIDurationMs, apiAttempts(rec), rec.Retries, rec.Status != llmbench.StatusSuccess,
 			rec.RunKind, rec.RunID, rec.Stage, rec.Attempt, rec.Status, rec.Error, rec.ProviderRequestID,
-			callMetadata(rec), rec.StartedAt, rec.CompletedAt,
+			callMetadata(rec), rec.StartedAt, rec.CompletedAt, rec.KeySource,
 		)
 	}
 	if err := r.pool.SendBatch(ctx, batch).Close(); err != nil {

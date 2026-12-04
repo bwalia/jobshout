@@ -153,6 +153,23 @@ type Config struct {
 	// the prompt Claude writes for the claude-art provider
 	// (IMAGE_CLAUDE_ART_RENDERERS, comma-separated).
 	ImageClaudeArtRenderers []string
+
+	// ModelAccessEnforce is how built-in model access is applied
+	// (MODEL_ACCESS_ENFORCE): off (no check), log (decide and log what would be
+	// denied, block nothing) or on (deny).
+	ModelAccessEnforce string
+	// PlatformAdminEmails (PLATFORM_ADMIN_EMAILS, comma-separated) are the
+	// platform staff: they edit model access rules and set plans by hand, and
+	// their orgs use built-in models without a subscription.
+	PlatformAdminEmails []string
+	// Stripe for JobShout subscriptions. StripePrices maps plan codes to
+	// Stripe price ids ("pro=price_...,pro_plus=price_..."). Keys come from
+	// Vault, never values files.
+	StripeSecretKey     string
+	StripeWebhookSecret string
+	StripePrices        string
+	// GrokDefaultModel is the model an org's own xAI key is tested with.
+	GrokDefaultModel string
 	// GeminiDefaultModel is the text model an agent gets when it names the
 	// gemini provider but no model. GEMINI_API_KEY also registers Gemini as an
 	// LLM provider; it is used only where an agent or run selects it.
@@ -399,6 +416,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("MIDJOURNEY_ENABLED", false)
 	viper.SetDefault("IMAGE_FALLBACK_ORDER", "gemini,flux")
 	viper.SetDefault("IMAGE_CLAUDE_ART_RENDERERS", "gemini,openai,flux")
+	viper.SetDefault("MODEL_ACCESS_ENFORCE", "off")
 	// Off by default: a cover image costs 25 seconds of a shared GPU per
 	// article, and an operator should opt into spending that on every run.
 	viper.SetDefault("BLOG_COVER_IMAGES", false)
@@ -531,6 +549,12 @@ func Load() (*Config, error) {
 	}
 
 	cfg.ImageClaudeArtRenderers = csv(viper.GetString("IMAGE_CLAUDE_ART_RENDERERS"))
+	cfg.ModelAccessEnforce = viper.GetString("MODEL_ACCESS_ENFORCE")
+	cfg.PlatformAdminEmails = csv(viper.GetString("PLATFORM_ADMIN_EMAILS"))
+	cfg.StripeSecretKey = viper.GetString("STRIPE_SECRET_KEY")
+	cfg.StripeWebhookSecret = viper.GetString("STRIPE_WEBHOOK_SECRET")
+	cfg.StripePrices = viper.GetString("STRIPE_PRICES")
+	cfg.GrokDefaultModel = viper.GetString("GROK_DEFAULT_MODEL")
 
 	origins := viper.GetString("CORS_ORIGINS")
 	cfg.CORSOrigins = strings.Split(origins, ",")

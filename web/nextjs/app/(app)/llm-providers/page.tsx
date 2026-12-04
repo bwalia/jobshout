@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import { LLMBenchmarksPanel } from "@/components/panels/LLMBenchmarksPanel";
 import { ProviderDrawer } from "@/components/llm/ProviderDrawer";
 import { FallbackChainCard } from "@/components/llm/FallbackChainCard";
+import { ModelAccessSection } from "@/components/llm/ModelAccessSection";
+import { ModelAccessAdmin } from "@/components/llm/ModelAccessAdmin";
 import { ImageProvidersCard } from "@/components/image/ImageProvidersCard";
 import { ImageRoutingCard } from "@/components/image/ImageRoutingCard";
 import { testLLMProvider } from "@/lib/api/llm-providers";
@@ -96,6 +98,13 @@ export default function LLMProvidersPage() {
   const pathname = usePathname();
   const params = useSearchParams();
   const tab: PageTab = params.get("tab") === "benchmarks" ? "benchmarks" : "providers";
+  const billing = params.get("billing");
+  useEffect(() => {
+    // Stripe returns here. The subscription itself only changes when Stripe's
+    // verified webhook arrives, so success says "activating", not "active".
+    if (billing === "success") toast.success("Payment received. Your subscription activates in a moment.");
+    else if (billing === "cancel") toast("Checkout cancelled. Nothing was charged.");
+  }, [billing]);
   const setTab = (t: PageTab) => router.replace(t === "providers" ? pathname : `${pathname}?tab=${t}`, { scroll: false });
 
   return (
@@ -186,6 +195,10 @@ function ProvidersTab() {
           {showForm ? "Cancel" : "Add Provider"}
         </button>
       </div>
+
+      {/* Subscription or own key, per provider */}
+      <ModelAccessSection />
+      <ModelAccessAdmin />
 
       {/* Builtin (env-based) providers */}
       {builtinProviders && builtinProviders.length > 0 && (

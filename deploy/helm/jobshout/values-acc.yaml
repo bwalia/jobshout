@@ -78,8 +78,14 @@ extraSecretRefs:
   # config (same keys as int: shared quota and bill). Listed after
   # jobshout-secrets, so it overrides that Secret's empty values.
   - jobshout-llm-opsapi
+  # Stripe keys and PLATFORM_ADMIN_EMAILS for model access (Vault
+  # jobshout/acc/billing). Optional until that path exists.
+  - jobshout-billing
 
 vaultSecrets:
+  - name: jobshout-billing
+    store: wslvault-backend
+    key: jobshout/acc/billing
   - name: jobshout-core
     store: wslvault-backend
     key: jobshout/acc/core
@@ -106,3 +112,8 @@ vaultSecrets:
 
 insights:
   siteURL: "https://acc.jobshout.com"
+
+# Built-in model access: decided and logged, nothing blocked yet. Lock icons,
+# own-key switches and key management show in Models & providers.
+modelAccess:
+  enforce: "log"

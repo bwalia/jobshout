@@ -259,6 +259,16 @@ ai:
   # Claude-directed images (provider claude-art, needs CLAUDE_API_KEY): Claude
   # writes the prompt, the first of these that is configured paints it.
   imageClaudeArtRenderers: "gemini,openai,flux"
+
+# Access to the built-in AI models: a JobShout subscription or the org's own
+# key, per provider (docs/model-access.md). enforce: off (no check), log
+# (decide and log, block nothing), on (deny). stripePrices maps plans to
+# Stripe price ids: "pro=price_...,pro_plus=price_...". STRIPE_SECRET_KEY,
+# STRIPE_WEBHOOK_SECRET and PLATFORM_ADMIN_EMAILS go in Vault
+# jobshout/<ring>/billing (secret jobshout-billing), never here.
+modelAccess:
+  enforce: "off"
+  stripePrices: ""
   # Picture-cover art style (replaces the built-in one) and the Ollama vision
   # model that writes cover alt text. Both optional.
   coverStylePreset: ""

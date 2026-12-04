@@ -6,6 +6,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { apiErrorMessage, isRequestTimeout } from "@/lib/api/client";
 import { regenerateBlogCover } from "@/lib/api/blog";
+import { toastAccessAwareError } from "@/lib/api/model-access";
 import { blogKeys } from "@/lib/hooks/useBlog";
 import type { ImageModelSelection } from "@/components/image/ImageModelPicker";
 import type { BlogArticle } from "@/lib/types/blog";
@@ -40,7 +41,7 @@ export function RegenerateCoverControl({
           description: "The image service is slow. Reload this page in a few minutes to see the new cover.",
         });
       } else {
-        toast.error(apiErrorMessage(e, "Could not regenerate the cover"));
+        toastAccessAwareError(toast, e, apiErrorMessage(e, "Could not regenerate the cover"));
       }
     } finally {
       setBusy(false);

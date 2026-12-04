@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { AlertTriangle, Check, ChevronsUpDown, Search } from "lucide-react";
 import { useImageModels } from "@/lib/hooks/useImages";
+import { lockKey, useModelAccess, useModelLocks } from "@/lib/hooks/useModelAccess";
+import { planName } from "@/components/llm/ModelAccessSection";
+import type { CheckItem } from "@/lib/types/model-access";
 import type { ImageModel } from "@/lib/types/image";
 import { cn } from "@/lib/utils/cn";
 
@@ -84,6 +87,19 @@ export function ImageModelPicker({
   const listRef = useRef<HTMLDivElement>(null);
 
   const providerErrors = useMemo(() => data?.provider_errors ?? {}, [data]);
+  const { data: access } = useModelAccess();
+  const lockItems = useMemo<CheckItem[]>(
+    () => (data?.models ?? []).map((m) => ({ kind: "image" as const, provider: m.provider, model: m.name })),
+    [data]
+  );
+  const { locks } = useModelLocks(lockItems);
+  /** "locked · JobShout Pro" or "needs your key", for a model this org cannot use. */
+  const lockNote = (provider: string, model: string): string | null => {
+    const d = locks.get(lockKey({ kind: "image", provider, model }));
+    if (!d || d.allowed) return null;
+    if (d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID") return "locked · needs your key";
+    return `locked · ${planName(access?.plans ?? [], d.required_plan)}`;
+  };
 
   /** Providers in list order, each with its models; errored ones included. */
   const groups = useMemo(() => {
@@ -144,7 +160,7 @@ export function ImageModelPicker({
         provider,
         model: m.name,
         label: m.name,
-        notes: notesFor(m),
+        notes: [lockNote(provider, m.name), ...notesFor(m)].filter((n): n is string => !!n),
       }));
       const error = providerErrors[provider];
       // An errored provider stays visible while searching for it by name.
@@ -152,7 +168,8 @@ export function ImageModelPicker({
       if (rows.length || (error && providerHit)) out.push({ provider, error, rows });
     }
     return out;
-  }, [groups, q, orphaned, value.provider, defaultLabel, providerErrors]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lockNote reads locks/access, listed
+  }, [groups, q, orphaned, value.provider, defaultLabel, providerErrors, locks, access]);
 
   const flat = useMemo(() => visible.flatMap((g) => g.rows), [visible]);
   const modelCount = data?.models?.length ?? 0;

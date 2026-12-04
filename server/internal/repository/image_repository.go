@@ -79,13 +79,13 @@ func (r *imageRepository) Create(ctx context.Context, img *model.GeneratedImage)
 
 	const sql = `
 		INSERT INTO generated_images
-		    (id, org_id, created_by, prompt, provider, model, seed, width, height, url, source, blog_run_id, duration_ms, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, NOW())
+		    (id, org_id, created_by, prompt, provider, model, seed, width, height, url, source, blog_run_id, duration_ms, created_at, key_source)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, NOW(), NULLIF($14, ''))
 		RETURNING created_at`
 
 	err := r.pool.QueryRow(ctx, sql,
 		img.ID, img.OrgID, img.CreatedBy, img.Prompt, img.Provider, img.Model,
-		img.Seed, img.Width, img.Height, url, img.Source, img.BlogRunID, img.DurationMS,
+		img.Seed, img.Width, img.Height, url, img.Source, img.BlogRunID, img.DurationMS, img.KeySource,
 	).Scan(&img.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("image_repo: insert image: %w", err)

@@ -31,6 +31,26 @@ type ImageService struct {
 	store  imagestore.Store
 	repo   repository.ImageRepository
 	logger *zap.Logger
+	// access decides, per call, whether the org may use the provider and on
+	// whose key. nil = no check.
+	access ImageAccess
+}
+
+// ImageAccess is the model-access check for image calls (entitlement).
+type ImageAccess interface {
+	// Gate returns a client on the org's own key when the org chose that,
+	// nil to use the server's providers, or an error when the org may not use
+	// the provider. keySource is "platform" or "customer".
+	Gate(ctx context.Context, orgID uuid.UUID, provider, model string) (client imagegen.Client, keySource string, err error)
+	// Failed reports a failed call on the org's own key, so a rejected key is
+	// marked invalid.
+	Failed(ctx context.Context, orgID uuid.UUID, provider string, err error)
+}
+
+// WithAccess installs the model-access check.
+func (s *ImageService) WithAccess(a ImageAccess) *ImageService {
+	s.access = a
+	return s
 }
 
 // NewImageService builds the service. Both store and repo may be nil.
@@ -128,7 +148,7 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 		seed = -1
 	}
 
-	resp, err := s.router.Generate(ctx, req.Provider, imagegen.GenerateRequest{
+	genReq := imagegen.GenerateRequest{
 		Prompt:     req.Prompt,
 		Model:      req.Model,
 		Width:      req.Width,
@@ -138,9 +158,36 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 		Text:       req.Text,
 		ExpectText: req.ExpectText,
 		NoText:     req.NoText,
-	})
-	if err != nil {
-		return nil, err
+	}
+	keySource := ""
+	var resp *imagegen.GenerateResponse
+	var err error
+	var own imagegen.Client
+	provider := req.Provider
+	if provider == "" {
+		provider = s.router.DefaultProvider()
+	}
+	if s.access != nil && req.OrgID != uuid.Nil {
+		own, keySource, err = s.access.Gate(ctx, req.OrgID, provider, req.Model)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if own != nil {
+		// The org's own key: this provider only, no fallback to the server's.
+		if err := genReq.Normalize(); err != nil {
+			return nil, err
+		}
+		resp, err = own.Generate(ctx, genReq)
+		if err != nil {
+			s.access.Failed(ctx, req.OrgID, provider, err)
+			return nil, err
+		}
+	} else {
+		resp, err = s.router.Generate(ctx, req.Provider, genReq)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	result := &GenerateImageResult{
@@ -177,6 +224,7 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 			Source:     source,
 			BlogRunID:  req.BlogRunID,
 			DurationMS: resp.DurationMS,
+			KeySource:  keySource,
 		}
 		if err := s.repo.Create(ctx, record); err != nil {
 			s.logger.Warn("image generated but not recorded", zap.Error(err))
