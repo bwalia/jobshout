@@ -15,7 +15,7 @@ import { streamChatMessage } from "@/lib/api/chat";
 import { ModelErrorNotice } from "@/components/ai/ModelErrorNotice";
 import { AccessDialog } from "@/components/ai/AccessDialog";
 import { ModelSelect, useTextModelAccess } from "@/components/ai/ModelSelect";
-import { lastModel, pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
+import { chatDraft, lastModel, pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
 import { CHAT_ACCESS, MODEL_ERROR } from "@/lib/strings/ai";
 import type { ModelError } from "@/lib/types/model-access";
 import { useQueryClient } from "@tanstack/react-query";
@@ -55,7 +55,10 @@ export function ChatPage({ className }: { className?: string }) {
   const [modelError, setModelError] = useState<ModelError | null>(null);
   const modelAccess = useTextModelAccess(chosen);
   // Only a chosen model can be refused: the chat's own model is free.
-  const noAccess = !!modelAccess.selected && modelAccess.blocked;
+  // The picked model, or the chat's own (self-hosted, which needs a
+  // subscription or the free allowance).
+  const noAccess = modelAccess.blocked;
+  const freeAllowance = modelAccess.decision?.free_allowance ? modelAccess.decision : undefined;
   const [accessOpen, setAccessOpen] = useState(false);
   // Dismissed: no more pop-ups on focus or typing, a note under the box instead.
   const accessDismissedRef = useRef(false);
@@ -261,6 +264,9 @@ export function ChatPage({ className }: { className?: string }) {
   useEffect(() => {
     if (askedRef.current || sessionFromUrl) return;
     askedRef.current = true;
+    // A message typed before leaving to subscribe comes back.
+    const kept = chatDraft.take();
+    if (kept) setDraft((d) => d || kept);
     const ask = pendingAsk.take();
     if (!ask) return;
     void send(ask.content, { model: ask.provider ? { provider: ask.provider, model: ask.model } : null });
@@ -433,6 +439,10 @@ export function ChatPage({ className }: { className?: string }) {
               {CHAT_ACCESS.setUp}
             </button>
           </p>
+        ) : freeAllowance?.limit ? (
+          <p className="mt-2 px-1 text-xs text-muted-foreground">
+            {CHAT_ACCESS.freeAllowance(freeAllowance.used ?? 0, freeAllowance.limit)}
+          </p>
         ) : null
       }
       onSend={onSend}
@@ -448,29 +458,28 @@ export function ChatPage({ className }: { className?: string }) {
       className={cn("flex h-[calc(100dvh-3rem)] bg-background lg:h-screen", className)}
       data-chat-layout={isEmpty ? "hero" : "docked"}
     >
-      {modelAccess.selected && (
-        <AccessDialog
-          open={accessOpen}
-          onOpenChange={(open) => {
-            setAccessOpen(open);
-            if (!open) {
-              sendAfterUnlockRef.current = false;
-              dismissAccess(true);
-            }
-          }}
-          provider={modelAccess.selected.provider}
-          model={modelAccess.selected.model}
-          decision={modelAccess.decision}
-          returnFocus={() => document.getElementById("chat-composer")?.focus()}
-          onUnlocked={() => {
-            const sendNow = sendAfterUnlockRef.current;
+      <AccessDialog
+        open={accessOpen}
+        onOpenChange={(open) => {
+          setAccessOpen(open);
+          if (!open) {
             sendAfterUnlockRef.current = false;
-            dismissAccess(false);
-            setAccessOpen(false);
-            if (sendNow) doSend();
-          }}
-        />
-      )}
+            dismissAccess(true);
+          }
+        }}
+        provider={modelAccess.target.provider}
+        model={modelAccess.targetName}
+        decision={modelAccess.decision}
+        onLeave={() => chatDraft.set(draft)}
+        returnFocus={() => document.getElementById("chat-composer")?.focus()}
+        onUnlocked={() => {
+          const sendNow = sendAfterUnlockRef.current;
+          sendAfterUnlockRef.current = false;
+          dismissAccess(false);
+          setAccessOpen(false);
+          if (sendNow) doSend();
+        }}
+      />
       {/* The transcript takes the whole column rather than a centred strip;
           the rail beside it is what used to be empty margin. */}
       <div className="flex min-w-0 flex-1 flex-col">

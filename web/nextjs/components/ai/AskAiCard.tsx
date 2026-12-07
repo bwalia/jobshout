@@ -41,7 +41,7 @@ export function AskAiCard() {
   }, []);
 
   const state = useTextModelAccess(choice);
-  const { selected, decision, blocked } = state;
+  const { selected, target, targetName, decision, blocked } = state;
   const meter = selected && meters ? meterFor(meters, "text", selected.provider, selected.model) : undefined;
   const showMeter = meter && usageLevel(meter.used, meter.limit) !== "ok";
 
@@ -58,12 +58,12 @@ export function AskAiCard() {
     e?.preventDefault();
     if (!text.trim() || sending) return;
     setNote(null);
-    if (selected && blocked) {
+    if (blocked) {
       if (!accessPopup.shown()) {
         accessPopup.markShown();
         setDialogOpen(true);
       } else {
-        setNote(ASK_AI.inlineNoAccess(selected.model));
+        setNote(ASK_AI.inlineNoAccess(targetName));
       }
       return;
     }
@@ -133,8 +133,8 @@ export function AskAiCard() {
             {sending ? ASK_AI.sending : ASK_AI.send}
           </button>
         </div>
-        {selected && blocked && (decision?.reason === "OWN_KEY_MISSING" || decision?.reason === "OWN_KEY_INVALID") && (
-          <GetKeyLink provider={selected.provider} />
+        {blocked && (decision?.reason === "OWN_KEY_MISSING" || decision?.reason === "OWN_KEY_INVALID") && (
+          <GetKeyLink provider={target.provider} />
         )}
         {showMeter && meter && <UsageBar meter={meter} compact />}
         <p id="ask-ai-note" role="status" aria-live="polite" className="text-sm text-amber-800 dark:text-amber-300">
@@ -142,23 +142,21 @@ export function AskAiCard() {
         </p>
       </form>
 
-      {selected && (
-        <AccessDialog
-          open={dialogOpen}
-          onOpenChange={(o) => {
-            setDialogOpen(o);
-            if (!o) requestAnimationFrame(() => inputRef.current?.focus());
-          }}
-          provider={selected.provider}
-          model={selected.model}
-          decision={decision}
-          onLeave={() => askDraft.set({ content: text, provider: selected.provider, model: selected.model })}
-          onUnlocked={() => {
-            setDialogOpen(false);
-            go(selected);
-          }}
-        />
-      )}
+      <AccessDialog
+        open={dialogOpen}
+        onOpenChange={(o) => {
+          setDialogOpen(o);
+          if (!o) requestAnimationFrame(() => inputRef.current?.focus());
+        }}
+        provider={target.provider}
+        model={targetName}
+        decision={decision}
+        onLeave={() => askDraft.set({ content: text, provider: selected?.provider ?? "", model: selected?.model ?? "" })}
+        onUnlocked={() => {
+          setDialogOpen(false);
+          go(selected);
+        }}
+      />
     </section>
   );
 }

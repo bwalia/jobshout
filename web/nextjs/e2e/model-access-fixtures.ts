@@ -8,7 +8,16 @@ import { expect, type Page, type Route } from "@playwright/test";
 
 export const SESSION = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
-type Decision = { allowed: boolean; reason?: string; required_plan?: string; access_type: string; key_source?: string };
+type Decision = {
+  allowed: boolean;
+  reason?: string;
+  required_plan?: string;
+  access_type: string;
+  key_source?: string;
+  limit?: number;
+  used?: number;
+  free_allowance?: boolean;
+};
 
 export interface World {
   decisions: Record<string, Decision>;
@@ -67,6 +76,7 @@ export async function mockApi(page: Page, w: World) {
       internal_org: false,
       subscription: w.subscription ?? null,
       plans: [
+        { code: "basic", name: "JobShout Basic", rank: 5, description: "" },
         { code: "pro", name: "JobShout Pro", rank: 10, description: "" },
         { code: "pro_plus", name: "JobShout Pro Plus", rank: 20, description: "" },
       ],

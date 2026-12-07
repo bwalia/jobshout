@@ -10,6 +10,7 @@ export const ASK_AI = {
   inputLabel: "Your question",
   modelLabel: "Model",
   defaultModel: "JobShout assistant (default)",
+  defaultName: "the JobShout assistant",
   send: "Send",
   sending: "Sending…",
   manage: "Manage models & keys",
@@ -32,6 +33,10 @@ export const ACCESS_DIALOG = {
   upgradeBody: (plan: string, model: string) => `Your plan doesn't include ${model}. ${plan} does.`,
   subscriptionCta: "Get JobShout subscription",
   upgradeCta: "Upgrade plan",
+  selfHostedBody: (plan: string) => `${plan} covers JobShout's own AI models, at a lower price than the frontier plans.`,
+  selfHostedNoKey:
+    "JobShout's own models run on our servers, so there's no API key to add. To use your own key, pick a model from Anthropic, OpenAI, Google or xAI instead.",
+  freeUsedUp: (limit: number) => `You've used this month's ${limit} free requests.`,
   switchToSubscription: "Use my subscription",
   ownKeyTitle: "Use my own API key",
   ownKeyBody: (account: string) => `Use your ${account} account. You pay the provider directly.`,
@@ -56,6 +61,7 @@ export const ACCESS_DIALOG = {
 /** Headline per normalized error code (server: internal/modelerr). */
 export const CHAT_ACCESS = {
   modelLabel: "Model",
+  freeAllowance: (used: number, limit: number) => `Free plan: ${used} of ${limit} requests used this month.`,
   note: "Choose a JobShout subscription or add your own API key to start chatting.",
   setUp: "Set up access",
 } as const;
@@ -96,7 +102,8 @@ export const USAGE = {
   full: "Used up for this month.",
   resets: (date: string) => `Resets ${date}`,
   scope: (kind: string, provider: string, model: string) => {
-    const who = provider === "*" ? "All providers" : provider;
+    const who =
+      provider === "*" ? "All providers" : provider === "ollama" || provider === "mflux" ? "JobShout (self-hosted)" : provider;
     const which = model === "*" ? "" : ` · ${model.replace(/\*/g, "")}`;
     return `${kind === "image" ? "Images" : "Text"} · ${who}${which}`;
   },

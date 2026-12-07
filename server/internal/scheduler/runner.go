@@ -23,6 +23,7 @@ import (
 
 	"github.com/jobshout/server/internal/marketingemail"
 	"github.com/jobshout/server/internal/model"
+	"github.com/jobshout/server/internal/orgroute"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/service"
 )
@@ -227,6 +228,13 @@ func (r *Runner) execute(ctx context.Context, t model.ScheduledTask, log *zap.Lo
 	}
 	started := time.Now()
 	runRec.StartedAt = &started
+
+	// Every model call a schedule makes is the org's: tagged so it gets the
+	// org's access check and counts toward its allowance (career apply
+	// called the model without an org, so it was never checked).
+	if t.OrgID != uuid.Nil {
+		ctx = orgroute.WithOrg(ctx, t.OrgID)
+	}
 
 	var err error
 	switch {

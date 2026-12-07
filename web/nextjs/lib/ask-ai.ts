@@ -18,6 +18,7 @@ const PENDING = "jobshout.askAi.pending";
 const DRAFT = "jobshout.askAi.draft";
 const POPUP_SHOWN = "jobshout.askAi.accessPopupShown";
 const SESSION_MODEL = "jobshout.chat.model.";
+const CHAT_DRAFT = "jobshout.chat.draft";
 
 function read<T>(store: Storage | undefined, key: string): T | null {
   if (!store) return null;
@@ -51,6 +52,16 @@ export const lastModel = {
 export const askDraft = {
   get: () => read<PendingAsk>(session(), DRAFT),
   set: (d: PendingAsk | null) => write(session(), DRAFT, d),
+};
+
+/** The chat message being typed, kept across a trip to subscribe. Read once. */
+export const chatDraft = {
+  set: (text: string) => write(session(), CHAT_DRAFT, text || null),
+  take: (): string | null => {
+    const t = read<string>(session(), CHAT_DRAFT);
+    write(session(), CHAT_DRAFT, null);
+    return t;
+  },
 };
 
 /** The question Chat sends as soon as it opens. Read once. */

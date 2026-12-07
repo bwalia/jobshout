@@ -176,7 +176,8 @@ func (c *ChatFallbackClient) canFallBack() bool {
 
 func shouldFallback(resp *GenerateResponse, err error) bool {
 	if err != nil {
-		return true
+		// A refused call (no access) is not retried on another model.
+		return !IsNoFallback(err)
 	}
 	if resp == nil {
 		return true

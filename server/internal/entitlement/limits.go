@@ -101,6 +101,9 @@ func likeOf(pat string) string {
 // cap, not access control.
 func (s *Service) applyLimit(ctx context.Context, orgID uuid.UUID, st OrgState, kind Kind, provider, model string, d Decision) Decision {
 	ls, ok := s.store.(LimitStore)
+	if ok && !d.Allowed && d.Reason == ReasonSubscriptionRequired && !st.Internal && !subscribed(st, s.now()) {
+		return s.applyFreeAllowance(ctx, ls, orgID, kind, provider, model, d)
+	}
 	if !ok || !d.Allowed || d.KeySource != KeyPlatform || d.AccessType != AccessSubscription || d.Bypassed || st.Internal ||
 		st.Sub == nil || !st.Sub.Active(s.now()) {
 		return d
@@ -126,6 +129,43 @@ func (s *Service) applyLimit(ctx context.Context, orgID uuid.UUID, st OrgState, 
 		d.Reason = ReasonPlanLimitReached
 		d.Message = fmt.Sprintf("This month's use of this model in your plan is used up. It resets on %s.", reset.Format("2 January"))
 	}
+	return d
+}
+
+// PlanFree holds the monthly free allowance of an org without a
+// subscription. It is never sold (inactive in plans).
+const PlanFree = "free"
+
+func subscribed(st OrgState, now time.Time) bool {
+	return st.Sub != nil && st.Sub.Active(now)
+}
+
+// applyFreeAllowance lets an org without a subscription use a model its
+// plan-less allowance covers (JobShout's self-hosted models) until this
+// month's allowance is used up. Other models stay refused.
+func (s *Service) applyFreeAllowance(ctx context.Context, ls LimitStore, orgID uuid.UUID, kind Kind, provider, model string, d Decision) Decision {
+	limits, err := s.limits(ctx, ls)
+	if err != nil {
+		s.logger.Warn("entitlement: plan limits unavailable", zap.Error(err))
+		return d
+	}
+	l := MatchLimit(limits, PlanFree, kind, provider, model)
+	if l == nil || l.MonthlyLimit <= 0 {
+		return d
+	}
+	used, err := s.used(ctx, ls, orgID, l)
+	if err != nil {
+		s.logger.Warn("entitlement: usage count unavailable", zap.String("org_id", orgID.String()), zap.Error(err))
+		return d
+	}
+	reset := NextMonth(s.now())
+	d.Limit, d.Used, d.ResetAt = l.MonthlyLimit, used, &reset
+	if used >= l.MonthlyLimit {
+		d.Message = fmt.Sprintf("This month's free use of JobShout's own models is used up. Subscribe to keep going, or wait until %s.", reset.Format("2 January"))
+		return d
+	}
+	d.Allowed, d.KeySource, d.FreeAllowance = true, KeyPlatform, true
+	d.Reason, d.Message = "", ""
 	return d
 }
 
@@ -201,7 +241,8 @@ type Meter struct {
 }
 
 // Usage is the org's plan allowances with this month's use on JobShout's
-// key. Empty for an internal org, no active subscription, or no limits.
+// key; without a subscription, the free allowance. Empty for an internal org
+// or no limits.
 func (s *Service) Usage(ctx context.Context, orgID uuid.UUID) ([]Meter, error) {
 	ls, ok := s.store.(LimitStore)
 	if !ok || orgID == uuid.Nil {
@@ -211,8 +252,13 @@ func (s *Service) Usage(ctx context.Context, orgID uuid.UUID) ([]Meter, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Internal || st.Sub == nil || !st.Sub.Active(s.now()) {
+	if st.Internal {
 		return []Meter{}, nil
+	}
+	// Without a subscription, the meters are the free allowance.
+	plan := PlanFree
+	if subscribed(st, s.now()) {
+		plan = st.Sub.PlanCode
 	}
 	limits, err := s.limits(ctx, ls)
 	if err != nil {
@@ -222,7 +268,7 @@ func (s *Service) Usage(ctx context.Context, orgID uuid.UUID) ([]Meter, error) {
 	out := []Meter{}
 	for i := range limits {
 		l := &limits[i]
-		if l.PlanCode != st.Sub.PlanCode || l.MonthlyLimit <= 0 {
+		if l.PlanCode != plan || l.MonthlyLimit <= 0 {
 			continue
 		}
 		used, err := s.used(ctx, ls, orgID, l)

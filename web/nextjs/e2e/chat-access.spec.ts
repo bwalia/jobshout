@@ -138,4 +138,46 @@ test.describe("Chat access pop-up", () => {
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
+
+  test("self-hosted default model: free allowance shown, then subscribe only (no key option)", async ({ page }) => {
+    // Under the allowance: chat works, with a quiet line under the box.
+    const w = world({ enforcement: "on", turns: ["ok"] });
+    w.decisions["ollama/"] = { allowed: true, access_type: "subscription", key_source: "platform", free_allowance: true, limit: 50, used: 7 };
+    await openChat(page, w, null);
+    await expect(page.getByText("Free plan: 7 of 50 requests used this month.")).toBeVisible();
+    await composer(page).fill("Hello");
+    await composer(page).press("Enter");
+    await expect(page.getByText("Here is your answer.").first()).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test("self-hosted allowance used up: pop-up offers JobShout Basic, no API key; text kept", async ({ page }) => {
+    const w = world({ enforcement: "on" });
+    w.decisions["ollama/"] = {
+      allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "basic", access_type: "subscription", limit: 50, used: 50,
+    };
+    await openChat(page, w, null);
+    await composer(page).fill("Draft the weekly update");
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByText("To use the JobShout assistant, choose one of these options.")).toBeVisible();
+    await expect(dialog(page)).toContainText("JobShout Basic covers JobShout's own AI models");
+    await expect(dialog(page)).toContainText("You've used this month's 50 free requests.");
+    await expect(dialog(page).getByRole("heading", { name: "Use my own API key" })).toHaveCount(0);
+    await expect(dialog(page)).toContainText("there's no API key to add");
+    await composer(page).press("Enter").catch(() => undefined);
+    expect(w.streamBodies).toHaveLength(0);
+    await page.keyboard.press("Escape");
+    await expect(composer(page)).toHaveValue("Draft the weekly update");
+  });
+
+  test("going to subscribe keeps the typed chat message", async ({ page }) => {
+    const w = world({ enforcement: "on" });
+    w.decisions["ollama/"] = { allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "basic", access_type: "subscription" };
+    await openChat(page, w, null);
+    await composer(page).fill("Keep me");
+    await dialog(page).getByRole("link", { name: "Get JobShout subscription" }).click();
+    await page.waitForURL(/models|llm|providers/);
+    await page.goto("/chat");
+    await expect(composer(page)).toHaveValue("Keep me");
+  });
 });

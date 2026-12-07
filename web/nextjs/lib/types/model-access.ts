@@ -75,6 +75,8 @@ export interface AccessDecision {
   limit?: number;
   used?: number;
   reset_at?: string;
+  /** Running on the monthly free allowance (no subscription, self-hosted models). */
+  free_allowance?: boolean;
 }
 
 export interface CheckResult extends CheckItem {
