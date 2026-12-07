@@ -401,6 +401,8 @@ func main() {
 	}
 	// WithRouter: a model chosen for one turn (Ask AI) runs through the
 	// router's access-checked clients.
+	// The chat's own model needs access too (self-hosted is a subscription).
+	chatInner = gateChat(chatInner, accessSvc)
 	chatClient := llm.NewChatClient(chatInner, cfg.ChatModel, cfg.ChatModelFallback, logger).WithRouter(llmRouter)
 	logger.Info("chat LLM client",
 		zap.String("model", llm.SanitizeChatModel(cfg.ChatModel)),

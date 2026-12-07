@@ -20,6 +20,9 @@ const PROVIDER_GROUP: Record<string, string> = {
 
 const SEP = "\u0000";
 
+/** The chat's own model (JobShout's self-hosted assistant), when none is picked. */
+export const DEFAULT_CHAT_MODEL: ChosenModel = { provider: "ollama", model: "" };
+
 /** A locked model only blocks when access is really refused: an own-key lock
  *  always; a subscription lock once the check is enforced (as the server does). */
 export function blocksSending(d: AccessDecision | undefined, enforcement?: string): boolean {
@@ -44,14 +47,22 @@ export function useTextModelAccess(choice: ChosenModel | null) {
     [models]
   );
   const items = useMemo<CheckItem[]>(
-    () => groups.flatMap((g) => g.models.map((m) => ({ kind: "text" as const, provider: g.provider, model: m }))),
+    () => [
+      { kind: "text" as const, ...DEFAULT_CHAT_MODEL },
+      ...groups.flatMap((g) => g.models.map((m) => ({ kind: "text" as const, provider: g.provider, model: m }))),
+    ],
     [groups]
   );
   const { locks, isFetched: locksLoaded } = useModelLocks(items);
   const known = !choice || groups.some((g) => g.provider === choice.provider && g.models.includes(choice.model));
   const selected = known ? choice : null;
-  const decision = selected ? locks.get(lockKey({ kind: "text", ...selected })) : undefined;
+  // The model a message would go to: the picked one, else the chat's own.
+  const target = selected ?? DEFAULT_CHAT_MODEL;
+  const targetName = selected?.model ?? ASK_AI.defaultName;
+  const decision = locks.get(lockKey({ kind: "text", ...target }));
   return {
+    target,
+    targetName,
     groups,
     locks,
     access,

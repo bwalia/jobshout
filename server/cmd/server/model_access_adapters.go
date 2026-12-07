@@ -305,3 +305,30 @@ func modelCatalog(text *llm.Router, images *imagegen.Router) handler.ModelCatalo
 		return out
 	}
 }
+
+// gateChat puts the chat's own model (self-hosted by default) through the
+// same access check as every other model: it is built outside the router, so
+// the org resolver never sees it. Calls are tagged platform so they count
+// toward the org's allowance.
+func gateChat(inner llm.Client, svc *entitlement.Service) llm.Client {
+	return &gatedClient{Client: inner, svc: svc}
+}
+
+type gatedClient struct {
+	llm.Client
+	svc *entitlement.Service
+}
+
+func (c *gatedClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	if orgID, ok := orgroute.OrgFromContext(ctx); ok {
+		if _, err := c.svc.Gate(ctx, orgID, entitlement.KindText, c.Client.ProviderName(), req.Model); err != nil {
+			return nil, llm.NoFallback(err)
+		}
+	}
+	return c.Client.Generate(llm.WithKeySource(ctx, string(entitlement.KeyPlatform)), req)
+}
+
+func (c *gatedClient) SupportsTools() bool {
+	tc, ok := c.Client.(llm.ToolCapableClient)
+	return ok && tc.SupportsTools()
+}

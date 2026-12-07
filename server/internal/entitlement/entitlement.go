@@ -217,6 +217,9 @@ type Decision struct {
 	Limit   int        `json:"limit,omitempty"`
 	Used    int        `json:"used,omitempty"`
 	ResetAt *time.Time `json:"reset_at,omitempty"`
+	// FreeAllowance is true when the call runs on the monthly free allowance
+	// of an org without a subscription (JobShout's self-hosted models).
+	FreeAllowance bool `json:"free_allowance,omitempty"`
 }
 
 // Decide applies the rules. It is pure, so every case is unit-tested.

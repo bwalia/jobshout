@@ -18,7 +18,7 @@ import {
 import { modelAccessKeys, useModelAccess } from "@/lib/hooks/useModelAccess";
 import { planName } from "@/components/llm/ModelAccessSection";
 import { GetKeyLink } from "@/components/ai/GetKeyLink";
-import { accountOf, keyInfo } from "@/lib/config/provider-keys";
+import { accountOf, isSelfHosted, keyInfo } from "@/lib/config/provider-keys";
 import { ACCESS_DIALOG } from "@/lib/strings/ai";
 import type { AccessDecision, ModelKind } from "@/lib/types/model-access";
 
@@ -58,6 +58,8 @@ export function AccessDialog({
   const { data: state } = useModelAccess();
   const account = accountOf(provider);
   const info = keyInfo(provider);
+  // JobShout's own models run on JobShout's servers: there is no key to add.
+  const selfHosted = isSelfHosted(provider);
   const access = state?.providers.find((p) => p.provider === account);
   const plan = planName(state?.plans ?? [], decision?.required_plan || "pro");
   const [key, setKey] = useState("");
@@ -176,8 +178,15 @@ export function AccessDialog({
                 {subscribed ? ACCESS_DIALOG.subscriptionTitleSubscribed : ACCESS_DIALOG.subscriptionTitle}
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                {needsUpgrade ? ACCESS_DIALOG.upgradeBody(plan, model) : ACCESS_DIALOG.subscriptionBody}
+                {needsUpgrade
+                  ? ACCESS_DIALOG.upgradeBody(plan, model)
+                  : selfHosted
+                    ? ACCESS_DIALOG.selfHostedBody(plan)
+                    : ACCESS_DIALOG.subscriptionBody}
               </p>
+              {selfHosted && !subscribed && decision?.limit ? (
+                <p className="mt-1 text-sm text-muted-foreground">{ACCESS_DIALOG.freeUsedUp(decision.limit)}</p>
+              ) : null}
               <div className="mt-3">
                 {canSwitch || (canCheckout && !needsUpgrade) ? (
                   <button
@@ -201,7 +210,10 @@ export function AccessDialog({
               </div>
             </section>
 
-            {/* Own key */}
+            {selfHosted ? (
+              <p className="px-1 text-sm text-muted-foreground">{ACCESS_DIALOG.selfHostedNoKey}</p>
+            ) : (
+              /* Own key */
             <section className="rounded-lg border border-border p-4" aria-labelledby="access-key-title">
               <div className="flex items-center justify-between gap-2">
                 <h3 id="access-key-title" className="flex items-center gap-2 text-sm font-semibold">
@@ -250,6 +262,7 @@ export function AccessDialog({
                 </p>
               </form>
             </section>
+            )}
           </div>
 
           <div aria-live="polite" className="mt-3 min-h-[1.25rem] text-sm">

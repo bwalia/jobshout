@@ -30,7 +30,9 @@ never breaks an org's settings. A new model added through `<PROVIDER>_MODELS`
 inherits its provider's `*` rule. Platform admins edit rules on the page.
 
 Seeded: Claude, OpenAI, Gemini, Grok and the hosted image providers need `pro`;
-Claude `*opus*` and `*fable*` need `pro_plus`; Ollama and the workstation (mflux) are free.
+Claude `*opus*` and `*fable*` need `pro_plus`; JobShout's self-hosted models
+(Ollama text, mflux images) need `basic` (migration 000083), which Pro and Pro
+Plus include. Self-hosted models have no own-key option.
 
 ## The two modes
 
@@ -68,7 +70,11 @@ The org is found from `orgroute.WithOrg`, `tools.WithOrg`, the trace label or
 the signed-in user's request. Background runs (meta-leads, Linux patching,
 courses, task runs, workflows, WAF lab) attach their run's org. Embeddings go
 through the check too (on the org's own OpenAI key in own-key mode). Alt-text
-runs on self-hosted Ollama, which uses no paid key.
+runs on self-hosted Ollama. Scheduled tasks run under their schedule's org.
+The chat's own model is built outside the router and is checked by its own
+wrapper (`gateChat`); a refused chat turn is not retried on the fallback
+model. A call with no org is the server's own and is not checked: the access
+log line has an empty `org_id`, so one that lost its org shows up there.
 
 Usage rows (`usage_records`, `generated_images`) carry `key_source`
 (`platform` / `customer`); only platform usage should count toward limits.
@@ -85,7 +91,7 @@ the key `invalid`.
 
 Set in Vault `jobshout/<ring>/billing`: `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET`, `PLATFORM_ADMIN_EMAILS`. Set `modelAccess.stripePrices`
-(`pro=price_…,pro_plus=price_…`). Point a Stripe webhook at
+(`basic=price_…,pro=price_…,pro_plus=price_…`). Point a Stripe webhook at
 `https://<host>/api/v1/billing/stripe/webhook` for `checkout.session.completed`
 and `customer.subscription.created|updated|deleted`. A subscription becomes
 active only from a verified webhook; the checkout return page only says it is
@@ -104,6 +110,21 @@ scope wins: a provider before `*`, then an exact model, the longest pattern,
 |----------|---------------------|--------------|--------|
 | Pro      | 1,000               | (not in plan) | 100   |
 | Pro Plus | 3,000               | 300 each      | 300   |
+
+JobShout's self-hosted models (migration 000083; `0` means unlimited):
+
+|                                  | Self-hosted text | Self-hosted images |
+|----------------------------------|------------------|--------------------|
+| No subscription (free allowance) | 50               | 10                 |
+| Basic                            | 2,000            | 200                |
+| Pro                              | 5,000            | 500                |
+| Pro Plus                         | unlimited        | unlimited          |
+
+The free allowance is plan `free` (inactive, never sold). Only a model a
+`free` row covers has one; used up, the call is refused with
+`SUBSCRIPTION_REQUIRED` (required plan `basic`) and the decision carries
+`limit` and `used`. Without a subscription, the usage meters show the free
+allowance.
 
 Own keys and internal orgs have no limit. A count that cannot be read lets the
 call through (the limit is fair use, not access control). Used up, the call is

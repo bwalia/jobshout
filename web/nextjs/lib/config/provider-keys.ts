@@ -22,6 +22,13 @@ export function accountOf(provider: string): string {
   return provider === "claude-art" ? "claude" : provider;
 }
 
+/** JobShout's self-hosted models: no customer key, subscription (or the free allowance) only. */
+export const SELF_HOSTED_PROVIDERS = ["ollama", "mflux"];
+
+export function isSelfHosted(provider: string): boolean {
+  return SELF_HOSTED_PROVIDERS.includes(provider.trim().toLowerCase());
+}
+
 export function keyInfo(provider: string): ProviderKeyInfo {
   return PROVIDER_KEYS[accountOf(provider)] ?? { account: provider };
 }

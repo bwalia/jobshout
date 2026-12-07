@@ -78,3 +78,41 @@ func TestChatOnChosenModel_AllowedWithSubscription(t *testing.T) {
 		t.Fatalf("err=%v platform=%d chat=%d", err, platform.calls, own.calls)
 	}
 }
+
+// selfHostedStore: the chat's own (self-hosted) model needs Basic.
+type selfHostedStore struct{ fakeAccessStore }
+
+func (selfHostedStore) Rules(context.Context) ([]entitlement.Rule, error) {
+	return []entitlement.Rule{{Kind: entitlement.KindText, Provider: "ollama", Model: "*",
+		AccessType: entitlement.AccessSubscription, RequiredPlan: "basic"}}, nil
+}
+func (selfHostedStore) Plans(context.Context) ([]entitlement.Plan, error) {
+	return []entitlement.Plan{{Code: "basic", Name: "JobShout Basic", Rank: 5}}, nil
+}
+
+// The chat's own model is built outside the router, so it is gated on its
+// own: without a subscription the turn is refused (and not retried on the
+// fallback model); with one it runs on JobShout's key.
+func TestDefaultChatModel_NeedsAccess(t *testing.T) {
+	ctx := orgroute.WithOrg(context.Background(), uuid.New())
+	req := llm.GenerateRequest{Messages: []llm.Message{{Role: llm.RoleUser, Content: "hi"}}}
+
+	svc := entitlement.NewService(selfHostedStore{}, entitlement.ModeOn, nil, nil)
+	inner := &countingClient{name: "ollama"}
+	chat := llm.NewChatClient(gateChat(inner, svc), "qwen3-coder:30b", "qwen3:8b", nil)
+	_, err := chat.Generate(ctx, req)
+	if de, ok := entitlement.AsDenied(err); !ok || de.Decision.Reason != entitlement.ReasonSubscriptionRequired {
+		t.Fatalf("want SUBSCRIPTION_REQUIRED, got %v", err)
+	}
+	if inner.calls != 0 {
+		t.Fatalf("a refused turn reached the model %d times", inner.calls)
+	}
+
+	sub := entitlement.OrgState{Sub: &entitlement.Subscription{PlanCode: "basic", Status: entitlement.SubActive}}
+	svc = entitlement.NewService(selfHostedStore{fakeAccessStore{sub}}, entitlement.ModeOn, nil, nil)
+	inner = &countingClient{name: "ollama"}
+	chat = llm.NewChatClient(gateChat(inner, svc), "qwen3-coder:30b", "", nil)
+	if _, err := chat.Generate(ctx, req); err != nil || inner.calls != 1 {
+		t.Fatalf("subscribed: err=%v calls=%d", err, inner.calls)
+	}
+}
