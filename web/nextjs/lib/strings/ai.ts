@@ -36,6 +36,8 @@ export const ACCESS_DIALOG = {
   selfHostedBody: (plan: string) => `${plan} covers JobShout's own AI models, at a lower price than the frontier plans.`,
   selfHostedNoKey:
     "JobShout's own models run on our servers, so there's no API key to add. To use your own key, pick a model from Anthropic, OpenAI, Google or xAI instead.",
+  bedrockNoKey:
+    "Claude on AWS Bedrock runs on JobShout's AWS account, so there's no API key to add. To use your own key, pick a Claude model from Anthropic instead.",
   freeUsedUp: (limit: number) => `You've used this month's ${limit} free requests.`,
   switchToSubscription: "Use my subscription",
   ownKeyTitle: "Use my own API key",
@@ -103,7 +105,11 @@ export const USAGE = {
   resets: (date: string) => `Resets ${date}`,
   scope: (kind: string, provider: string, model: string) => {
     const who =
-      provider === "*" ? "All providers" : provider === "ollama" || provider === "mflux" ? "JobShout (self-hosted)" : provider;
+      provider === "*" ? "All providers" : provider === "ollama" || provider === "mflux"
+          ? "JobShout (self-hosted)"
+          : provider === "bedrock"
+            ? "Claude on AWS Bedrock"
+            : provider;
     const which = model === "*" ? "" : ` · ${model.replace(/\*/g, "")}`;
     return `${kind === "image" ? "Images" : "Text"} · ${who}${which}`;
   },

@@ -55,6 +55,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 /** The short provider name each option leads with: "Gemini · gemini-2.5-pro". */
 const PROVIDER_SHORT: Record<string, string> = {
+  bedrock: "Claude on Bedrock",
   ollama: "Ollama",
   openai: "OpenAI",
   claude: "Claude",

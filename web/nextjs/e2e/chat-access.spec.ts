@@ -180,4 +180,19 @@ test.describe("Chat access pop-up", () => {
     await page.goto("/chat");
     await expect(composer(page)).toHaveValue("Keep me");
   });
+
+  test("Claude on AWS Bedrock is its own provider; its pop-up offers the subscription only", async ({ page }) => {
+    const BEDROCK = { provider: "bedrock", model: "eu.anthropic.claude-haiku-4-5-20251001-v1:0" };
+    const w = world({ enforcement: "on" });
+    w.decisions[`bedrock/${BEDROCK.model}`] = { allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "pro", access_type: "subscription" };
+    await openChat(page, w, null);
+    // Listed under its own heading, beside Claude on Anthropic's API.
+    await expect(page.locator('#chat-model optgroup[label="AWS Bedrock · Claude"] option')).toHaveCount(1);
+    await expect(page.locator('#chat-model optgroup[label="Anthropic · Claude"] option')).toHaveCount(2);
+    await page.locator("#chat-model").selectOption(`${BEDROCK.provider}\u0000${BEDROCK.model}`);
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByRole("heading", { name: "Get JobShout subscription" })).toBeVisible();
+    await expect(dialog(page).getByRole("heading", { name: "Use my own API key" })).toHaveCount(0);
+    await expect(dialog(page)).toContainText("Claude on AWS Bedrock runs on JobShout's AWS account");
+  });
 });

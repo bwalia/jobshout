@@ -93,6 +93,15 @@ func NewRouter(cfg *config.Config) *Router {
 		r.configuredModels["claude"] = ConfiguredModels("claude", cfg.ClaudeDefaultModel, cfg.ClaudeModels)
 	}
 
+	// Claude on AWS Bedrock is its own provider ("bedrock"), beside Claude on
+	// Anthropic's API: Bedrock's Anthropic Messages endpoint with a Bedrock API
+	// key and eu.anthropic.* inference-profile ids. Registered when
+	// BEDROCK_API_KEY is set; JobShout's key only (no own-key option).
+	if cfg.BedrockAPIKey != "" {
+		r.clients["bedrock"] = NewClaudeClient(apiRoot(cfg.BedrockBaseURL), cfg.BedrockAPIKey, cfg.BedrockDefaultModel).WithName("bedrock")
+		r.configuredModels["bedrock"] = ConfiguredModels("bedrock", cfg.BedrockDefaultModel, cfg.BedrockModels)
+	}
+
 	// xAI Grok serves the OpenAI chat-completions API. On JobShout's key when
 	// GROK_API_KEY is set; otherwise its models (GROK_MODELS) are still listed
 	// for orgs on their own xAI key, and a call on JobShout's key says Grok is
@@ -203,9 +212,10 @@ func (r *Router) For(providerName string) (Client, error) {
 // providerKeyEnv names the variable that registers each hosted provider, so a
 // run that asks for one this server has no key for says what to set.
 var providerKeyEnv = map[string]string{
-	"openai": "OPENAI_API_KEY",
-	"claude": "CLAUDE_API_KEY",
-	"gemini": "GEMINI_API_KEY",
+	"openai":  "OPENAI_API_KEY",
+	"claude":  "CLAUDE_API_KEY",
+	"bedrock": "BEDROCK_API_KEY",
+	"gemini":  "GEMINI_API_KEY",
 }
 
 // ErrOrgChainExhausted marks a failure of an org's own provider chain

@@ -72,6 +72,11 @@ data:
   # that use their own xAI key only.
   GROK_DEFAULT_MODEL: {{ .Values.ai.grokModel | default "" | quote }}
   GROK_MODELS: {{ .Values.ai.grokModels | default "" | quote }}
+  # Claude on AWS Bedrock, its own provider beside Claude. BEDROCK_API_KEY
+  # (Vault) registers it; without the key the provider is not offered.
+  BEDROCK_BASE_URL: {{ .Values.ai.bedrockBaseURL | default "" | quote }}
+  BEDROCK_DEFAULT_MODEL: {{ .Values.ai.bedrockModel | default "" | quote }}
+  BEDROCK_MODELS: {{ .Values.ai.bedrockModels | default "" | quote }}
   # Order of "continue with another model" suggestions; empty = built-in.
   MODEL_TIERS: {{ .Values.ai.modelTiers | default "" | quote }}
   # Whether every article run pays for a cover image. Off leaves generation

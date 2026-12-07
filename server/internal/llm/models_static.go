@@ -100,4 +100,4 @@ func ConfiguredModels(provider, defaultModel string, names []string) []ModelInfo
 
 // configuredOnly are hosted providers with no built-in model list: their
 // models come from <PROVIDER>_MODELS alone. (Ollama is discovered live.)
-var configuredOnly = map[string]bool{"grok": true}
+var configuredOnly = map[string]bool{"grok": true, "bedrock": true}

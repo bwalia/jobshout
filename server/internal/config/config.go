@@ -175,6 +175,13 @@ type Config struct {
 	GrokAPIKey       string
 	GrokBaseURL      string
 	GrokModels       []string
+	// Claude on AWS Bedrock, a provider of its own ("bedrock") beside Claude
+	// on Anthropic's API. BEDROCK_API_KEY (a Bedrock API key, from Vault)
+	// registers it; models are eu.anthropic.* inference-profile ids.
+	BedrockDefaultModel string
+	BedrockAPIKey       string
+	BedrockBaseURL      string
+	BedrockModels       []string
 	// ModelTiers orders "switch to another model" suggestions
 	// (MODEL_TIERS): "tier=glob|glob;tier=glob|...", best first.
 	ModelTiers string
@@ -567,6 +574,16 @@ func Load() (*Config, error) {
 	cfg.GrokAPIKey = viper.GetString("GROK_API_KEY")
 	cfg.GrokBaseURL = viper.GetString("GROK_BASE_URL")
 	cfg.GrokModels = csv(viper.GetString("GROK_MODELS"))
+	cfg.BedrockAPIKey = viper.GetString("BEDROCK_API_KEY")
+	cfg.BedrockBaseURL = viper.GetString("BEDROCK_BASE_URL")
+	if cfg.BedrockBaseURL == "" {
+		cfg.BedrockBaseURL = DefaultBedrockBaseURL
+	}
+	cfg.BedrockDefaultModel = viper.GetString("BEDROCK_DEFAULT_MODEL")
+	if cfg.BedrockDefaultModel == "" {
+		cfg.BedrockDefaultModel = DefaultBedrockModel
+	}
+	cfg.BedrockModels = csv(viper.GetString("BEDROCK_MODELS"))
 	cfg.ModelTiers = viper.GetString("MODEL_TIERS")
 	if cfg.ModelTiers == "" {
 		cfg.ModelTiers = DefaultModelTiers
@@ -608,6 +625,13 @@ const (
 
 // DefaultModelTiers is MODEL_TIERS when unset: model families by capability,
 // best first. Alternatives in the same tier are suggested first.
+// Claude on Bedrock in London, and the model the JobShout AWS account has
+// enabled there (Bedrock refuses models the account has not accepted).
+const (
+	DefaultBedrockBaseURL = "https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic"
+	DefaultBedrockModel   = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+)
+
 const DefaultModelTiers = "frontier=*opus*|*fable*|gpt-6*|*-pro*|grok-4*;" +
 	"balanced=*sonnet*|gpt-5.5|gpt-5.4|gemini-*pro*|gemini-flash-latest;" +
 	"fast=*haiku*|*mini*|*nano*|*flash*|*lite*"

@@ -35,6 +35,7 @@ const MODELS = {
   providers: [
     { provider: "claude", is_default: false, source: "static", models: [m("claude-opus-5-5"), m("claude-sonnet-5-5")] },
     { provider: "openai", is_default: false, source: "static", models: [m("gpt-5.5")] },
+    { provider: "bedrock", is_default: false, source: "configured", models: [m("eu.anthropic.claude-haiku-4-5-20251001-v1:0")] },
     { provider: "ollama", is_default: true, source: "discovered", models: [m("qwen3-coder:30b")] },
   ],
 };
