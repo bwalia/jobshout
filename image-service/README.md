@@ -92,6 +92,16 @@ To keep it running across logins, install the launchd agent:
 launchctl list | grep jobshout
 ```
 
+An agent only loads when you log into the desktop. A workstation reached over
+SSH should run it as a **daemon** instead, which starts at boot with nobody
+logged in (still as your user, with the same environment and logs). It takes
+its settings from the agent plist and then disables the agent:
+
+```bash
+sudo ./install-launchdaemon.sh
+sudo launchctl print system/com.jobshout.image-service | head -20
+```
+
 ## Models
 
 `GET /api/models` reports every model this service will run, each marked with
