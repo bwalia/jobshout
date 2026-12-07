@@ -35,7 +35,7 @@ ai:
   blogProseModel: "qwen3.8:latest"
   blogMaxRuntime: "120m"
   # Claude as on int: Anthropic's API with CLAUDE_API_KEY borrowed from
-  # workstation-opsapi (jobshout-llm-opsapi), so prod offers int's models.
+  # diytaxreturn (jobshout-llm-diytax), int's key, so prod offers int's models.
   # The Bedrock key in jobshout/prod/llm is no longer used; to go back to
   # Bedrock, restore claudeBaseURL (https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic)
   # and eu.anthropic.* model ids here and drop the borrowed CLAUDE_API_KEY.
@@ -124,11 +124,13 @@ extraSecretRefs:
   # each key set registers that provider in the model picker. Models are
   # chosen with ai.*Model / ai.*Models (values.yaml), not here.
   - jobshout-llm
-  # OPENAI_API_KEY and CLAUDE_API_KEY borrowed from workstation-opsapi's int
-  # config, the keys int, test and acc use: shared quota and bill. Replace with
-  # JobShout keys in jobshout/prod/llm later. Listed after jobshout-llm, so its
-  # CLAUDE_API_KEY replaces the Bedrock key there.
+  # OPENAI_API_KEY borrowed from workstation-opsapi's int config, the key int,
+  # test and acc use: shared quota and bill. Replace with a JobShout key in
+  # jobshout/prod/llm later.
   - jobshout-llm-opsapi
+  # CLAUDE_API_KEY borrowed from diytaxreturn (jobshout-llm-diytax below), as
+  # on int. Listed after jobshout-llm, so it replaces the Bedrock key there.
+  - jobshout-llm-diytax
   # GEMINI_API_KEY borrowed from JobShout's int key (jobshout/int/llm): shared
   # quota and bill with int.
   - jobshout-llm-gemini
@@ -162,15 +164,23 @@ vaultSecrets:
   - name: jobshout-llm
     store: wslvault-backend
     key: jobshout/prod/llm
-  # Borrowed: workstation-opsapi's OpenAI and Anthropic keys, as on test/acc.
+  # Borrowed: diytaxreturn's Anthropic key, read in place from its Vault
+  # (vault-backend), the key int uses. workstation-opsapi's ANTHROPIC_API_KEY
+  # was rejected by Anthropic (401 invalid x-api-key), so Claude no longer
+  # comes from there.
+  - name: jobshout-llm-diytax
+    store: vault-backend
+    key: secret/diytaxreturnuk/fastapi/int/config
+    data:
+      - secretKey: CLAUDE_API_KEY
+        property: ANTHROPIC_API_KEY
+  # Borrowed: workstation-opsapi's OpenAI key, as on test/acc.
   - name: jobshout-llm-opsapi
     store: wslvault-backend
     key: workstation-opsapi/int/config
     data:
       - secretKey: OPENAI_API_KEY
         property: OPENAI_API_KEY
-      - secretKey: CLAUDE_API_KEY
-        property: ANTHROPIC_API_KEY
   # Borrowed: JobShout int's Gemini key.
   - name: jobshout-llm-gemini
     store: wslvault-backend
