@@ -10,7 +10,6 @@ import { AgentInputFields } from "@/components/task-manager/AgentInputFields";
 import {
   defaultValuesForSchema,
   getAgentInputSchema,
-  schemaValuesValid,
   validateSchemaValues,
 } from "@/lib/agents/input-schemas";
 import { launchAgent } from "@/lib/agents/launch";
@@ -177,13 +176,27 @@ function RunForm({
     if (!projectId && projects[0]) setProjectId(projects[0].id);
   }, [projectId, projects]);
 
-  const ready = Boolean(projectId) && schemaValuesValid(schema, values);
+  const [formError, setFormError] = useState<string | null>(null);
 
   async function run(e: React.FormEvent) {
     e.preventDefault();
+    if (launching) return;
     const errs = validateSchemaValues(schema, values);
     setErrors(errs);
-    if (Object.keys(errs).length > 0 || !projectId || launching) return;
+    // Run is never disabled for a missing field or project, so say which.
+    if (!projectId) {
+      setFormError(
+        projects.length === 0
+          ? "Create a project first: every run is filed under one."
+          : "Choose a project"
+      );
+      return;
+    }
+    if (Object.keys(errs).length > 0) {
+      setFormError("Fix the highlighted fields before running");
+      return;
+    }
+    setFormError(null);
     setLaunching(true);
     try {
       const result = await launchAgent({ agent, projectId, values });
@@ -230,10 +243,16 @@ function RunForm({
         </div>
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-        <p className="text-xs text-muted-foreground">You&apos;ll see the run on its task as it works.</p>
+        {formError ? (
+          <p className="text-xs text-destructive" role="alert">
+            {formError}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">You&apos;ll see the run on its task as it works.</p>
+        )}
         <button
           type="submit"
-          disabled={!ready || launching}
+          disabled={launching}
           className={cn(
             "inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           )}

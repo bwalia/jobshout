@@ -13,7 +13,6 @@ import {
   defaultValuesForSchema,
   EMPTY_AGENT_CATALOG,
   getAgentInputSchema,
-  schemaValuesValid,
   taskFieldsFromValues,
   validateSchemaValues,
   validateTaskTitle,
@@ -435,10 +434,8 @@ function CreateTaskForm({
     createdTaskRef.current = null;
   }, [resolvedProjectId]);
   const mailReady = schema.prefill !== "mailbox" || mailboxLoad === "ready";
-  const schemaOk =
-    Boolean(selectedAgent) && schemaValuesValid(schema, values);
-  const createReady =
-    schemaOk && Boolean(resolvedProjectId) && mailReady && schemaReady;
+  // The buttons are disabled only while busy: a disabled button can't say why.
+  // Clicking runs assertCreateReady, which names the missing project or field.
 
   function setValue(key: string, value: string) {
     const next = { ...values, [key]: value };
@@ -459,7 +456,11 @@ function CreateTaskForm({
       return false;
     }
     if (!resolvedProjectId) {
-      setFormError("Choose a project");
+      setFormError(
+        projects && projects.length === 0
+          ? "Create a project first: every task is filed under one."
+          : "Choose a project"
+      );
       return false;
     }
     if (!mailReady) {
@@ -682,7 +683,7 @@ function CreateTaskForm({
         </button>
         <button
           type="submit"
-          disabled={pending || !createReady}
+          disabled={pending}
           className="inline-flex h-9 items-center rounded-md border border-border bg-background px-4 text-sm font-medium hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
         >
           {createTask.isPending && !launching ? "Creating…" : "Create task"}
@@ -690,7 +691,7 @@ function CreateTaskForm({
         <button
           type="button"
           onClick={() => void handleCreateAndRun()}
-          disabled={pending || !createReady}
+          disabled={pending}
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
         >
           {launching ? (
