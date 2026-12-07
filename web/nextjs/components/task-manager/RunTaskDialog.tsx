@@ -13,7 +13,6 @@ import {
   EMPTY_AGENT_CATALOG,
   getAgentInputSchema,
   isSpecialistSchema,
-  schemaValuesValid,
   validateSchemaValues,
 } from "@/lib/agents/input-schemas";
 import {
@@ -173,12 +172,9 @@ export function RunTaskDialog({
 
   const busy = launching || createRun.isPending;
   const mailReady = schema.prefill !== "mailbox" || mailboxLoad === "ready";
-  const canRun =
-    Boolean(selectedAgent) &&
-    !busy &&
-    mailReady &&
-    schemaReady &&
-    (!isSpecialist || schemaValuesValid(schema, values));
+  // Only "busy" disables Run: a disabled button can't say why. handleRun names
+  // the missing agent, form or field instead.
+  const canRun = !busy;
 
   async function handleRun() {
     if (busy) return;
