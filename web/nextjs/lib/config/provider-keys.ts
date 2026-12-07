@@ -29,6 +29,13 @@ export function isSelfHosted(provider: string): boolean {
   return SELF_HOSTED_PROVIDERS.includes(provider.trim().toLowerCase());
 }
 
+/** Providers that run on JobShout's account only: no own-key option. */
+export const NO_OWN_KEY_PROVIDERS = [...SELF_HOSTED_PROVIDERS, "bedrock"];
+
+export function hasOwnKeyOption(provider: string): boolean {
+  return !NO_OWN_KEY_PROVIDERS.includes(provider.trim().toLowerCase());
+}
+
 export function keyInfo(provider: string): ProviderKeyInfo {
   return PROVIDER_KEYS[accountOf(provider)] ?? { account: provider };
 }

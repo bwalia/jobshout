@@ -270,6 +270,13 @@ ai:
   # xAI Grok: own-key only until a GROK_API_KEY is in Vault.
   grokModel: "grok-4.7"
   grokModels: ""
+  # Claude on AWS Bedrock (London), a provider of its own ("bedrock"). On
+  # every ring once BEDROCK_API_KEY is in jobshout/<ring>/llm (prod reads its
+  # existing Bedrock key, see values-prod.yaml). Only models the AWS account
+  # has enabled answer; add more here once enabled in eu-west-2.
+  bedrockBaseURL: "https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic"
+  bedrockModel: "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+  bedrockModels: "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
   # "tier=glob|glob;tier=..." best first; empty uses the server's default.
   modelTiers: ""
   imageBucket: "images"

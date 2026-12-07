@@ -16,6 +16,7 @@ const PROVIDER_GROUP: Record<string, string> = {
   openai: "OpenAI",
   gemini: "Google · Gemini",
   grok: "xAI · Grok",
+  bedrock: "AWS Bedrock · Claude",
 };
 
 const SEP = "\u0000";

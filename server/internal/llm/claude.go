@@ -16,6 +16,9 @@ type ClaudeClient struct {
 	APIKey       string
 	DefaultModel string
 	httpClient   *http.Client
+	// name is the provider this client is registered as ("claude", or
+	// "bedrock" for Claude on AWS Bedrock). Empty means "claude".
+	name string
 }
 
 // NewClaudeClient creates a ClaudeClient with a sensible HTTP timeout.
@@ -36,7 +39,19 @@ func NewClaudeClient(baseURL, apiKey, defaultModel string) *ClaudeClient {
 	}
 }
 
-func (c *ClaudeClient) ProviderName() string { return "claude" }
+func (c *ClaudeClient) ProviderName() string {
+	if c.name != "" {
+		return c.name
+	}
+	return "claude"
+}
+
+// WithName registers the client under another provider name, so access
+// rules, limits and usage see it as its own provider (Claude on Bedrock).
+func (c *ClaudeClient) WithName(name string) *ClaudeClient {
+	c.name = name
+	return c
+}
 
 // ModelName is the model a call without an explicit Model will use.
 func (c *ClaudeClient) ModelName() string { return c.DefaultModel }

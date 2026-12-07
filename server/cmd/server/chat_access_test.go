@@ -116,3 +116,37 @@ func TestDefaultChatModel_NeedsAccess(t *testing.T) {
 		t.Fatalf("subscribed: err=%v calls=%d", err, inner.calls)
 	}
 }
+
+// bedrockStore: Claude on Bedrock needs Pro; the org runs Claude (Anthropic)
+// on its own key, which must not touch Bedrock.
+type bedrockStore struct{ fakeAccessStore }
+
+func (bedrockStore) Rules(context.Context) ([]entitlement.Rule, error) {
+	return []entitlement.Rule{
+		{Kind: entitlement.KindText, Provider: "claude", Model: "*", AccessType: entitlement.AccessSubscription, RequiredPlan: "pro"},
+		{Kind: entitlement.KindText, Provider: "bedrock", Model: "*", AccessType: entitlement.AccessSubscription, RequiredPlan: "pro"},
+	}, nil
+}
+
+// Bedrock has no own-key option: Claude's own-key mode does not apply to it,
+// it runs on JobShout's key with a subscription, and is refused without one.
+func TestBedrock_SubscriptionOnlyAndSeparateFromClaude(t *testing.T) {
+	ctx := orgroute.WithOrg(context.Background(), uuid.New())
+	ownKeyClaude := map[string]string{"claude": entitlement.ModeOwnKey}
+	sub := &entitlement.Subscription{PlanCode: "pro", Status: entitlement.SubActive}
+
+	svc := entitlement.NewService(bedrockStore{fakeAccessStore{entitlement.OrgState{Modes: ownKeyClaude, Sub: sub}}}, entitlement.ModeOn, nil, nil)
+	d, err := svc.Gate(ctx, uuid.New(), entitlement.KindText, "bedrock", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+	if err != nil || !d.Allowed || d.KeySource != entitlement.KeyPlatform || d.AccessMode == entitlement.ModeOwnKey {
+		t.Fatalf("subscribed, claude on own key: bedrock should run on JobShout's key: %+v %v", d, err)
+	}
+	if entitlement.AccountFor(entitlement.KindText, "bedrock") != "" {
+		t.Fatal("bedrock must not be a key account (no own-key option)")
+	}
+
+	svc = entitlement.NewService(bedrockStore{fakeAccessStore{entitlement.OrgState{Modes: ownKeyClaude}}}, entitlement.ModeOn, nil, nil)
+	_, err = svc.Gate(ctx, uuid.New(), entitlement.KindText, "bedrock", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+	if de, ok := entitlement.AsDenied(err); !ok || de.Decision.Reason != entitlement.ReasonSubscriptionRequired {
+		t.Fatalf("no subscription: want SUBSCRIPTION_REQUIRED, got %v", err)
+	}
+}

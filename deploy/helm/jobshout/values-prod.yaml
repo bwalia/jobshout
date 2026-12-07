@@ -132,6 +132,10 @@ extraSecretRefs:
   # GEMINI_API_KEY borrowed from JobShout's int key (jobshout/int/llm): shared
   # quota and bill with int.
   - jobshout-llm-gemini
+  # Claude on AWS Bedrock: prod's Bedrock key, still in jobshout/prod/llm as
+  # CLAUDE_API_KEY (Claude itself now runs on the borrowed Anthropic key),
+  # read as BEDROCK_API_KEY so Bedrock is a provider of its own.
+  - jobshout-llm-bedrock
 
 vaultSecrets:
   - name: jobshout-core
@@ -174,6 +178,12 @@ vaultSecrets:
     data:
       - secretKey: GEMINI_API_KEY
         property: GEMINI_API_KEY
+  - name: jobshout-llm-bedrock
+    store: wslvault-backend
+    key: jobshout/prod/llm
+    data:
+      - secretKey: BEDROCK_API_KEY
+        property: CLAUDE_API_KEY
 
 # Workstation CMS — articles reach www.workstation.co.uk through it, as int's
 # reach int.workstation.co.uk through int-opsapi. Drafts only: going live is

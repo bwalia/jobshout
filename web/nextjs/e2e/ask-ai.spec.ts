@@ -25,7 +25,7 @@ test.describe("Ask AI", () => {
     const w = world();
     await openDashboard(page, w);
     const select = page.getByLabel("Model", { exact: true });
-    await expect(select.locator("optgroup")).toHaveCount(3);
+    await expect(select.locator("optgroup")).toHaveCount(4);
     await expect(select.locator('optgroup[label="Anthropic · Claude"] option')).toHaveCount(2);
     await expect(select.locator("option", { hasText: "Locked · claude-opus-5-5" })).toHaveCount(1);
     await expect(page.getByRole("link", { name: "Manage models & keys" })).toHaveAttribute("href", "/panel/llm-providers");

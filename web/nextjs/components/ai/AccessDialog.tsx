@@ -18,7 +18,7 @@ import {
 import { modelAccessKeys, useModelAccess } from "@/lib/hooks/useModelAccess";
 import { planName } from "@/components/llm/ModelAccessSection";
 import { GetKeyLink } from "@/components/ai/GetKeyLink";
-import { accountOf, isSelfHosted, keyInfo } from "@/lib/config/provider-keys";
+import { accountOf, hasOwnKeyOption, isSelfHosted, keyInfo } from "@/lib/config/provider-keys";
 import { ACCESS_DIALOG } from "@/lib/strings/ai";
 import type { AccessDecision, ModelKind } from "@/lib/types/model-access";
 
@@ -60,6 +60,8 @@ export function AccessDialog({
   const info = keyInfo(provider);
   // JobShout's own models run on JobShout's servers: there is no key to add.
   const selfHosted = isSelfHosted(provider);
+  // Self-hosted models and Claude on Bedrock: subscription only.
+  const noKey = !hasOwnKeyOption(provider);
   const access = state?.providers.find((p) => p.provider === account);
   const plan = planName(state?.plans ?? [], decision?.required_plan || "pro");
   const [key, setKey] = useState("");
@@ -210,8 +212,10 @@ export function AccessDialog({
               </div>
             </section>
 
-            {selfHosted ? (
-              <p className="px-1 text-sm text-muted-foreground">{ACCESS_DIALOG.selfHostedNoKey}</p>
+            {noKey ? (
+              <p className="px-1 text-sm text-muted-foreground">
+                {selfHosted ? ACCESS_DIALOG.selfHostedNoKey : ACCESS_DIALOG.bedrockNoKey}
+              </p>
             ) : (
               /* Own key */
             <section className="rounded-lg border border-border p-4" aria-labelledby="access-key-title">

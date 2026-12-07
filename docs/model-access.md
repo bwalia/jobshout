@@ -173,3 +173,21 @@ come from `GROK_DEFAULT_MODEL` / `GROK_MODELS` (chart `ai.grokModel` /
 `ai.grokModels`). Without `GROK_API_KEY` (or `XAI_API_KEY`) in Vault, Grok is
 listed for orgs on their own xAI key only, and is never offered as an
 alternative on JobShout's key.
+
+## Claude on AWS Bedrock
+
+A provider of its own (`bedrock`) beside Claude on Anthropic's API: the same
+Claude client pointed at Bedrock's Anthropic Messages endpoint in eu-west-2,
+with a Bedrock API key and `eu.anthropic.*` inference-profile ids. Registered
+when `BEDROCK_API_KEY` is set; models are `ai.bedrockModel` /
+`ai.bedrockModels` (`BEDROCK_DEFAULT_MODEL` / `BEDROCK_MODELS`). Only models
+the AWS account has enabled answer (Haiku 4.5 today).
+
+- Access (migration 000084): subscription, Pro; 1,000 calls a month on Pro,
+  3,000 on Pro Plus. No own-key option: it is not a key account, so an org's
+  Claude own-key mode never applies to it.
+- Keys: prod reads its Bedrock key, still `CLAUDE_API_KEY` in
+  `jobshout/prod/llm`, as `BEDROCK_API_KEY` (`jobshout-llm-bedrock`). Other
+  rings: add `BEDROCK_API_KEY` to `jobshout/<ring>/llm` and restart
+  `jobshout-api`; without it the provider is not offered.
+
