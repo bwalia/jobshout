@@ -196,6 +196,7 @@ func TestJobListFiltersAndCounts(t *testing.T) {
 	e.start(jobs.Spec{Title: "Summer hiring video", Source: "Video Producer"})
 	done := e.start(jobs.Spec{Title: "Weekly report", Source: "Reports"})
 	e.tracker.Complete(done, nil)
+	e.tracker.Flush()
 	other := e.other
 	e.start(jobs.Spec{Title: "Someone else's", UserID: &other})
 
@@ -239,6 +240,7 @@ func TestJobBulkAndClear(t *testing.T) {
 	b := e.start(jobs.Spec{Title: "b"})
 	c := e.start(jobs.Spec{Title: "c"})
 	e.tracker.Complete(c, nil)
+	e.tracker.Flush()
 
 	rec := e.do("POST", "/jobs/bulk", e.owner, "member", map[string]any{"action": "stop", "ids": []string{a.String(), b.String(), c.String()}})
 	var out struct {
