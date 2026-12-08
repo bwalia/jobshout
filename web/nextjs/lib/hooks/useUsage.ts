@@ -1,4 +1,21 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+import {
+  getModelPrices,
+  getUsageChart,
+  getUsageContext,
+  getUsageCosts,
+  getUsageEvent,
+  getUsageEvents,
+  getUsageModels,
+  getUsageSummaryReport,
+  getUsageUsers,
+  type UsageEventFilters,
+  type UsageGroupBy,
+  type UsageQuery,
+  type UsageScope,
+} from "@/lib/api/usage";
+import type { Currency } from "@/lib/money";
 import {
   getBudgetAlerts,
   getBudgets,
@@ -79,4 +96,113 @@ export function useBudgetAlerts(): UseQueryResult<BudgetAlert[]> {
     queryKey: usageKeys.alerts(),
     queryFn: getBudgetAlerts,
   });
+}
+
+// ── Usage dashboard ─────────────────────────────────────────────────────────
+
+
+export const usageReportKeys = {
+  all: ["usage-report"] as const,
+  context: () => [...usageReportKeys.all, "context"] as const,
+  summary: (q: UsageQuery) => [...usageReportKeys.all, "summary", q] as const,
+  events: (q: object) => [...usageReportKeys.all, "events", q] as const,
+  event: (id: string, scope: UsageScope) => [...usageReportKeys.all, "event", id, scope] as const,
+  chart: (q: object) => [...usageReportKeys.all, "chart", q] as const,
+  costs: (q: object) => [...usageReportKeys.all, "costs", q] as const,
+  models: (q: UsageQuery) => [...usageReportKeys.all, "models", q] as const,
+  users: (q: UsageQuery) => [...usageReportKeys.all, "users", q] as const,
+  prices: () => [...usageReportKeys.all, "prices"] as const,
+};
+
+export function useUsageContext() {
+  return useQuery({ queryKey: usageReportKeys.context(), queryFn: getUsageContext, staleTime: 5 * 60_000 });
+}
+
+export function useUsageReportSummary(q: UsageQuery, enabled = true) {
+  return useQuery({
+    queryKey: usageReportKeys.summary(q),
+    queryFn: () => getUsageSummaryReport(q),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useUsageEvents(q: UsageQuery & UsageEventFilters & { page: number; limit: number }, enabled = true) {
+  return useQuery({
+    queryKey: usageReportKeys.events(q),
+    queryFn: () => getUsageEvents(q),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useUsageEvent(id: string | null, scope: UsageScope) {
+  return useQuery({
+    queryKey: usageReportKeys.event(id ?? "", scope),
+    queryFn: () => getUsageEvent(id as string, scope),
+    enabled: !!id,
+  });
+}
+
+export function useUsageChart(q: UsageQuery & { groupBy: UsageGroupBy }, enabled = true) {
+  return useQuery({
+    queryKey: usageReportKeys.chart(q),
+    queryFn: () => getUsageChart(q),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useUsageCosts(q: UsageQuery & { groupBy: UsageGroupBy }, enabled = true) {
+  return useQuery({
+    queryKey: usageReportKeys.costs(q),
+    queryFn: () => getUsageCosts(q),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useUsageModels(q: UsageQuery, enabled = true) {
+  return useQuery({
+    queryKey: usageReportKeys.models(q),
+    queryFn: () => getUsageModels(q),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useUsageUsers(q: UsageQuery, enabled: boolean) {
+  return useQuery({
+    queryKey: usageReportKeys.users(q),
+    queryFn: () => getUsageUsers({ ...q, limit: 10 }),
+    enabled,
+  });
+}
+
+export function useModelPrices(enabled: boolean) {
+  return useQuery({ queryKey: usageReportKeys.prices(), queryFn: getModelPrices, staleTime: 60 * 60_000, enabled });
+}
+
+const CURRENCY_KEY = "jobshout.usage.currency";
+
+/** The dashboard's currency, remembered in this browser. GBP by default. */
+export function useUsageCurrency(): [Currency, (c: Currency) => void] {
+  const [currency, setState] = useState<Currency>("GBP");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CURRENCY_KEY);
+      if (saved === "GBP" || saved === "USD") setState(saved);
+    } catch {
+      /* storage unavailable: keep the default */
+    }
+  }, []);
+  const set = useCallback((c: Currency) => {
+    setState(c);
+    try {
+      localStorage.setItem(CURRENCY_KEY, c);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  return [currency, set];
 }

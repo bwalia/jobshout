@@ -92,6 +92,8 @@ type geminiResponse struct {
 		CandidatesTokenCount *int `json:"candidatesTokenCount"`
 		ThoughtsTokenCount   *int `json:"thoughtsTokenCount"`
 		TotalTokenCount      *int `json:"totalTokenCount"`
+		// Included in promptTokenCount.
+		CachedContentTokenCount *int `json:"cachedContentTokenCount"`
 	} `json:"usageMetadata"`
 	// ModelVersion is the concrete model that answered; for an alias such as
 	// gemini-flash-latest it names the version the alias resolved to.
@@ -249,6 +251,8 @@ func geminiUsage(gr geminiResponse) Usage {
 		InputTokens:     um.PromptTokenCount,
 		TotalTokens:     um.TotalTokenCount,
 		ReasoningTokens: um.ThoughtsTokenCount,
+
+		CachedInputTokens: um.CachedContentTokenCount,
 	}
 	if um.CandidatesTokenCount != nil || um.ThoughtsTokenCount != nil {
 		out := intOr(um.CandidatesTokenCount) + intOr(um.ThoughtsTokenCount)

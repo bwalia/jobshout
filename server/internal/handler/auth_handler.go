@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // AuthHandler handles authentication HTTP endpoints.
@@ -43,6 +45,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.authSvc.Register(r.Context(), req)
+	trackSignIn(r, "signup", "password", resp, err)
 	if err != nil {
 		if errors.Is(err, service.ErrEmailAlreadyExists) {
 			RespondError(w, http.StatusConflict,
@@ -70,6 +73,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.authSvc.Login(r.Context(), req)
+	trackSignIn(r, "login", "password", resp, err)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidCredentials) {
 			RespondError(w, http.StatusUnauthorized,
@@ -217,6 +221,7 @@ func (h *AuthHandler) GoogleComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := h.authSvc.ExchangeGoogleTicket(r.Context(), req.Ticket, req.Device)
+	trackSignIn(r, "login", "google", resp, err)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidGoogleTicket) || errors.Is(err, service.ErrUserNotFound) {
 			RespondError(w, http.StatusUnauthorized, err.Error())
@@ -304,4 +309,24 @@ func validationMessage(err error) string {
 		msgs = append(msgs, msg)
 	}
 	return strings.Join(msgs, " ")
+}
+
+// trackSignIn records a sign-in or sign-up for the Usage dashboard. A failed
+// attempt names no user (none is known), so only platform admins see it.
+func trackSignIn(r *http.Request, action, method string, resp *model.AuthResponse, err error) {
+	ev := usage.Event{
+		Feature:  usage.FeatureAccount,
+		Action:   action,
+		Status:   usage.StatusSuccess,
+		Source:   usage.SourceWeb,
+		Metadata: map[string]any{"method": method},
+	}
+	if err != nil {
+		ev.Action, ev.Status = action+"_failed", usage.StatusFailed
+		ev.Error = "sign-in was refused"
+	} else if resp != nil {
+		id := resp.User.ID
+		ev.UserID, ev.OrgID = &id, resp.User.OrgID
+	}
+	usage.Track(context.WithoutCancel(r.Context()), ev)
 }

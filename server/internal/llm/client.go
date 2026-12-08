@@ -132,6 +132,13 @@ type Usage struct {
 	// ReasoningTokens are thinking tokens, where the provider counts them
 	// separately. They are already included in OutputTokens.
 	ReasoningTokens *int
+	// CachedInputTokens are input tokens served from the provider's prompt
+	// cache (billed at the cheaper cached rate). They are already included in
+	// InputTokens, whatever the provider's own convention.
+	CachedInputTokens *int
+	// CacheWriteTokens are input tokens written to the prompt cache (Anthropic
+	// bills these above the normal input rate). Also included in InputTokens.
+	CacheWriteTokens *int
 }
 
 // Reported reports whether the provider sent any usage at all.

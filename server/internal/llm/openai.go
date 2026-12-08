@@ -114,9 +114,12 @@ type openAIChatResponse struct {
 	// Pointers: a count the reply leaves out (or a missing usage object) is
 	// unknown, not 0.
 	Usage *struct {
-		PromptTokens            *int `json:"prompt_tokens"`
-		CompletionTokens        *int `json:"completion_tokens"`
-		TotalTokens             *int `json:"total_tokens"`
+		PromptTokens        *int `json:"prompt_tokens"`
+		CompletionTokens    *int `json:"completion_tokens"`
+		TotalTokens         *int `json:"total_tokens"`
+		PromptTokensDetails *struct {
+			CachedTokens *int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
 		CompletionTokensDetails *struct {
 			ReasoningTokens *int `json:"reasoning_tokens"`
 		} `json:"completion_tokens_details"`
@@ -231,6 +234,10 @@ func openAIUsage(r openAIChatResponse) Usage {
 		InputTokens:  r.Usage.PromptTokens,
 		OutputTokens: r.Usage.CompletionTokens,
 		TotalTokens:  r.Usage.TotalTokens,
+	}
+	// OpenAI's prompt_tokens already include the cached ones.
+	if d := r.Usage.PromptTokensDetails; d != nil {
+		u.CachedInputTokens = d.CachedTokens
 	}
 	if d := r.Usage.CompletionTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens

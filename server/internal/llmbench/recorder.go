@@ -33,6 +33,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +41,7 @@ import (
 
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmtrace"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // Call statuses.
@@ -103,6 +105,28 @@ type Record struct {
 	KeySource   string
 	StartedAt   time.Time
 	CompletedAt time.Time
+
+	// UserID is the user the call was made for (usage.WithActor), when known.
+	UserID *uuid.UUID
+	// UsageEventID is the usage event the call belongs to (usage.Begin).
+	UsageEventID *uuid.UUID
+	// ModelType is text, image, embedding, video, audio or speech-to-text.
+	ModelType string
+	// TokensCached / TokensCacheWrite are prompt-cache reads / writes, both
+	// included in TokensIn; nil when not reported.
+	TokensCached     *int
+	TokensCacheWrite *int
+	// Units of UnitType for non-token models (4 images, 30 seconds).
+	Units    *float64
+	UnitType string
+
+	// Cost, filled in by the writer from the price in force at StartedAt.
+	// CostUSD is nil when the model has no price (CostSource "missing").
+	CostUSD    *float64
+	CostGBP    *float64
+	FXUSDGBP   *float64
+	CostSource string
+	PricingID  *uuid.UUID
 }
 
 // Sink persists a batch of records.
@@ -118,6 +142,10 @@ type Recorder struct {
 	batchSize int
 	interval  time.Duration
 	now       func() time.Time
+	prices    *usage.Book
+	fx        *usage.FX
+	// warned remembers models already reported as unpriced.
+	warned sync.Map
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -130,6 +158,10 @@ type Options struct {
 	QueueSize     int
 	BatchSize     int
 	FlushInterval time.Duration
+	// Prices and FX cost each call as it is written; nil leaves calls
+	// unpriced.
+	Prices *usage.Book
+	FX     *usage.FX
 }
 
 // New starts a Recorder writing to sink. Call Close on shutdown to flush.
@@ -153,6 +185,8 @@ func New(sink Sink, logger *zap.Logger, opts Options) *Recorder {
 		batchSize: opts.BatchSize,
 		interval:  opts.FlushInterval,
 		now:       time.Now,
+		prices:    opts.Prices,
+		fx:        opts.FX,
 		done:      make(chan struct{}),
 	}
 	go r.run()
@@ -233,11 +267,13 @@ func buildRecord(
 		Attempt:     llm.AttemptFrom(ctx),
 		Provider:    provider,
 		KeySource:   llm.KeySourceFrom(ctx),
+		ModelType:   usage.TypeText,
 		LatencyMs:   int(end.Sub(start).Milliseconds()),
 		Status:      StatusSuccess,
 		StartedAt:   start.UTC(),
 		CompletedAt: end.UTC(),
 	}
+	attribute(ctx, &rec)
 	var reply *llm.ReplyInfo
 	if stats != nil {
 		rec.Retries = stats.Retries()
@@ -274,6 +310,8 @@ func buildRecord(
 			rec.TokensOut = resp.Usage.OutputTokens
 			rec.TokensTotal = resp.Usage.TotalTokens
 			rec.TokensReasoning = resp.Usage.ReasoningTokens
+			rec.TokensCached = resp.Usage.CachedInputTokens
+			rec.TokensCacheWrite = resp.Usage.CacheWriteTokens
 		} else {
 			// A client outside package llm that fills only the legacy int
 			// fields: a 0 there means "not reported" (a real prompt or reply
@@ -295,6 +333,20 @@ func buildRecord(
 		rec.Error = truncate(redact(err.Error()), maxErrorLen)
 	}
 	return rec
+}
+
+// attribute adds who the call was for and the usage event it belongs to.
+// The org falls back to the acting user's when no run labelled it.
+func attribute(ctx context.Context, rec *Record) {
+	if a, ok := usage.ActorFrom(ctx); ok {
+		rec.UserID = a.UserID
+		if rec.OrgID == nil {
+			rec.OrgID = a.OrgID
+		}
+	}
+	if id, ok := usage.EventFrom(ctx); ok {
+		rec.UsageEventID = &id
+	}
 }
 
 // runKind is the engine of the run the call belongs to: "go-course-run" →
@@ -337,6 +389,9 @@ func (r *Recorder) run() {
 		}
 		// Not tied to any request: the call that produced a row may already
 		// have been cancelled, and its timing is still worth keeping.
+		for i := range batch {
+			r.price(&batch[i])
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := r.sink.InsertLLMCalls(ctx, batch); err != nil {
 			r.logger.Warn("llm benchmark: dropping records after write failure",
@@ -359,6 +414,48 @@ func (r *Recorder) run() {
 		case <-ticker.C:
 			flush()
 		}
+	}
+}
+
+// price costs rec at the price in force when it started. A model with no
+// price is still recorded, flagged "missing", and warned about once.
+func (r *Recorder) price(rec *Record) {
+	if r.prices == nil || rec.CostSource != "" {
+		return
+	}
+	m := usage.Measure{
+		InputTokens:       rec.TokensIn,
+		OutputTokens:      rec.TokensOut,
+		CachedInputTokens: rec.TokensCached,
+		CacheWriteTokens:  rec.TokensCacheWrite,
+		UnitType:          rec.UnitType,
+	}
+	if rec.Units != nil {
+		m.Units = *rec.Units
+	}
+	model := rec.Model
+	q := r.prices.Quote(rec.OrgID, rec.Provider, model, rec.StartedAt, m)
+	if !q.Known && rec.RequestedModel != "" && rec.RequestedModel != model {
+		// An alias the provider resolved (gemini-flash-latest) may only be
+		// priced under the name that was asked for.
+		q = r.prices.Quote(rec.OrgID, rec.Provider, rec.RequestedModel, rec.StartedAt, m)
+	}
+	rec.CostSource = q.Source
+	rec.PricingID = q.PriceID
+	if !q.Known {
+		key := rec.Provider + ":" + model
+		if _, seen := r.warned.LoadOrStore(key, true); !seen {
+			r.logger.Warn("usage: no price for model; call recorded with cost unknown",
+				zap.String("provider", rec.Provider), zap.String("model", model))
+		}
+		return
+	}
+	usd := q.USD
+	rec.CostUSD = &usd
+	if rate := r.fx.Rate(); rate > 0 {
+		gbp := usd * rate
+		rec.CostGBP = &gbp
+		rec.FXUSDGBP = &rate
 	}
 }
 
@@ -430,3 +527,129 @@ func redact(s string) string {
 	}
 	return s
 }
+
+// Call is a non-text AI call (an image, an embedding, a rendered video)
+// recorded through RecordCall, so every model call is in one place.
+type Call struct {
+	Provider  string
+	Model     string
+	ModelType string
+	// Units of UnitType the call produced or consumed (1 image, 30 seconds).
+	Units    float64
+	UnitType string
+	// Usage is the provider's token usage, when its reply reported any.
+	Usage     llm.Usage
+	Stage     string
+	KeySource string
+	Start     time.Time
+	End       time.Time
+	Err       error
+}
+
+// RecordCall records c with the run, user and event labels on ctx.
+func (r *Recorder) RecordCall(ctx context.Context, c Call) {
+	if r == nil {
+		return
+	}
+	end := c.End
+	if end.IsZero() {
+		end = r.now()
+	}
+	start := c.Start
+	if start.IsZero() {
+		start = end
+	}
+	var resp *llm.GenerateResponse
+	if c.Err == nil {
+		resp = &llm.GenerateResponse{Usage: c.Usage}
+	}
+	rec := buildRecord(ctx, c.Provider, c.Model, resp, c.Err, nil, start, end)
+	if c.ModelType != "" {
+		rec.ModelType = c.ModelType
+	}
+	if c.Stage != "" {
+		rec.Stage = c.Stage
+	}
+	if c.KeySource != "" {
+		rec.KeySource = c.KeySource
+	}
+	if c.Units > 0 {
+		u := c.Units
+		rec.Units = &u
+		rec.UnitType = c.UnitType
+	}
+	r.enqueue(rec)
+}
+
+var std atomic.Pointer[Recorder]
+
+// SetDefault makes r the recorder RecordCall uses.
+func SetDefault(r *Recorder) { std.Store(r) }
+
+// RecordCall records a non-text call with the default recorder; it does
+// nothing when none is set.
+func RecordCall(ctx context.Context, c Call) { std.Load().RecordCall(ctx, c) }
+
+// Lazy wraps c so its calls are recorded by the default recorder, looked up
+// at call time: for clients built before the recorder exists (image
+// providers that ask Claude to draw or direct).
+func Lazy(c llm.Client) llm.Client {
+	if c == nil {
+		return nil
+	}
+	return &lazyClient{inner: c}
+}
+
+type lazyClient struct{ inner llm.Client }
+
+func (c *lazyClient) ProviderName() string { return c.inner.ProviderName() }
+
+func (c *lazyClient) ModelName() string {
+	if mn, ok := c.inner.(llm.ModelNamed); ok {
+		return mn.ModelName()
+	}
+	return ""
+}
+
+func (c *lazyClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	r := std.Load()
+	if r == nil {
+		return c.inner.Generate(ctx, req)
+	}
+	return (&benchClient{inner: c.inner, rec: r}).Generate(ctx, req)
+}
+
+// WrapEmbedder records each Embed call as an embedding model call: the
+// texts embedded, and the tokens when the provider reports them.
+func WrapEmbedder(e llm.Embedder, model string) llm.Embedder {
+	if e == nil {
+		return nil
+	}
+	return &benchEmbedder{Embedder: e, model: model}
+}
+
+type benchEmbedder struct {
+	llm.Embedder
+	model string
+}
+
+func (e *benchEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	callCtx, stats := llm.WithCallStats(ctx)
+	start := time.Now()
+	vecs, err := e.Embedder.Embed(callCtx, texts)
+	c := Call{Provider: e.EmbedderName(), Model: e.model, ModelType: usage.TypeEmbedding,
+		Units: float64(len(texts)), UnitType: "text", Stage: "embedding", Start: start, End: time.Now(), Err: err}
+	if reply := stats.Reply(); reply != nil {
+		c.Usage = reply.Usage
+		if reply.Model != "" {
+			c.Model = reply.Model
+		}
+	}
+	if len(texts) > 0 {
+		RecordCall(ctx, c)
+	}
+	return vecs, err
+}
+
+// Unwrap returns the embedder underneath, for callers that need its type.
+func (e *benchEmbedder) Unwrap() llm.Embedder { return e.Embedder }

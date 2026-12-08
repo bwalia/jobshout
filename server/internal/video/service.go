@@ -14,9 +14,11 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/imagestore"
+	"github.com/jobshout/server/internal/llmbench"
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // Media is the slice of the workstation client the service uses.
@@ -496,6 +498,61 @@ func (s *Service) finish(run *model.VideoRun, status, message, errMsg string) {
 		run.Stage, run.Progress = "done", 1
 	}
 	s.save(run)
+	trackFinish(run, status, errMsg)
+}
+
+// trackFinish records the finished video for the Usage dashboard: the video
+// itself, and its render on the workstation as a self-hosted model call
+// measured in seconds of video.
+func trackFinish(run *model.VideoRun, status, errMsg string) {
+	ctx := llmtrace.WithTrace(context.Background(), llmtrace.TraceInfo{
+		OrgID: run.OrgID.String(), TaskID: idString(run.TaskID), TraceName: "go-video-run", SessionID: run.ID.String(),
+	})
+	ctx = usage.WithActor(ctx, run.OrgID.String(), idString(run.RequestedBy), "")
+	name := firstNonEmpty(run.Title, run.Topic)
+	ev := usage.Event{
+		Feature:      usage.FeatureVideo,
+		AgentName:    model.AgentNameVideo,
+		ResourceType: "video",
+		ResourceID:   run.ID.String(),
+		ResourceName: name,
+		TaskID:       run.TaskID,
+		Metadata:     map[string]any{"motion_model": run.MotionModel},
+	}
+	if run.StartedAt != nil && run.FinishedAt != nil {
+		ev.DurationMs = usage.Int(int(run.FinishedAt.Sub(*run.StartedAt).Milliseconds()))
+	}
+	switch status {
+	case model.VideoRunDone:
+		ev.Action, ev.Status = "video_generated", usage.StatusSuccess
+		ev.Quantity, ev.Unit = usage.Float(run.DurationSeconds), "seconds"
+		start := run.CreatedAt
+		if run.StartedAt != nil {
+			start = *run.StartedAt
+		}
+		end := time.Now()
+		if run.FinishedAt != nil {
+			end = *run.FinishedAt
+		}
+		llmbench.RecordCall(ctx, llmbench.Call{Provider: "workstation", Model: firstNonEmpty(run.MotionModel, "video"),
+			ModelType: usage.TypeVideo, Units: run.DurationSeconds, UnitType: "second", Stage: "video_render",
+			KeySource: "platform", Start: start, End: end})
+	case model.VideoRunFailed:
+		ev.Action, ev.Status, ev.Error = "video_failed", usage.StatusFailed, errMsg
+		if run.TaskID != nil {
+			usage.EndTask(*run.TaskID, usage.StatusFailed, errMsg)
+		}
+	default:
+		return
+	}
+	usage.Track(ctx, ev)
+}
+
+func idString(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
 }
 
 func (s *Service) save(run *model.VideoRun) {
@@ -733,4 +790,13 @@ func doneNote(title, url string, job *Job) string {
 		b.WriteString("\nNote: " + n)
 	}
 	return b.String()
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

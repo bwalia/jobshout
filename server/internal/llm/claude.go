@@ -101,8 +101,10 @@ type claudeResponse struct {
 	// Pointers: a count the reply leaves out is unknown, not 0. Anthropic
 	// reports no total.
 	Usage *struct {
-		InputTokens  *int `json:"input_tokens"`
-		OutputTokens *int `json:"output_tokens"`
+		InputTokens              *int `json:"input_tokens"`
+		OutputTokens             *int `json:"output_tokens"`
+		CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
+		CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 	Error *struct {
 		Type    string `json:"type"`
@@ -196,7 +198,8 @@ func (c *ClaudeClient) Generate(ctx context.Context, req GenerateRequest) (*Gene
 	}
 	var usage Usage
 	if chatResp.Usage != nil {
-		usage = Usage{InputTokens: chatResp.Usage.InputTokens, OutputTokens: chatResp.Usage.OutputTokens}
+		usage = claudeUsage(chatResp.Usage.InputTokens, chatResp.Usage.OutputTokens,
+			chatResp.Usage.CacheReadInputTokens, chatResp.Usage.CacheCreationInputTokens)
 	}
 	// Noted before the reply is judged, so an error reply still records what
 	// it reported.
@@ -299,4 +302,16 @@ func (c *ClaudeClient) send(ctx context.Context, body *claudeRequest) (int, []by
 	}
 	attempt.end(nil)
 	return resp.StatusCode, rawBody, nil
+}
+
+// claudeUsage maps Anthropic's usage. Anthropic's input_tokens leave out the
+// tokens read from or written to the prompt cache; Usage.InputTokens is the
+// whole prompt, so those are added back in and also kept apart for pricing.
+func claudeUsage(in, out, cacheRead, cacheWrite *int) Usage {
+	u := Usage{OutputTokens: out, CachedInputTokens: cacheRead, CacheWriteTokens: cacheWrite}
+	if in != nil {
+		total := *in + intOr(cacheRead) + intOr(cacheWrite)
+		u.InputTokens = &total
+	}
+	return u
 }

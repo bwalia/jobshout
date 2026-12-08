@@ -57,6 +57,11 @@ type openAIEmbeddingResponse struct {
 		Index     int       `json:"index"`
 		Embedding []float32 `json:"embedding"`
 	} `json:"data"`
+	Model string `json:"model"`
+	Usage *struct {
+		PromptTokens *int `json:"prompt_tokens"`
+		TotalTokens  *int `json:"total_tokens"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`
@@ -101,6 +106,12 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	var embResp openAIEmbeddingResponse
 	if err := json.Unmarshal(rawBody, &embResp); err != nil {
 		return nil, fmt.Errorf("openai: decode embedding response: %w", err)
+	}
+
+	if embResp.Usage != nil {
+		// Recorded for the usage dashboard (llmbench.WrapEmbedder).
+		noteReply(ctx, embResp.Model, resp.Header.Get("x-request-id"),
+			Usage{InputTokens: embResp.Usage.PromptTokens, TotalTokens: embResp.Usage.TotalTokens})
 	}
 
 	if embResp.Error != nil {

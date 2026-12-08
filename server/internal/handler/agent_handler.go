@@ -13,6 +13,7 @@ import (
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/usage"
 )
 
 type AgentHandler struct {
@@ -50,6 +51,7 @@ func (h *AgentHandler) Create(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to create agent")
 		return
 	}
+	usage.NoteResource(r.Context(), "agent", agent.ID.String(), agent.Name)
 	RespondJSON(w, http.StatusCreated, agent)
 }
 
@@ -74,6 +76,7 @@ func (h *AgentHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusNotFound, service.ErrAgentNotFound.Error())
 		return
 	}
+	usage.NoteResource(r.Context(), "agent", agent.ID.String(), agent.Name)
 	RespondJSON(w, http.StatusOK, agent)
 }
 
@@ -122,6 +125,7 @@ func (h *AgentHandler) Update(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to update agent")
 		return
 	}
+	usage.NoteResource(r.Context(), "agent", agent.ID.String(), agent.Name)
 	RespondJSON(w, http.StatusOK, agent)
 }
 
@@ -200,5 +204,6 @@ func (h *AgentHandler) Clone(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to clone agent")
 		return
 	}
+	usage.NoteResource(r.Context(), "agent", agent.ID.String(), agent.Name)
 	RespondJSON(w, http.StatusCreated, agent)
 }

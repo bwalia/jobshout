@@ -1,413 +1,258 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  Cpu,
-  ExternalLink,
-  Loader2,
-  RotateCcw,
-} from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { MetricCard } from "@/components/dashboard/MetricCard";
+import { Clapperboard, X } from "lucide-react";
+import { ActivityTab } from "@/components/usage/ActivityTab";
+import { AdminSection } from "@/components/usage/AdminSection";
+import { DateRangePicker } from "@/components/usage/DateRangePicker";
+import { BudgetsSection, FailuresSection } from "@/components/usage/LegacySections";
+import { ModelsTab } from "@/components/usage/ModelsTab";
+import { CostByModel, CostOverTime, UsageByFeature, UsageOverTime } from "@/components/usage/OverviewTab";
+import { EmptyState } from "@/components/usage/shared";
+import { SummaryCards } from "@/components/usage/SummaryCards";
 import { agentHref } from "@/lib/agents/links";
+import type { UsageQuery, UsageScope } from "@/lib/api/usage";
 import { useAgents } from "@/lib/hooks/useAgents";
-import { useRunFailures, type RunFailure } from "@/lib/hooks/useRunFailures";
-import { useRetryBlogRun } from "@/lib/hooks/useBlog";
-import { useCreateTaskRun } from "@/lib/hooks/useTaskRuns";
 import {
-  useBudgetAlerts,
-  useBudgets,
-  useTopSpendAgents,
-  useUsageAnomalies,
-  useUsageSeries,
-  useUsageSummary,
-  type UsagePeriod,
+  useUsageChart,
+  useUsageContext,
+  useUsageCosts,
+  useUsageCurrency,
+  useUsageModels,
+  useUsageReportSummary,
 } from "@/lib/hooks/useUsage";
-import { runsHubHref, taskResultHref } from "@/lib/run-links";
+import type { Currency } from "@/lib/money";
+import { groupByFor, localTimeZone, rangeFromPreset, rangeToQuery, type DateRange } from "@/lib/usage/format";
 import { cn } from "@/lib/utils/cn";
 
-const PERIODS: { id: UsagePeriod; label: string }[] = [
-  { id: "7d", label: "7 days" },
-  { id: "30d", label: "30 days" },
-  { id: "month", label: "This month" },
+type Tab = "overview" | "activity" | "models";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "activity", label: "Activity" },
+  { id: "models", label: "AI Models & Costs" },
 ];
 
-function money(n: number): string {
-  if (n >= 100) return `$${n.toFixed(0)}`;
-  if (n >= 1) return `$${n.toFixed(2)}`;
-  return `$${n.toFixed(4)}`;
-}
-
-function relative(at: string): string {
-  const mins = Math.round((Date.now() - Date.parse(at)) / 60000);
-  if (Number.isNaN(mins)) return "";
-  if (mins < 60) return `${Math.max(mins, 1)}m ago`;
-  const h = Math.round(mins / 60);
-  return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
-}
-
-function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function FailureRow({ f, agentName }: { f: RunFailure; agentName?: string }) {
-  const retryArticle = useRetryBlogRun();
-  const createRun = useCreateTaskRun();
-  const busy = retryArticle.isPending || createRun.isPending;
-  const retry =
-    f.kind === "article"
-      ? () => retryArticle.mutate(f.runId)
-      : f.kind === "task" && f.taskId
-        ? () => createRun.mutate({ taskId: f.taskId as string, payload: {} })
-        : undefined;
-  const openHref =
-    f.taskId && f.runId
-      ? taskResultHref(f.taskId, f.runId)
-      : f.taskId
-        ? taskResultHref(f.taskId)
-        : f.kind === "article"
-          ? `/articles/${f.runId}`
-          : f.agentId
-            ? agentHref(f.agentId, "workspace")
-            : undefined;
-
+function CurrencyToggle({ value, onChange }: { value: Currency; onChange: (c: Currency) => void }) {
   return (
-    <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium">
-          {f.agentId ? (
-            <Link href={agentHref(f.agentId)} className="hover:underline">
-              {agentName ?? "Agent"}
-            </Link>
-          ) : (
-            "Unassigned"
+    <div role="radiogroup" aria-label="Currency" className="flex rounded-lg border border-border bg-card p-1">
+      {(["GBP", "USD"] as const).map((c) => (
+        <button
+          key={c}
+          type="button"
+          role="radio"
+          aria-checked={value === c}
+          onClick={() => onChange(c)}
+          className={cn(
+            "rounded-md px-3 py-1.5 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            value === c ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
           )}
-          <span className="text-muted-foreground"> · {f.title}</span>
-        </p>
-        <p className="mt-0.5 text-sm text-destructive">
-          {f.error}{" "}
-          <span className="text-xs text-muted-foreground">· {relative(f.at)}</span>
-        </p>
-      </div>
-      <div className="flex shrink-0 flex-wrap gap-1.5">
-        {retry && (
-          <button
-            type="button"
-            onClick={retry}
-            disabled={busy}
-            className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-            Retry
-          </button>
-        )}
-        {f.agentId && (
-          <Link
-            href={agentHref(f.agentId, "models")}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-muted"
-          >
-            <Cpu className="h-3.5 w-3.5" /> Change model
-          </Link>
-        )}
-        {openHref && (
-          <Link
-            href={openHref}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-muted"
-          >
-            <ExternalLink className="h-3.5 w-3.5" /> Open run
-          </Link>
-        )}
-      </div>
-    </li>
+        >
+          {c === "GBP" ? "£ GBP" : "$ USD"}
+        </button>
+      ))}
+    </div>
   );
 }
 
 /**
- * Costs, tokens, top agents, budgets, and failures — the observability home.
+ * Usage: everything the user did, which AI models it used and what they cost.
  */
 export function UsagePanel() {
-  const [period, setPeriod] = useState<UsagePeriod>("30d");
-  const summary = useUsageSummary(period);
-  const series = useUsageSeries(period);
-  const topAgents = useTopSpendAgents(period);
-  const anomalies = useUsageAnomalies(period);
-  const budgets = useBudgets();
-  const alerts = useBudgetAlerts();
-  const { failures, isLoading: failuresLoading } = useRunFailures();
-  const { data: agentsResp } = useAgents({ per_page: 100 });
-  const names = useMemo(
-    () => new Map((agentsResp?.data ?? []).map((a) => [a.id, a.name])),
-    [agentsResp]
-  );
+  const ctx = useUsageContext();
+  const [range, setRange] = useState<DateRange>(() => rangeFromPreset("30d"));
+  const [scopeChoice, setScopeChoice] = useState<UsageScope | null>(null);
+  const [user, setUser] = useState<{ id: string; name: string } | null>(null);
+  const [tab, setTab] = useState<Tab>("overview");
+  const [currency, setCurrency] = useUsageCurrency();
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ overview: null, activity: null, models: null });
 
-  const chartData = useMemo(() => {
-    const byDay = new Map<string, { day: string; cost: number; tokens: number; errors: number }>();
-    for (const row of series.data ?? []) {
-      const day = dayLabel(row.period_start);
-      const cur = byDay.get(day) ?? { day, cost: 0, tokens: 0, errors: 0 };
-      cur.cost += row.cost_usd;
-      cur.tokens += row.total_tokens;
-      cur.errors += row.error_count;
-      byDay.set(day, cur);
-    }
-    return Array.from(byDay.values());
-  }, [series.data]);
+  const isAdmin = !!ctx.data?.is_admin || !!ctx.data?.is_platform_admin;
+  const scope: UsageScope = scopeChoice ?? ctx.data?.default_scope ?? "me";
+  // Admins always see costs; others when the platform allows it.
+  const showCost = isAdmin || (ctx.data?.show_cost ?? true);
+
+  const { from, to } = rangeToQuery(range);
+  const query: UsageQuery = useMemo(
+    () => ({ from, to, scope, tz: localTimeZone(), user_id: user?.id }),
+    [from, to, scope, user]
+  );
+  const groupBy = groupByFor(from, to);
+  const ready = !ctx.isLoading;
+
+  const summary = useUsageReportSummary(query, ready);
+  const chart = useUsageChart({ ...query, groupBy }, ready && tab === "overview");
+  const costs = useUsageCosts({ ...query, groupBy }, ready && tab === "overview" && showCost);
+  const models = useUsageModels(query, ready && tab === "overview" && showCost);
+
+  // The empty state's button opens the Video Producer when the org has it.
+  const { data: agentsResp } = useAgents({ per_page: 100 });
+  const videoHref = useMemo(() => {
+    const agent = (agentsResp?.data ?? []).find((a) => a.metadata?.builtin === "video_producer");
+    return agent ? agentHref(agent.id, "workspace") : "/panel/agents";
+  }, [agentsResp]);
+  const emptyAction = { href: videoHref, label: "Open the Video Producer" };
+
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = TABS.findIndex((t) => t.id === tab);
+    let next = -1;
+    if (e.key === "ArrowRight") next = (i + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TABS.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    setTab(TABS[next].id);
+    tabRefs.current[TABS[next].id]?.focus();
+  };
+
+  const scopes: { id: UsageScope; label: string }[] = [
+    { id: "me", label: "Just me" },
+    ...(isAdmin ? [{ id: "org" as const, label: "My organisation" }] : []),
+    ...(ctx.data?.is_platform_admin ? [{ id: "all" as const, label: "All organisations" }] : []),
+  ];
 
   const s = summary.data;
-  const loading = summary.isLoading || series.isLoading;
+  const noActivity = !!s && s.total_actions === 0 && s.ai_calls === 0;
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6 p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl">Usage</h1>
-          <p className="text-sm text-muted-foreground">
-            Spend, tokens, and failures across agents and models — open a failed run to debug or
-            retest.
+          <h1 className="text-2xl font-semibold">Usage</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Everything you&apos;ve done in JobShout, which AI models it used and what it cost.
           </p>
         </div>
-        <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Period">
-          {PERIODS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={period === p.id}
-              onClick={() => setPeriod(p.id)}
-              className={cn(
-                "rounded px-3 py-1.5 text-sm font-medium",
-                period === p.id
-                  ? "bg-secondary text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {scopes.length > 1 && (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="sr-only sm:not-sr-only">Showing</span>
+              <select
+                value={scope}
+                onChange={(e) => {
+                  setScopeChoice(e.target.value as UsageScope);
+                  setUser(null);
+                }}
+                aria-label="Whose usage to show"
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                {scopes.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {showCost && <CurrencyToggle value={currency} onChange={setCurrency} />}
         </div>
       </div>
 
-      {loading && !s ? (
-        <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading usage…
+      <DateRangePicker value={range} onChange={setRange} />
+
+      {user && (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Showing only</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 font-medium text-accent-foreground">
+            {user.name}
+            <button
+              type="button"
+              onClick={() => setUser(null)}
+              aria-label={`Stop filtering by ${user.name}`}
+              className="rounded-full p-0.5 hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </span>
         </div>
-      ) : (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard title="Total spend" value={money(s?.total_cost_usd ?? 0)} description={PERIODS.find((p) => p.id === period)?.label} />
-            <MetricCard
-              title="Executions"
-              value={(s?.total_execs ?? 0).toLocaleString()}
-              description={`${(s?.total_errors ?? 0).toLocaleString()} errors`}
-            />
-            <MetricCard
-              title="Tokens"
-              value={((s?.total_input_tokens ?? 0) + (s?.total_output_tokens ?? 0)).toLocaleString()}
-              description={`${(s?.total_input_tokens ?? 0).toLocaleString()} in · ${(s?.total_output_tokens ?? 0).toLocaleString()} out`}
-            />
-            <MetricCard
-              title="Avg latency"
-              value={s?.avg_latency_ms ? `${(s.avg_latency_ms / 1000).toFixed(1)}s` : "—"}
-              description="Per execution"
-            />
-          </div>
-
-          <section aria-labelledby="usage-chart" className="rounded-xl border border-border bg-card p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 id="usage-chart" className="text-base font-semibold">
-                Cost &amp; tokens over time
-              </h2>
-              <Link href={runsHubHref()} className="text-xs font-medium text-primary hover:underline">
-                Browse runs →
-              </Link>
-            </div>
-            {chartData.length === 0 ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                No usage rollups in this period yet.
-              </p>
-            ) : (
-              <ResponsiveContainer width="100%" height={280}>
-                <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="usage-cost-fill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.28} />
-                      <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} minTickGap={24} />
-                  <YAxis tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}`} />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (!active || !payload?.length) return null;
-                      const row = payload[0]?.payload as { cost: number; tokens: number; errors: number };
-                      return (
-                        <div className="rounded-lg border border-border bg-card px-3 py-2 text-sm shadow-card-hover">
-                          <p className="font-medium">{label}</p>
-                          <p className="text-muted-foreground">{money(row.cost)} · {row.tokens.toLocaleString()} tok · {row.errors} err</p>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Area type="monotone" dataKey="cost" stroke="hsl(var(--primary))" strokeWidth={2} fill="url(#usage-cost-fill)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
-          </section>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <section aria-labelledby="by-provider" className="rounded-xl border border-border bg-card p-5">
-              <h2 id="by-provider" className="mb-3 text-base font-semibold">
-                By provider
-              </h2>
-              {(s?.by_provider ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No provider breakdown yet.</p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {(s?.by_provider ?? []).map((p) => (
-                    <li key={p.provider} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                      <span className="font-medium capitalize">{p.provider || "unknown"}</span>
-                      <span className="tabular text-muted-foreground">
-                        {money(p.cost_usd)} · {p.exec_count.toLocaleString()} runs
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section aria-labelledby="top-agents" className="rounded-xl border border-border bg-card p-5">
-              <h2 id="top-agents" className="mb-3 text-base font-semibold">
-                Top agents by spend
-              </h2>
-              {topAgents.isLoading ? (
-                <p className="text-sm text-muted-foreground">Loading…</p>
-              ) : (topAgents.data ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No agent spend in this period.</p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {(topAgents.data ?? []).map((a) => (
-                    <li key={a.agent_id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                      <Link href={agentHref(a.agent_id)} className="truncate font-medium hover:underline">
-                        {a.agent_name || names.get(a.agent_id) || "Agent"}
-                      </Link>
-                      <span className="tabular shrink-0 text-muted-foreground">
-                        {money(a.total_cost_usd)} · {a.total_runs} runs
-                        {a.error_count > 0 ? ` · ${a.error_count} err` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-
-          {(anomalies.data?.length ?? 0) > 0 && (
-            <section aria-labelledby="anomalies" className="rounded-xl border border-border bg-card p-5">
-              <h2 id="anomalies" className="mb-3 text-base font-semibold">
-                Anomalies
-              </h2>
-              <ul className="divide-y divide-border">
-                {(anomalies.data ?? []).map((a, i) => (
-                  <li key={`${a.agent_id}-${a.metric}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                    <span>
-                      <Link href={agentHref(a.agent_id)} className="font-medium hover:underline">
-                        {a.agent_name || names.get(a.agent_id) || "Agent"}
-                      </Link>
-                      <span className="text-muted-foreground">
-                        {" "}
-                        · {a.metric.replace(/_/g, " ")} is {a.severity}
-                      </span>
-                    </span>
-                    <span className="tabular text-xs text-muted-foreground">
-                      z={a.z_score.toFixed(1)} · value {a.value.toFixed(2)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {((budgets.data?.length ?? 0) > 0 || (alerts.data?.length ?? 0) > 0) && (
-            <section aria-labelledby="budgets" className="rounded-xl border border-border bg-card p-5">
-              <h2 id="budgets" className="mb-3 text-base font-semibold">
-                Budgets &amp; alerts
-              </h2>
-              {(budgets.data ?? []).length > 0 && (
-                <ul className="mb-3 divide-y divide-border">
-                  {(budgets.data ?? []).map((b) => (
-                    <li key={b.id} className="flex justify-between gap-3 py-2 text-sm">
-                      <span className="capitalize">{b.period} budget{b.enabled ? "" : " (off)"}</span>
-                      <span className="tabular text-muted-foreground">
-                        soft {b.soft_limit_usd != null ? money(b.soft_limit_usd) : "—"} · hard{" "}
-                        {b.hard_limit_usd != null ? money(b.hard_limit_usd) : "—"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(alerts.data ?? []).length > 0 ? (
-                <ul className="divide-y divide-destructive/20">
-                  {(alerts.data ?? []).slice(0, 5).map((a) => (
-                    <li key={a.id} className="py-2 text-sm text-destructive">
-                      {a.alert_type.replace(/_/g, " ")}: spent {money(a.spend_usd)} of {money(a.limit_usd)} ·{" "}
-                      {relative(a.triggered_at)}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted-foreground">No budget alerts recently.</p>
-              )}
-            </section>
-          )}
-
-          <section
-            aria-labelledby="usage-failures"
-            className="rounded-xl border border-destructive/40 bg-destructive/5 p-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="usage-failures" className="flex items-center gap-2 text-base font-semibold">
-                <AlertTriangle className="h-4 w-4 text-destructive" />
-                Failures &amp; debug
-                {!failuresLoading && failures.length > 0 && (
-                  <span className="rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-destructive-foreground">
-                    {failures.length}
-                  </span>
-                )}
-              </h2>
-              <Link href={runsHubHref({ failed: true })} className="text-xs font-medium text-primary hover:underline">
-                All failed runs →
-              </Link>
-            </div>
-            {failuresLoading ? (
-              <p className="mt-3 text-sm text-muted-foreground">Loading failures…</p>
-            ) : failures.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">No failed runs in the last two weeks.</p>
-            ) : (
-              <ul className="mt-1 divide-y divide-destructive/20">
-                {failures.slice(0, 8).map((f) => (
-                  <FailureRow
-                    key={f.key}
-                    f={f}
-                    agentName={f.agentId ? names.get(f.agentId) : undefined}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-        </>
       )}
+
+      {summary.isError && (
+        <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+          Couldn&apos;t load your usage. Please refresh the page or try again in a moment.
+        </div>
+      )}
+
+      <SummaryCards summary={s} loading={!ready || summary.isLoading} currency={currency} showCost={showCost} />
+
+      <div>
+        <div className="border-b border-border" role="tablist" aria-label="Usage views">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[t.id] = el;
+              }}
+              id={`usage-tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              aria-controls={`usage-panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
+              onClick={() => setTab(t.id)}
+              onKeyDown={onTabKey}
+              className={cn(
+                "-mb-px border-b-2 px-4 py-2.5 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                tab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div id={`usage-panel-${tab}`} role="tabpanel" aria-labelledby={`usage-tab-${tab}`} className="pt-6">
+          {tab === "overview" && (
+            <div className="space-y-6">
+              {noActivity ? (
+                <EmptyState
+                  icon={Clapperboard}
+                  title="No activity yet. Try generating your first video!"
+                  body="Everything you do in JobShout (agent runs, videos, tasks) will show up here with its cost."
+                  action={
+                    <Link
+                      href={emptyAction.href}
+                      className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90"
+                    >
+                      {emptyAction.label}
+                    </Link>
+                  }
+                />
+              ) : (
+                <>
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <UsageOverTime buckets={chart.data} groupBy={groupBy} loading={chart.isLoading} />
+                    <UsageByFeature summary={s} loading={summary.isLoading} />
+                  </div>
+                  {showCost && (
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <CostOverTime buckets={costs.data} groupBy={groupBy} currency={currency} loading={costs.isLoading} />
+                      <CostByModel models={models.data?.models} currency={currency} loading={models.isLoading} />
+                    </div>
+                  )}
+                </>
+              )}
+              {isAdmin && (
+                <AdminSection query={query} summary={s} currency={currency} onPickUser={(id, name) => setUser({ id, name })} />
+              )}
+              <BudgetsSection />
+              <FailuresSection />
+            </div>
+          )}
+          {tab === "activity" && (
+            <ActivityTab
+              query={query}
+              currency={currency}
+              showCost={showCost}
+              features={ctx.data?.features ?? []}
+              emptyAction={emptyAction}
+            />
+          )}
+          {tab === "models" && <ModelsTab query={query} currency={currency} showCost={showCost} />}
+        </div>
+      </div>
     </div>
   );
 }

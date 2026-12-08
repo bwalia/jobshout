@@ -2,6 +2,8 @@ package webhook
 
 import (
 	"context"
+
+	"github.com/jobshout/server/internal/usage"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,6 +97,9 @@ func (t *TaskRuns) Update(ctx context.Context, run *model.TaskRun) error {
 	if err := t.TaskRunRepository.Update(ctx, run); err != nil {
 		return err
 	}
+	if run.Status != prev {
+		trackRunStatus(ctx, run)
+	}
 	if t.Emitter == nil || run.Status == prev {
 		return nil
 	}
@@ -178,4 +183,44 @@ func (a *Approvals) UpdateDecision(ctx context.Context, id uuid.UUID, status str
 	}
 	a.Emitter.Emit(ctx, ap.OrgID, model.WebhookEventApprovalDecided, a.data(ctx, ap))
 	return nil
+}
+
+// trackRunStatus records a run that failed or was stopped, and closes its
+// launch's usage event. A completed run is recorded when its task reaches
+// done on the board (liveevents).
+func trackRunStatus(ctx context.Context, run *model.TaskRun) {
+	var status, action string
+	switch run.Status {
+	case model.TaskRunStatusFailed:
+		status, action = usage.StatusFailed, "task_failed"
+	case model.TaskRunStatusStopped:
+		usage.EndTask(run.TaskID, usage.StatusCancelled, "stopped")
+		return
+	default:
+		return
+	}
+	errMsg := ""
+	if run.ErrorMessage != nil {
+		errMsg = *run.ErrorMessage
+	}
+	usage.EndTask(run.TaskID, status, errMsg)
+	taskID := run.TaskID
+	usage.Track(context.WithoutCancel(ctx), usage.Event{
+		OrgID:        &run.OrgID,
+		Feature:      usage.FeatureTasks,
+		Action:       action,
+		ResourceType: "task",
+		ResourceID:   run.TaskID.String(),
+		TaskID:       &taskID,
+		Status:       status,
+		Error:        errMsg,
+		DurationMs:   runDuration(run),
+	})
+}
+
+func runDuration(run *model.TaskRun) *int {
+	if run.StartedAt == nil || run.CompletedAt == nil {
+		return nil
+	}
+	return usage.Int(int(run.CompletedAt.Sub(*run.StartedAt).Milliseconds()))
 }

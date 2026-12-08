@@ -13,6 +13,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/jobshout/server/internal/llm"
 )
 
 // Provider names. These are the values that appear in configuration and in the
@@ -114,6 +116,10 @@ type GenerateResponse struct {
 	// DurationMS is how long the provider took. Recorded because image
 	// generation is slow enough that a run's timing is worth explaining.
 	DurationMS int
+	// Usage is the token usage the provider's reply reported (OpenAI's
+	// gpt-image and Gemini bill images by tokens); empty when it reported
+	// none. Model is then the model the reply named, when it named one.
+	Usage llm.Usage
 }
 
 // ModelInfo describes one model a provider can run.

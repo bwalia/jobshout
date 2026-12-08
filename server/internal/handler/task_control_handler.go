@@ -15,6 +15,7 @@ import (
 	mw "github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // Task controls: the actions the Tasks page offers on a task.
@@ -332,6 +333,10 @@ func (h *TaskControlHandler) respondTask(w http.ResponseWriter, r *http.Request,
 // record writes the audit trail: who did what to which task, when (the row's
 // created_at). Never fails the request.
 func (h *TaskControlHandler) record(r *http.Request, c caller, task *model.Task, action, from, to string, runID *uuid.UUID) {
+	usage.DescribeTask(r.Context(), task.ID.String(), task.Title)
+	if action == "stop" || action == "delete" {
+		usage.EndTask(task.ID, usage.StatusCancelled, "stopped by a user")
+	}
 	meta := map[string]any{"title": task.Title}
 	if runID != nil {
 		meta["run_id"] = runID.String()

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jobshout/server/internal/config"
 	"github.com/jobshout/server/internal/llm"
+	"github.com/jobshout/server/internal/llmbench"
 )
 
 // Router selects an image provider and answers "what can this platform draw
@@ -87,7 +88,7 @@ func NewRouter(cfg *config.Config) *Router {
 	if cfg.ClaudeAPIKey != "" {
 		base := strings.TrimSuffix(strings.TrimRight(cfg.ClaudeBaseURL, "/"), "/v1")
 		r.clients[ProviderClaude] = NewClaudeDrawClient(
-			llm.NewClaudeClient(base, cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel),
+			llmbench.Lazy(llm.NewClaudeClient(base, cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel)),
 			cfg.ClaudeDefaultModel, cfg.ClaudeModels)
 	}
 
@@ -105,7 +106,7 @@ func NewRouter(cfg *config.Config) *Router {
 		if len(renderers) > 0 {
 			base := strings.TrimSuffix(strings.TrimRight(cfg.ClaudeBaseURL, "/"), "/v1")
 			r.clients[ProviderClaudeArt] = NewClaudeArtClient(
-				llm.NewClaudeClient(base, cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel),
+				llmbench.Lazy(llm.NewClaudeClient(base, cfg.ClaudeAPIKey, cfg.ClaudeDefaultModel)),
 				cfg.ClaudeDefaultModel, cfg.ClaudeModels, renderers)
 		}
 	}
@@ -635,7 +636,7 @@ func (r *Router) KeyedClient(provider, apiKey string) (Client, error) {
 		}
 		return NewFluxClient(FluxHostBFL, "", apiKey, cfg.FluxModel), nil
 	case ProviderClaude:
-		return NewClaudeDrawClient(llm.NewClaudeClient("", apiKey, claudeModel), claudeModel, nil), nil
+		return NewClaudeDrawClient(customerKey(llmbench.Lazy(llm.NewClaudeClient("", apiKey, claudeModel))), claudeModel, nil), nil
 	case ProviderClaudeArt:
 		// Its renderers need keys of their own: build it with ClaudeArt.
 		return nil, fmt.Errorf("imagegen: Claude AI images are built per call (ClaudeArt)")
@@ -705,4 +706,17 @@ func (r *Router) Client(provider string) (Client, bool) {
 	}
 	c, ok := r.clients[provider]
 	return c, ok
+}
+
+// customerKey marks a client's calls as paid with the org's own key, so the
+// usage dashboard does not count them as platform spend.
+func customerKey(c llm.Client) llm.Client { return &keySourced{Client: c, source: "customer"} }
+
+type keySourced struct {
+	llm.Client
+	source string
+}
+
+func (c *keySourced) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	return c.Client.Generate(llm.WithKeySource(ctx, c.source), req)
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/research"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // Request is what UI and chat pass after the agent (and project) are known.
@@ -164,7 +165,17 @@ func (s *Service) Launch(ctx context.Context, req Request) (*Result, error) {
 	_ = s.Tasks.Transition(ctx, task.ID, "in_progress", nil)
 	task.Status = "in_progress"
 
+	// One usage event per launch, open until the task finishes (the board
+	// moves it to done, the run fails or is stopped). The AI calls the run
+	// makes are linked to it.
+	ctx, eventID := usage.Begin(ctx, launchEvent(req, agent, builtin, task))
 	out := &Result{Task: task, Kind: kind}
+	ok := false
+	defer func() {
+		if !ok {
+			usage.End(usage.Finish{ID: eventID, Status: usage.StatusFailed, Error: "the agent could not be started"})
+		}
+	}()
 
 	mod, ok := agentmodule.Lookup(kind)
 	if ok && mod.Launch != nil {
@@ -180,6 +191,7 @@ func (s *Service) Launch(ctx context.Context, req Request) (*Result, error) {
 			return nil, lerr
 		}
 		applyLaunch(s, ctx, task, meta, out, lo)
+		ok = true
 		return out, nil
 	}
 
@@ -220,7 +232,39 @@ func (s *Service) Launch(ctx context.Context, req Request) (*Result, error) {
 	if out.Task != nil && out.Task.Metadata == nil {
 		out.Task.Metadata = meta
 	}
+	ok = true
 	return out, nil
+}
+
+// launchEvent is the usage event of a launch. A specialist's runs are filed
+// under its own name ("Video Producer"); a custom agent's under Agents. No
+// agent is special-cased here: the name comes from the agent itself.
+func launchEvent(req Request, agent *model.Agent, builtin string, task *model.Task) usage.Event {
+	feature := usage.FeatureAgents
+	if builtin != "" && strings.TrimSpace(agent.Name) != "" {
+		feature = agent.Name
+	}
+	src := req.Source
+	switch src {
+	case "task_manager", "":
+		src = usage.SourceWeb
+	}
+	taskID := task.ID
+	return usage.Event{
+		OrgID:        usage.ParseID(req.OrgID.String()),
+		UserID:       usage.ParseID(req.UserID.String()),
+		Feature:      feature,
+		Action:       "agent_run",
+		AgentName:    agent.Name,
+		ResourceType: "task",
+		ResourceID:   task.ID.String(),
+		ResourceName: task.Title,
+		TaskID:       &taskID,
+		Quantity:     usage.Float(1),
+		Unit:         "run",
+		Source:       src,
+		Metadata:     map[string]any{"kind": builtin},
+	}
 }
 
 // projectInOrg reports whether the project exists and belongs to orgID. Tasks

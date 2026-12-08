@@ -13,6 +13,7 @@ import (
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
 	"github.com/jobshout/server/internal/tasklaunch"
+	"github.com/jobshout/server/internal/usage"
 )
 
 type TaskHandler struct {
@@ -118,6 +119,7 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to create task: "+err.Error())
 		return
 	}
+	usage.DescribeTask(r.Context(), task.ID.String(), task.Title)
 	RespondJSON(w, http.StatusCreated, task)
 }
 
@@ -257,6 +259,7 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to update task")
 		return
 	}
+	usage.DescribeTask(r.Context(), task.ID.String(), task.Title)
 	RespondJSON(w, http.StatusOK, task)
 }
 
@@ -286,6 +289,7 @@ func (h *TaskHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to load task after transition")
 		return
 	}
+	usage.DescribeTask(r.Context(), task.ID.String(), task.Title)
 	RespondJSON(w, http.StatusOK, task)
 }
 
@@ -315,6 +319,7 @@ func (h *TaskHandler) Reorder(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to load task after reorder")
 		return
 	}
+	usage.DescribeTask(r.Context(), task.ID.String(), task.Title)
 	RespondJSON(w, http.StatusOK, task)
 }
 

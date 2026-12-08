@@ -17,6 +17,7 @@ import (
 
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/usage"
 	ws "github.com/jobshout/server/internal/websocket"
 )
 
@@ -110,6 +111,7 @@ func (t *Tasks) published(ctx context.Context, before *model.Task, status string
 	if err != nil || project == nil {
 		return
 	}
+	trackTaskStatus(ctx, before, status, project.OrgID)
 	t.pub.publish(project.OrgID, ws.EventTaskTransitioned, ws.TaskTransitionedPayload{
 		TaskID:    before.ID.String(),
 		TaskTitle: before.Title,
@@ -216,4 +218,24 @@ func approvalPayload(ap *model.Approval) ApprovalPayload {
 		ToolName:    ap.ToolName,
 		Status:      ap.Status,
 	}
+}
+
+// trackTaskStatus records a task reaching done as a completed task and
+// closes the launch's usage event. Every way a task finishes moves it here,
+// whichever agent ran it.
+func trackTaskStatus(ctx context.Context, before *model.Task, status string, orgID uuid.UUID) {
+	if status != "done" || before.Status == "done" {
+		return
+	}
+	usage.EndTask(before.ID, usage.StatusSuccess, "")
+	taskID := before.ID
+	usage.Track(context.WithoutCancel(ctx), usage.Event{
+		OrgID:        &orgID,
+		Feature:      usage.FeatureTasks,
+		Action:       "task_completed",
+		ResourceType: "task",
+		ResourceID:   before.ID.String(),
+		ResourceName: before.Title,
+		TaskID:       &taskID,
+	})
 }
