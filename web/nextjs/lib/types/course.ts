@@ -1,7 +1,8 @@
 /** Course Generator wire types (server: internal/model/course.go). */
 
 /** "resuming": the server generating the run restarted; a server picks it up from its saved state. */
-export type CourseRunStatus = "queued" | "running" | "resuming" | "completed" | "failed" | "cancelled";
+/** "paused": stopped at a saved stage on request; resume it from Tasks. */
+export type CourseRunStatus = "queued" | "running" | "resuming" | "paused" | "completed" | "failed" | "cancelled";
 
 export interface CourseBrief {
   topic: string;

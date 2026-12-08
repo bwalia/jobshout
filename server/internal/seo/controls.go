@@ -2,6 +2,7 @@ package seo
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -34,11 +35,46 @@ func attachRunControls(m *agentmodule.Module, run any) {
 			}
 			if p := r.Progress; p != nil {
 				st.Progress = agentmodule.Percent(p.Completed, p.Total)
-				if p.Current != "" {
+				switch {
+				case r.Status == "paused":
+					st.Message = PausedMessage(p.Completed, p.Total)
+				case p.PauseRequested:
+					st.Message = "Pausing after the current page"
+				case p.Current != "":
 					st.Message = "Analysing " + p.Current
 				}
+			} else if r.Status == "paused" {
+				st.Message = PausedMessage(0, 0)
 			}
 			return st, nil
 		}
 	}
+	// Pause between pages: the run keeps its analysed pages and resumes from
+	// the next one.
+	if p, ok := run.(interface {
+		PauseRun(ctx context.Context, runID, orgID uuid.UUID) error
+		ResumeRun(ctx context.Context, runID, orgID uuid.UUID) error
+	}); ok && m.Pause == nil && m.Resume == nil {
+		m.Pause = func(ctx context.Context, orgID, runID uuid.UUID) error {
+			return p.PauseRun(ctx, runID, orgID)
+		}
+		m.Resume = func(ctx context.Context, orgID, runID uuid.UUID) error {
+			return p.ResumeRun(ctx, runID, orgID)
+		}
+		if c, ok := run.(interface {
+			CanPause(ctx context.Context, runID, orgID uuid.UUID) bool
+		}); ok && m.CanPause == nil {
+			m.CanPause = func(ctx context.Context, orgID, runID uuid.UUID) bool {
+				return c.CanPause(ctx, runID, orgID)
+			}
+		}
+	}
+}
+
+// PausedMessage is the Tasks-menu line for a paused run.
+func PausedMessage(done, total int) string {
+	if done == 0 || total == 0 {
+		return "Paused before the first page"
+	}
+	return fmt.Sprintf("Paused after page %d of %d", done, total)
 }

@@ -217,7 +217,7 @@ func (m *memCourseRepo) ListResumable(_ context.Context, staleBefore time.Time) 
 	for _, r := range m.runs {
 		stale := r.HeartbeatAt == nil || r.HeartbeatAt.Before(staleBefore)
 		if r.Status == model.CourseRunResuming || ((r.Status == model.CourseRunRunning || r.Status == model.CourseRunQueued) && stale) {
-			refs = append(refs, repository.CourseRunRef{ID: r.ID, Attempt: r.Attempt})
+			refs = append(refs, repository.CourseRunRef{ID: r.ID, Attempt: r.Attempt, Pauses: r.Pauses})
 		}
 	}
 	return refs, nil
@@ -233,6 +233,32 @@ func (m *memCourseRepo) Claim(_ context.Context, ref repository.CourseRunRef) (*
 	switch r.Status {
 	case model.CourseRunQueued, model.CourseRunRunning, model.CourseRunResuming:
 	default:
+		return nil, nil
+	}
+	now := time.Now()
+	r.Status, r.Attempt, r.HeartbeatAt, r.ErrorMessage = model.CourseRunRunning, r.Attempt+1, &now, nil
+	return cloneCourseRun(r), nil
+}
+
+func (m *memCourseRepo) Pause(_ context.Context, id uuid.UUID) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.runs[id]
+	switch r.Status {
+	case model.CourseRunQueued, model.CourseRunRunning, model.CourseRunResuming:
+	default:
+		return false, nil
+	}
+	r.Status = model.CourseRunPaused
+	r.Pauses++
+	return true, nil
+}
+
+func (m *memCourseRepo) ResumePaused(_ context.Context, id uuid.UUID) (*model.CourseRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.runs[id]
+	if r == nil || r.Status != model.CourseRunPaused {
 		return nil, nil
 	}
 	now := time.Now()

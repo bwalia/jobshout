@@ -17,7 +17,10 @@ const (
 	CourseRunRunning = "running"
 	// CourseRunResuming: the server generating the run went away; a server
 	// will pick it up from its saved state.
-	CourseRunResuming  = "resuming"
+	CourseRunResuming = "resuming"
+	// CourseRunPaused: stopped at a saved stage on request; Resume continues
+	// from there.
+	CourseRunPaused    = "paused"
 	CourseRunCompleted = "completed"
 	CourseRunFailed    = "failed"
 	CourseRunCancelled = "cancelled"
@@ -125,6 +128,9 @@ type CourseRun struct {
 	// Attempt starts at 1 and goes up each time the run is resumed after its
 	// server went away.
 	Attempt int `json:"attempt"`
+	// Pauses counts the times the run was paused. Each resume after a pause
+	// is an attempt too; these don't count against the restart allowance.
+	Pauses int `json:"pauses"`
 	// ResearchNotes and Progress are what a resumed run continues from. They
 	// are working state, not part of the API.
 	ResearchNotes string          `json:"-"`

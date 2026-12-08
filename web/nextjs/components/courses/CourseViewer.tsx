@@ -112,7 +112,7 @@ export function CourseViewer({ runId }: { runId: string }) {
             {run.brief.level} · {run.brief.chapter_count} chapters · {run.brief.locale} · {run.status}
           </p>
         </div>
-        {active ? (
+        {active || run.status === "paused" ? (
           <button
             type="button"
             onClick={() => {
@@ -128,6 +128,16 @@ export function CourseViewer({ runId }: { runId: string }) {
       </div>
 
       <StepList steps={run.steps} />
+
+      {run.status === "paused" ? (
+        <p className="rounded-md border border-border bg-secondary/40 p-3 text-sm text-muted-foreground">
+          Paused. Research, the outline and finished chapters are kept.{" "}
+          <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+            Resume it from Tasks
+          </a>
+          .
+        </p>
+      ) : null}
 
       {run.status === "resuming" ? (
         <p className="rounded-md border border-border bg-secondary/40 p-3 text-sm text-muted-foreground">

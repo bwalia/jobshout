@@ -117,3 +117,54 @@ func TestRetryRelaunchesWithSameInput(t *testing.T) {
 		t.Fatal("want InvalidError")
 	}
 }
+
+func TestSpecialistDriverPauseHooks(t *testing.T) {
+	var paused, resumed uuid.UUID
+	allowed := true
+	mod := agentmodule.Module{
+		Builtin: "pausable",
+		Pause: func(_ context.Context, _, runID uuid.UUID) error {
+			if !allowed {
+				return agentmodule.Refuse("This run is restarting a server; pause after it.")
+			}
+			paused = runID
+			return nil
+		},
+		Resume:   func(_ context.Context, _, runID uuid.UUID) error { resumed = runID; return nil },
+		CanPause: func(context.Context, uuid.UUID, uuid.UUID) bool { return allowed },
+	}
+	d := specialistDriver(mod, Deps{})
+	run := uuid.New()
+	j := &jobs.Job{ID: uuid.New(), OrgID: uuid.New(), RunID: &run}
+	ctx := context.Background()
+
+	if !d.CanPause(ctx, j) {
+		t.Fatal("CanPause should follow the module")
+	}
+	if err := d.Pause(ctx, j, nil); err != nil || paused != run {
+		t.Fatalf("pause: %v", err)
+	}
+	if err := d.Resume(ctx, j, nil); err != nil || resumed != run {
+		t.Fatalf("resume: %v", err)
+	}
+
+	allowed = false
+	if d.CanPause(ctx, j) {
+		t.Fatal("CanPause false from the module")
+	}
+	err := d.Pause(ctx, j, nil)
+	if !jobs.IsInvalid(err) || err.Error() != "This run is restarting a server; pause after it." {
+		t.Fatalf("refusal should be a 409 with its reason: %v", err)
+	}
+
+	// Before the run exists there is nothing to pause.
+	if d.CanPause(ctx, &jobs.Job{}) {
+		t.Fatal("no run, no pause")
+	}
+
+	// Only one of the two hooks: not offered.
+	half := specialistDriver(agentmodule.Module{Builtin: "half", Pause: mod.Pause}, Deps{})
+	if half.Pause != nil || half.CanPause != nil {
+		t.Fatal("pause without resume must not be offered")
+	}
+}

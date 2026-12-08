@@ -162,6 +162,10 @@ type blogService struct {
 	// opsapiBaseURL is this ring's OpsAPI (OPSAPI_BASE_URL): a destination
 	// given as a bare namespace means that namespace here.
 	opsapiBaseURL string
+
+	// write is the article pipeline; nil is runner.Generate. Tests stand in
+	// a writer here to drive the run lifecycle without an LLM.
+	write func(ctx context.Context, req blog.GenerateRequest, progress blog.ProgressFunc) ([]blog.GeneratedArticle, error)
 }
 
 // IntegrationLister reads an org's integrations.
@@ -345,20 +349,42 @@ func (s *blogService) consumeReason(id uuid.UUID) error {
 // It also refuses a writer whose attempt is no longer the run's: after a
 // retry, the previous attempt's goroutine — on this replica or another — sees
 // a running row again and would otherwise settle the new attempt.
+//
+// A paused run is settled too: its writer stopped between articles, and only
+// Resume or Cancel moves it on. A late writer — interrupted, timed out, or
+// finishing on another replica — must not record failed or completed over it.
 func (s *blogService) settle(run *model.BlogRun, write func()) bool {
+	return s.settleWhen(run, unsettled, func(string) { write() })
+}
+
+// unsettled reports whether a writer may still settle a run in status.
+func unsettled(status string) bool {
+	switch status {
+	case model.BlogRunStatusCompleted, model.BlogRunStatusFailed,
+		model.BlogRunStatusCancelled, model.BlogRunStatusPaused:
+		return false
+	}
+	return true
+}
+
+// settleWhen is settle with the statuses it may write over chosen by may.
+// write is told the status it is replacing ("" when the row could not be
+// read, which, as before, does not stop the write).
+func (s *blogService) settleWhen(run *model.BlogRun, may func(status string) bool, write func(current string)) bool {
 	s.finishMu.Lock()
 	defer s.finishMu.Unlock()
 	current, err := s.repo.GetByID(persistCtx(), run.ID)
+	status := ""
 	if err == nil && current != nil {
-		switch current.Status {
-		case model.BlogRunStatusCompleted, model.BlogRunStatusFailed, model.BlogRunStatusCancelled:
+		if !may(current.Status) {
 			return false
 		}
 		if current.Attempt != run.Attempt {
 			return false
 		}
+		status = current.Status
 	}
-	write()
+	write(status)
 	return true
 }
 
@@ -1012,8 +1038,17 @@ func (s *blogService) failRun(
 	cause error,
 	log *zap.Logger,
 	agent *model.Agent,
-) {
-	s.settle(run, func() {
+) (paused bool) {
+	s.settleWhen(run, unsettled, func(current string) {
+		// A pause was asked for and the writer is gone before it could take
+		// it — a deploy, the reaper, the budget. The articles it wrote are
+		// intact, so the run is what the person asked for: paused.
+		if current == model.BlogRunStatusPausing && len(run.Briefs) > 0 && pausesInstead(cause) {
+			paused = s.writePaused(run, tracker, log)
+			if paused {
+				return
+			}
+		}
 		tracker.fail(cause)
 		run.Steps = tracker.steps
 		completedAt := time.Now()
@@ -1034,12 +1069,17 @@ func (s *blogService) failRun(
 	if agent != nil {
 		s.setAgentStatus(persistCtx(), agent.ID, "active")
 	}
+	if paused {
+		log.Info("blog: run paused as it stopped", zap.Error(cause))
+		return true
+	}
 	if errors.Is(cause, errRunCancelled) || errors.Is(cause, errRunInterrupted) ||
 		errors.Is(cause, errRunOrphaned) || errors.Is(cause, errRunTimedOut) {
 		log.Info("blog: run interrupted", zap.Error(cause))
-		return
+		return false
 	}
 	log.Error("blog: run failed", zap.Error(cause))
+	return false
 }
 
 func (s *blogService) persistArticle(run *model.BlogRun, a blog.GeneratedArticle) error {
@@ -1162,7 +1202,28 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		}
 	}
 
-	_, err := s.runner.Generate(ctx, blog.GenerateRequest{
+	// Pause is cooperative: before each article starts, a pause that was
+	// asked for (on any replica) is taken — the row moves to paused and this
+	// attempt stops, keeping every article already stored. Progress after
+	// that point is dropped so the paused trace stays as it was left.
+	var paused atomic.Bool
+	takePause := func() bool {
+		if s.takePause(run, tracker, log) {
+			paused.Store(true)
+		}
+		return paused.Load()
+	}
+	progress := func(key, label, agentName string) {
+		if !paused.Load() {
+			tracker.advance(key, label, agentName)
+		}
+	}
+
+	write := s.write
+	if write == nil {
+		write = s.runner.Generate
+	}
+	_, err := write(ctx, blog.GenerateRequest{
 		OrgID:                run.OrgID,
 		RunID:                &run.ID,
 		Briefs:               req.Briefs,
@@ -1172,7 +1233,15 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		AgentStructuredModel: agentStructured,
 		AgentProvider:        provider,
 		OnArticle:            func(a blog.GeneratedArticle) error { return s.persistArticle(run, a) },
-	}, tracker.advance)
+		Paused:               takePause,
+	}, progress)
+
+	if paused.Load() {
+		log.Info("blog: run paused between articles",
+			zap.Int("articles", len(run.Articles)), zap.Int("attempt", run.Attempt))
+		s.setAgentStatus(persistCtx(), agent.ID, "active")
+		return
+	}
 
 	// Nothing here belongs to this goroutine any more: the row is another
 	// attempt's, or already cancelled. No terminal write, no board note.
@@ -1187,8 +1256,9 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		// success, not a failure: failing it stranded finished articles on a
 		// run nothing could publish. A cancel or shutdown still stops here.
 		if !errors.Is(cause, errRunTimedOut) || len(run.Articles) == 0 {
-			s.failRun(run, tracker, cause, log, agent)
-			s.notifyBoard(taskID, "Article run was interrupted.", "")
+			if !s.failRun(run, tracker, cause, log, agent) {
+				s.notifyBoard(taskID, "Article run was interrupted.", "")
+			}
 			return
 		}
 		err = errors.Join(err, cause)
@@ -1606,7 +1676,7 @@ func (s *blogService) Delete(ctx context.Context, orgID uuid.UUID, runID uuid.UU
 	if run.OrgID != orgID {
 		return fmt.Errorf("blog_svc: run does not belong to this organization")
 	}
-	if run.Status == model.BlogRunStatusRunning {
+	if run.Status == model.BlogRunStatusRunning || run.Status == model.BlogRunStatusPausing {
 		return fmt.Errorf("blog_svc: cannot delete a run while it is still writing")
 	}
 	return s.repo.Delete(ctx, runID)
@@ -1643,26 +1713,9 @@ func (s *blogService) Retry(ctx context.Context, orgID uuid.UUID, runID uuid.UUI
 		return s.retryDiscovery(ctx, run)
 	}
 
-	existing, err := s.repo.ListArticlesByRun(ctx, runID)
+	missing, summaries, err := s.missingBriefs(ctx, run)
 	if err != nil {
 		return nil, err
-	}
-	have := make(map[string]struct{}, len(existing))
-	summaries := make([]model.BlogRunArticle, 0, len(existing))
-	for _, a := range existing {
-		have[strings.ToLower(strings.TrimSpace(a.Topic))] = struct{}{}
-		refs := len(a.References)
-		summaries = append(summaries, model.BlogRunArticle{
-			ID: a.ID, Topic: a.Topic, Title: a.Title, Slug: a.Slug, Path: a.Path,
-			WordCount: a.WordCount, ReferenceCount: refs,
-		})
-	}
-	missing := make([]model.BlogBrief, 0, len(run.Briefs))
-	for _, b := range run.Briefs {
-		if _, ok := have[strings.ToLower(strings.TrimSpace(b.Topic))]; ok {
-			continue
-		}
-		missing = append(missing, b)
 	}
 	if len(missing) == 0 {
 		return nil, fmt.Errorf("blog_svc: every topic already has an article")
@@ -1694,11 +1747,48 @@ func (s *blogService) Retry(ctx context.Context, orgID uuid.UUID, runID uuid.UUI
 		return nil, fmt.Errorf("blog_svc: reset steps for retry: %w", err)
 	}
 
-	// Retry replays the briefs, not just the topics: the context is half the
-	// instruction, and a retry that dropped it would write a different article
-	// than the one that was asked for.
+	if err := s.restart(ctx, run, agent, replayRequest(run, missing)); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// missingBriefs is what is left of run to write: the briefs with no stored
+// article, and summaries of the articles that are stored.
+func (s *blogService) missingBriefs(ctx context.Context, run *model.BlogRun) ([]model.BlogBrief, []model.BlogRunArticle, error) {
+	existing, err := s.repo.ListArticlesByRun(ctx, run.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	have := make(map[string]struct{}, len(existing))
+	summaries := make([]model.BlogRunArticle, 0, len(existing))
+	for _, a := range existing {
+		have[strings.ToLower(strings.TrimSpace(a.Topic))] = struct{}{}
+		refs := len(a.References)
+		summaries = append(summaries, model.BlogRunArticle{
+			ID: a.ID, Topic: a.Topic, Title: a.Title, Slug: a.Slug, Path: a.Path,
+			WordCount: a.WordCount, ReferenceCount: refs,
+		})
+	}
+	missing := make([]model.BlogBrief, 0, len(run.Briefs))
+	for _, b := range run.Briefs {
+		if _, ok := have[strings.ToLower(strings.TrimSpace(b.Topic))]; ok {
+			continue
+		}
+		missing = append(missing, b)
+	}
+	return missing, summaries, nil
+}
+
+// replayRequest is the request that writes briefs for run as it was asked
+// for. Retry and Resume both use it.
+//
+// It replays the briefs, not just the topics: the context is half the
+// instruction, and a retry that dropped it would write a different article
+// than the one that was asked for.
+func replayRequest(run *model.BlogRun, briefs []model.BlogBrief) model.GenerateBlogRequest {
 	req := model.GenerateBlogRequest{
-		Briefs:      missing,
+		Briefs:      briefs,
 		MaxArticles: run.Options.MaxArticles,
 		AutoPublish: run.Options.AutoPublish,
 		// The reader is replayed with the briefs. Each brief already carries
@@ -1719,10 +1809,7 @@ func (s *blogService) Retry(ctx context.Context, orgID uuid.UUID, runID uuid.UUI
 	if run.Model != nil {
 		req.Model = *run.Model
 	}
-	if err := s.restart(ctx, run, agent, req); err != nil {
-		return nil, err
-	}
-	return run, nil
+	return req
 }
 
 // retryDiscovery restarts a trending run that never got as far as choosing a
@@ -1824,12 +1911,21 @@ func (s *blogService) Cancel(ctx context.Context, orgID uuid.UUID, runID uuid.UU
 	if run.OrgID != orgID {
 		return nil, fmt.Errorf("blog_svc: run does not belong to this organization")
 	}
-	if run.Status != model.BlogRunStatusRunning && run.Status != model.BlogRunStatusPending {
+	switch run.Status {
+	case model.BlogRunStatusRunning, model.BlogRunStatusPending, model.BlogRunStatusPausing:
+		s.signalCancel(runID, errRunCancelled)
+		s.failCreatedRun(run, errRunCancelled)
+		// The writer may have taken a pause between our read and the
+		// cancel: the row is paused now, which settle will not overwrite.
+		if cur, gerr := s.repo.GetByID(persistCtx(), runID); gerr == nil && cur != nil &&
+			cur.Status == model.BlogRunStatusPaused {
+			s.cancelPaused(cur)
+		}
+	case model.BlogRunStatusPaused:
+		s.cancelPaused(run)
+	default:
 		return nil, fmt.Errorf("blog_svc: only a running run can be cancelled (status is %q)", run.Status)
 	}
-
-	s.signalCancel(runID, errRunCancelled)
-	s.failCreatedRun(run, errRunCancelled)
 
 	updated, err := s.repo.GetByID(persistCtx(), runID)
 	if err != nil {
@@ -1859,7 +1955,7 @@ func (s *blogService) InterruptAll(reason error) {
 		if err != nil || run == nil {
 			continue
 		}
-		if run.Status != model.BlogRunStatusRunning && run.Status != model.BlogRunStatusPending {
+		if !inFlight(run.Status) {
 			continue
 		}
 		s.failCreatedRun(run, reason)
@@ -1930,7 +2026,7 @@ func (s *blogService) ReapOrphans(ctx context.Context) (int, error) {
 		if run == nil {
 			continue
 		}
-		if run.Status != model.BlogRunStatusRunning && run.Status != model.BlogRunStatusPending {
+		if !inFlight(run.Status) {
 			continue
 		}
 		if s.isActive(run.ID) {

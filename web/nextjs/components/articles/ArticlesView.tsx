@@ -14,6 +14,7 @@ import {
   Search,
   Send,
   Trash2,
+  PauseCircle,
 } from "lucide-react";
 import {
   useBlogRuns,
@@ -27,7 +28,7 @@ import { useAgentSchemas } from "@/lib/hooks/useAgentSchemas";
 import { fieldOptions } from "@/lib/agents/input-schemas";
 import { SignalDot } from "@/components/ui/signal-dot";
 import { cn } from "@/lib/utils/cn";
-import { blogRunTitle, type BlogRun, type BlogRunStatus } from "@/lib/types/blog";
+import { blogRunTitle, isBlogRunWriting, type BlogRun, type BlogRunStatus } from "@/lib/types/blog";
 
 const STATUS_META: Record<
   BlogRunStatus,
@@ -42,6 +43,16 @@ const STATUS_META: Record<
     label: "Writing",
     icon: Clock,
     className: "bg-status-progress/15 text-status-progress",
+  },
+  pausing: {
+    label: "Pausing",
+    icon: Clock,
+    className: "bg-status-progress/15 text-status-progress",
+  },
+  paused: {
+    label: "Paused",
+    icon: PauseCircle,
+    className: "bg-signal-warn/15 text-signal-warn",
   },
   completed: {
     label: "Ready",
@@ -161,6 +172,12 @@ function RunCard({ run }: { run: BlogRun }) {
         </p>
       )}
 
+      {run.status === "paused" && (
+        <p className="mt-3 rounded bg-muted/60 px-2 py-1.5 text-2xs text-muted-foreground">
+          Paused between articles. Resume it from Tasks; articles already written are kept.
+        </p>
+      )}
+
       {run.status === "failed" && run.error_message && (
         <p
           className="mt-3 line-clamp-3 rounded bg-destructive/5 px-2 py-1.5 text-2xs text-destructive"
@@ -189,7 +206,7 @@ function RunCard({ run }: { run: BlogRun }) {
 
       {/* A run that is still writing can be cancelled. Retry and delete wait
           until it is no longer in flight. */}
-      {(run.status === "running" || run.status === "pending") && (
+      {(isBlogRunWriting(run.status) || run.status === "paused") && (
         <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
           <button
             type="button"
@@ -208,7 +225,7 @@ function RunCard({ run }: { run: BlogRun }) {
           </button>
         </div>
       )}
-      {run.status !== "running" && run.status !== "pending" && (
+      {!isBlogRunWriting(run.status) && (
         <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
           {(run.status === "failed" || run.status === "cancelled") && (
             <button
