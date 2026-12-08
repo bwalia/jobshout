@@ -20,15 +20,15 @@ type ChatRouteResult struct {
 	// confirmation is pending, "clarify" when a question is being asked, the
 	// first executed tool's name when tools ran, else "chat". Confidence was
 	// an invention of the pre-upgrade classifier and is no longer reported.
-	Intent          string                 `json:"intent"`
-	Confidence      float64                `json:"confidence,omitempty"`
-	Message         string                 `json:"message"`
-	Agent           *model.Agent           `json:"agent,omitempty"`
-	Execution       *model.AgentExecution  `json:"execution,omitempty"`
-	Workflow        *model.Workflow        `json:"workflow,omitempty"`
-	WorkflowRun     *model.WorkflowRun     `json:"workflow_run,omitempty"`
-	ClarifyQuestion string                 `json:"clarify_question,omitempty"`
-	Response        model.ChatResponse     `json:"response"`
+	Intent          string                `json:"intent"`
+	Confidence      float64               `json:"confidence,omitempty"`
+	Message         string                `json:"message"`
+	Agent           *model.Agent          `json:"agent,omitempty"`
+	Execution       *model.AgentExecution `json:"execution,omitempty"`
+	Workflow        *model.Workflow       `json:"workflow,omitempty"`
+	WorkflowRun     *model.WorkflowRun    `json:"workflow_run,omitempty"`
+	ClarifyQuestion string                `json:"clarify_question,omitempty"`
+	Response        model.ChatResponse    `json:"response"`
 }
 
 // ChatRouterService is the stateless chat entrypoint (POST /chat/route).
@@ -64,13 +64,25 @@ func (a *chatRouterAdapter) Route(ctx context.Context, orgID, userID, sessionID 
 		return &ChatRouteResult{Intent: "chat", Message: msg, Response: model.ChatResponse{Message: msg}}, nil
 	}
 
-	tr, err := a.agent.Run(ctx, chatagent.TurnRequest{
+	// A job in the Tasks menu; Stop cancels the run. The turn is stateless,
+	// so it stays on the request: a caller that hangs up has no use for it.
+	job := trackTurn(ctx, orgID, userID, uuid.Nil, nil, message, model.ChatSourceWeb, nil)
+	var runErr error
+	defer func() { job.end(runErr, uuid.Nil) }()
+
+	tr, err := a.agent.Run(job.ctx, chatagent.TurnRequest{
 		Ident:    platformtools.Identity{OrgID: orgID, UserID: userID, SessionID: sessionID},
 		Message:  message,
 		History:  history,
 		Metadata: map[string]any{},
+		Stream:   job.stream,
 	})
+	if job.cut() {
+		resp := job.stoppedResponse(nil)
+		return &ChatRouteResult{Intent: "chat", Message: resp.Message, Response: resp}, nil
+	}
 	if err != nil {
+		runErr = err
 		msg := chatagent.HumaniseError(err)
 		return &ChatRouteResult{Intent: "chat", Message: msg, Response: model.ChatResponse{Message: msg}}, nil
 	}

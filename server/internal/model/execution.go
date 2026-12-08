@@ -68,6 +68,11 @@ const (
 	WorkflowRunStatusRunning   = "running"
 	WorkflowRunStatusCompleted = "completed"
 	WorkflowRunStatusFailed    = "failed"
+	// WorkflowRunStatusPaused: paused between steps from the Tasks menu; the
+	// outputs of the finished steps are kept and Resume runs the rest.
+	WorkflowRunStatusPaused = "paused"
+	// WorkflowRunStatusStopped: stopped by a person. Terminal.
+	WorkflowRunStatusStopped = "stopped"
 )
 
 // --- request / response types ---

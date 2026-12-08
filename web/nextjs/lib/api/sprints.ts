@@ -36,6 +36,8 @@ export interface SprintJob {
     | "planning"
     | "executing"
     | "reviewing"
+    | "paused"
+    | "stopped"
     | "completed"
     | "failed";
   approved?: boolean;

@@ -24,6 +24,13 @@ type WorkflowRepository interface {
 	CreateRun(ctx context.Context, run *model.WorkflowRun) error
 	UpdateRun(ctx context.Context, run *model.WorkflowRun) error
 	GetRunByID(ctx context.Context, id uuid.UUID) (*model.WorkflowRun, error)
+	// SaveRunOutputs stores the outputs of the steps finished so far.
+	SaveRunOutputs(ctx context.Context, id uuid.UUID, outputs map[string]string) error
+	// SetRunStatus moves a run to status to only while it is in one of from,
+	// so a run that was stopped is never written back. outputs nil keeps the
+	// stored outputs; errMsg nil keeps the stored error. ok is false when the
+	// run was not in from.
+	SetRunStatus(ctx context.Context, id uuid.UUID, to string, from []string, outputs map[string]string, errMsg *string) (bool, error)
 	ListRuns(ctx context.Context, workflowID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.WorkflowRun], error)
 }
 
@@ -300,6 +307,40 @@ func (r *workflowRepository) UpdateRun(ctx context.Context, run *model.WorkflowR
 	return nil
 }
 
+func (r *workflowRepository) SaveRunOutputs(ctx context.Context, id uuid.UUID, outputs map[string]string) error {
+	raw, err := json.Marshal(outputs)
+	if err != nil {
+		return fmt.Errorf("workflow_repo: marshal run outputs: %w", err)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE workflow_runs SET outputs = $2 WHERE id = $1`, id, raw); err != nil {
+		return fmt.Errorf("workflow_repo: save run outputs: %w", err)
+	}
+	return nil
+}
+
+func (r *workflowRepository) SetRunStatus(ctx context.Context, id uuid.UUID, to string, from []string, outputs map[string]string, errMsg *string) (bool, error) {
+	var raw []byte
+	if outputs != nil {
+		b, err := json.Marshal(outputs)
+		if err != nil {
+			return false, fmt.Errorf("workflow_repo: marshal run outputs: %w", err)
+		}
+		raw = b
+	}
+	const sql = `
+		UPDATE workflow_runs
+		SET status = $2::varchar,
+		    outputs = COALESCE($3::jsonb, outputs),
+		    error_message = COALESCE($4::text, error_message),
+		    completed_at = CASE WHEN $2::varchar IN ('completed','failed','stopped') THEN NOW() ELSE NULL END
+		WHERE id = $1 AND status = ANY($5::varchar[])`
+	tag, err := r.pool.Exec(ctx, sql, id, to, raw, errMsg, from)
+	if err != nil {
+		return false, fmt.Errorf("workflow_repo: set run status: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (r *workflowRepository) GetRunByID(ctx context.Context, id uuid.UUID) (*model.WorkflowRun, error) {
 	const sql = `
 		SELECT id, workflow_id, org_id, status, input, outputs, error_message,
@@ -375,4 +416,3 @@ func (r *workflowRepository) ListRuns(ctx context.Context, workflowID uuid.UUID,
 		Page: params.Page, PerPage: params.PerPage, TotalPages: totalPages,
 	}, nil
 }
-

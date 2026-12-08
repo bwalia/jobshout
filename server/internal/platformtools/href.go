@@ -9,8 +9,8 @@ import (
 	"github.com/jobshout/server/internal/model"
 )
 
-func agentHref(id uuid.UUID) string    { return "/agents/" + id.String() }
-func taskHref(id uuid.UUID) string     { return "/task-manager" }
+func agentHref(id uuid.UUID) string { return "/agents/" + id.String() }
+func taskHref(id uuid.UUID) string  { return "/task-manager" }
 func projectHref(id uuid.UUID) string {
 	return "/panel/projects?project=" + id.String()
 }
@@ -105,4 +105,12 @@ func notFoundClarify(kind, query, slot string, options []model.ClarifyOption) *R
 		slot = kind
 	}
 	return &Result{Missing: []string{slot}, Options: options, Question: question}
+}
+
+// userPtr is id as a pointer, nil for uuid.Nil (no signed-in user).
+func userPtr(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }

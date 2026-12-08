@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+
+	"github.com/jobshout/server/internal/usage"
 )
 
 // Spec describes a job when it starts.
@@ -48,6 +50,9 @@ type Options struct {
 	ControlTimeout time.Duration
 	// QueueSize is how many writes may wait; more are dropped. Default 4096.
 	QueueSize int
+	// WatchInterval is how often Track checks whether its job was stopped
+	// from another replica. Default 3s.
+	WatchInterval time.Duration
 }
 
 // Tracker writes jobs through an ordered background queue.
@@ -79,6 +84,9 @@ func NewTracker(store Store, logger *zap.Logger, opts Options) *Tracker {
 	}
 	if opts.QueueSize <= 0 {
 		opts.QueueSize = 4096
+	}
+	if opts.WatchInterval <= 0 {
+		opts.WatchInterval = 3 * time.Second
 	}
 	t := &Tracker{
 		store:  store,
@@ -184,6 +192,23 @@ func (t *Tracker) Start(ctx context.Context, s Spec) (context.Context, uuid.UUID
 	}
 	if s.RetryOf == nil {
 		s.RetryOf = retryOf(ctx)
+	}
+	// Work started inside a tracked request or launch links to its usage
+	// event, so the job's cost shows in Usage.
+	if s.UsageEventID == nil {
+		if ev, ok := usage.EventFrom(ctx); ok && ev != uuid.Nil {
+			s.UsageEventID = &ev
+		}
+	}
+	// Likewise its owner and org, when the caller didn't name them: the
+	// user the request acts for (set by the usage middleware).
+	if a, ok := usage.ActorFrom(ctx); ok {
+		if s.UserID == nil && a.UserID != nil && (a.OrgID == nil || s.OrgID == uuid.Nil || *a.OrgID == s.OrgID) {
+			s.UserID = a.UserID
+		}
+		if s.OrgID == uuid.Nil && a.OrgID != nil {
+			s.OrgID = *a.OrgID
+		}
 	}
 	j := t.jobFrom(s)
 	t.enqueue(op{name: "insert", fn: func(ctx context.Context) error {

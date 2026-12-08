@@ -102,4 +102,6 @@ export interface ScheduledTaskRun {
   started_at: string | null;
   completed_at: string | null;
   created_at: string;
+  /** The Tasks-menu task following this run (a manual run still going). */
+  job_id?: string;
 }

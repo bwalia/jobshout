@@ -624,9 +624,9 @@ func TestCourseResume_CancelDuringShutdownStaysCancelled(t *testing.T) {
 // A goroutine stuck in a long model call makes no writes, so only its
 // heartbeat can tell it the run was taken over.
 func TestCourseResume_HeartbeatStopsSupersededAttempt(t *testing.T) {
-	old := courseHeartbeatInterval
-	courseHeartbeatInterval = 10 * time.Millisecond
-	t.Cleanup(func() { courseHeartbeatInterval = old })
+	old := courseHeartbeat.Load()
+	courseHeartbeat.Store(int64(10 * time.Millisecond))
+	t.Cleanup(func() { courseHeartbeat.Store(old) })
 
 	e := newResumeEnv(t)
 	s1 := e.server()
@@ -674,9 +674,9 @@ func (f *finishFails) Finish(ctx context.Context, id uuid.UUID, attempt int, sta
 // A failed run whose ending could not be written at first must still end
 // failed, not be left running for the resumer to start again.
 func TestCourseResume_FailureIsRecordedDespiteWriteError(t *testing.T) {
-	old := courseFinishBackoff
-	courseFinishBackoff = time.Millisecond
-	t.Cleanup(func() { courseFinishBackoff = old })
+	old := courseFinishWait.Load()
+	courseFinishWait.Store(int64(time.Millisecond))
+	t.Cleanup(func() { courseFinishWait.Store(old) })
 
 	org := uuid.New()
 	agent := courseAgent(org)

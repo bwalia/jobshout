@@ -43,6 +43,9 @@ func (h *GoalHandler) CreateGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if uid, uerr := uuid.Parse(middleware.GetUserID(r.Context())); uerr == nil {
+		req.StartedBy = &uid
+	}
 	goal, err := h.svc.CreateGoal(r.Context(), orgID, agentID, req)
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, err.Error())

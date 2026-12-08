@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/modelselect"
+	"github.com/jobshout/server/internal/runcontrol"
 )
 
 // MaxGoalIterations caps how many plan+act cycles a goal can run.
@@ -34,16 +36,36 @@ type GoalStore interface {
 	MarkCompleted(ctx context.Context, id uuid.UUID, reflection string) error
 	MarkFailed(ctx context.Context, id uuid.UUID, errMsg string) error
 	IncrementIteration(ctx context.Context, id uuid.UUID) error
+	// SetStatus moves a goal to status to only while it is in one of from.
+	SetStatus(ctx context.Context, id uuid.UUID, to string, from []string, errMsg *string) (bool, error)
 }
+
+// ErrGoalPaused ends RunGoalWith when GoalControl.ShouldPause asked it to
+// pause: the goal is saved as paused with its plan (finished steps marked,
+// with their outputs), and a later RunGoalWith with Resume carries on from
+// the next step.
+var ErrGoalPaused = errors.New("goal paused")
+
+// GoalControl lets a caller pause a goal between steps and resume it later.
+type GoalControl struct {
+	// Resume continues from the plan the goal already has: its completed
+	// steps are not run again, and their outputs are the earlier results.
+	Resume bool
+	// ShouldPause is asked before each step.
+	ShouldPause func(ctx context.Context) bool
+}
+
+// goalActive are the statuses a running goal can be paused from.
+var goalActive = []string{model.GoalStatusPending, model.GoalStatusPlanning, model.GoalStatusExecuting, model.GoalStatusReflecting}
 
 // GoalResult holds the outcome of an autonomous goal execution.
 type GoalResult struct {
-	GoalID      uuid.UUID
-	Plan        []model.PlanStep
+	GoalID       uuid.UUID
+	Plan         []model.PlanStep
 	Observations []string
-	Reflection  string
-	Iterations  int
-	Err         error
+	Reflection   string
+	Iterations   int
+	Err          error
 }
 
 // AutonomousExecutor wraps the base ReAct Executor to provide a
@@ -92,6 +114,19 @@ func (a *AutonomousExecutor) RunGoal(
 	agent *model.Agent,
 	agentTools []string,
 ) GoalResult {
+	return a.RunGoalWith(ctx, goalID, agent, agentTools, GoalControl{})
+}
+
+// RunGoalWith is RunGoal with pause and resume (see GoalControl). A goal
+// whose ctx is cancelled ends at once; if a person stopped it (cause
+// runcontrol.ErrStopped) its row is left as the Stop wrote it.
+func (a *AutonomousExecutor) RunGoalWith(
+	ctx context.Context,
+	goalID uuid.UUID,
+	agent *model.Agent,
+	agentTools []string,
+	ctl GoalControl,
+) GoalResult {
 	log := a.logger.With(
 		zap.String("goal_id", goalID.String()),
 		zap.String("agent_id", agent.ID.String()),
@@ -112,42 +147,73 @@ func (a *AutonomousExecutor) RunGoal(
 		return GoalResult{GoalID: goalID, Err: fmt.Errorf("autonomous: load goal: %w", err)}
 	}
 
-	// ── Phase 1: Plan ────────────────────────────────────────────────────────
-	log.Info("phase: planning")
-	if err := a.goalRepo.UpdateStatus(ctx, goalID, model.GoalStatusPlanning); err != nil {
-		log.Warn("failed to update goal status to planning", zap.Error(err))
-	}
+	// Writes made after a cancel still need a live context; the store's
+	// guards keep a stopped goal stopped.
+	db := context.WithoutCancel(ctx)
 
-	// Recall relevant long-term memories.
-	var memories []string
-	if mems, err := a.memory.SearchLongTerm(ctx, agent.ID, goal.GoalText, 5); err == nil {
-		for _, m := range mems {
-			memories = append(memories, m.Summary)
+	var plan []model.PlanStep
+	var observations []string
+	if ctl.Resume && len(goal.Plan) > 0 {
+		plan = goal.Plan
+		for _, step := range plan {
+			if step.Completed {
+				observations = append(observations, step.Output)
+			}
+		}
+		log.Info("resuming goal", zap.Int("steps_done", len(observations)), zap.Int("steps", len(plan)))
+	} else {
+		// ── Phase 1: Plan ────────────────────────────────────────────────────────
+		log.Info("phase: planning")
+		if err := a.goalRepo.UpdateStatus(ctx, goalID, model.GoalStatusPlanning); err != nil {
+			log.Warn("failed to update goal status to planning", zap.Error(err))
+		}
+
+		// Recall relevant long-term memories.
+		var memories []string
+		if mems, err := a.memory.SearchLongTerm(ctx, agent.ID, goal.GoalText, 5); err == nil {
+			for _, m := range mems {
+				memories = append(memories, m.Summary)
+			}
+		}
+
+		generated, err := a.generatePlan(ctx, agent, goal.GoalText, memories)
+		if err != nil {
+			if ctx.Err() != nil {
+				return a.cancelled(ctx, db, goalID, nil, nil)
+			}
+			errMsg := fmt.Sprintf("planning failed: %v", err)
+			_ = a.goalRepo.MarkFailed(db, goalID, errMsg)
+			return GoalResult{GoalID: goalID, Err: err}
+		}
+		plan = generated
+
+		if err := a.goalRepo.UpdatePlan(ctx, goalID, plan); err != nil {
+			log.Warn("failed to persist plan", zap.Error(err))
+		}
+
+		// ── Phase 2: Act + Observe (per step) ────────────────────────────────────
+		log.Info("phase: executing", zap.Int("steps", len(plan)))
+		if err := a.goalRepo.MarkStarted(ctx, goalID); err != nil {
+			log.Warn("failed to mark goal started", zap.Error(err))
 		}
 	}
 
-	plan, err := a.generatePlan(ctx, agent, goal.GoalText, memories)
-	if err != nil {
-		errMsg := fmt.Sprintf("planning failed: %v", err)
-		_ = a.goalRepo.MarkFailed(ctx, goalID, errMsg)
-		return GoalResult{GoalID: goalID, Err: err}
-	}
-
-	if err := a.goalRepo.UpdatePlan(ctx, goalID, plan); err != nil {
-		log.Warn("failed to persist plan", zap.Error(err))
-	}
-
-	// ── Phase 2: Act + Observe (per step) ────────────────────────────────────
-	log.Info("phase: executing", zap.Int("steps", len(plan)))
-	if err := a.goalRepo.MarkStarted(ctx, goalID); err != nil {
-		log.Warn("failed to mark goal started", zap.Error(err))
-	}
-
-	var observations []string
 	for i, step := range plan {
+		if step.Completed {
+			continue
+		}
+		if ctx.Err() == nil && ctl.ShouldPause != nil && ctl.ShouldPause(ctx) {
+			ok, err := a.goalRepo.SetStatus(db, goalID, model.GoalStatusPaused, goalActive, nil)
+			if err == nil && ok {
+				log.Info("goal paused", zap.Int("next_step", i))
+				return GoalResult{GoalID: goalID, Plan: plan, Observations: observations, Iterations: len(observations), Err: ErrGoalPaused}
+			}
+			// Stopped meanwhile, or the store can't record a pause: carry on
+			// (a stop ends the goal at the next check).
+			log.Warn("goal could not be paused; carrying on", zap.Bool("updated", ok), zap.Error(err))
+		}
 		if ctx.Err() != nil {
-			_ = a.goalRepo.MarkFailed(ctx, goalID, "context cancelled")
-			return GoalResult{GoalID: goalID, Plan: plan, Observations: observations, Err: ctx.Err()}
+			return a.cancelled(ctx, db, goalID, plan, observations)
 		}
 
 		log.Info("executing step", zap.Int("step", i), zap.String("description", step.Description))
@@ -170,8 +236,8 @@ func (a *AutonomousExecutor) RunGoal(
 		plan[i].Completed = true
 		plan[i].Output = truncate(observation, 2000)
 
-		// Persist progress after each step.
-		_ = a.goalRepo.UpdatePlan(ctx, goalID, plan)
+		// Persist progress after each step: a resumed goal starts from here.
+		_ = a.goalRepo.UpdatePlan(db, goalID, plan)
 
 		// Store observation as long-term memory.
 		_ = a.memory.AppendLongTerm(ctx, &model.AgentMemoryLongTerm{
@@ -180,6 +246,10 @@ func (a *AutonomousExecutor) RunGoal(
 			Content: observation,
 			Summary: fmt.Sprintf("Step %d of goal %q: %s", i+1, truncate(goal.GoalText, 100), step.Description),
 		})
+	}
+
+	if ctx.Err() != nil {
+		return a.cancelled(ctx, db, goalID, plan, observations)
 	}
 
 	// ── Phase 3: Reflect ─────────────────────────────────────────────────────
@@ -194,7 +264,10 @@ func (a *AutonomousExecutor) RunGoal(
 		reflection = "Reflection could not be generated. Steps were executed successfully."
 	}
 
-	if err := a.goalRepo.MarkCompleted(ctx, goalID, reflection); err != nil {
+	if ctx.Err() != nil {
+		return a.cancelled(ctx, db, goalID, plan, observations)
+	}
+	if err := a.goalRepo.MarkCompleted(db, goalID, reflection); err != nil {
 		log.Error("failed to mark goal completed", zap.Error(err))
 	}
 
@@ -206,6 +279,16 @@ func (a *AutonomousExecutor) RunGoal(
 		Reflection:   reflection,
 		Iterations:   len(plan),
 	}
+}
+
+// cancelled ends a goal whose ctx was cancelled. A goal a person stopped is
+// already marked stopped; any other cancel fails it.
+func (a *AutonomousExecutor) cancelled(ctx, db context.Context, goalID uuid.UUID, plan []model.PlanStep, observations []string) GoalResult {
+	if errors.Is(context.Cause(ctx), runcontrol.ErrStopped) {
+		return GoalResult{GoalID: goalID, Plan: plan, Observations: observations, Iterations: len(observations), Err: runcontrol.ErrStopped}
+	}
+	_ = a.goalRepo.MarkFailed(db, goalID, "context cancelled")
+	return GoalResult{GoalID: goalID, Plan: plan, Observations: observations, Iterations: len(observations), Err: ctx.Err()}
 }
 
 // generatePlan calls the LLM to decompose a goal into concrete steps.

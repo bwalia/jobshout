@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/jobshout/server/internal/engine"
 	"github.com/jobshout/server/internal/executor"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 )
@@ -88,19 +91,27 @@ func (s *executionService) Start(ctx context.Context, orgID uuid.UUID, agentID u
 	if err != nil {
 		return nil, err
 	}
-	bg := context.WithoutCancel(ctx)
+	// A background run is a job in the Tasks menu: Stop there cancels it.
+	bg, _, done := jobs.Track(context.WithoutCancel(ctx), ExecutionJob(st.agent, st.req, "Chat"))
 	go func() {
+		var runErr error
 		defer func() {
 			if rec := recover(); rec != nil {
 				s.logger.Error("execution: background panic",
 					zap.Any("panic", rec),
 					zap.String("id", st.exec.ID.String()))
+				runErr = fmt.Errorf("execution panicked: %v", rec)
 			}
+			done(runErr, nil)
 		}()
-		if _, err := s.finish(bg, st); err != nil {
+		out, err := s.finish(bg, st)
+		if err != nil {
 			s.logger.Error("execution: background run failed",
 				zap.Error(err),
 				zap.String("id", st.exec.ID.String()))
+			runErr = err
+		} else if out != nil && out.Status == model.ExecutionStatusFailed {
+			runErr = errors.New(execErrorText(out))
 		}
 	}()
 	return st.exec, nil
@@ -379,3 +390,29 @@ var ErrExecutionNotFound = executionError("execution not found")
 type executionError string
 
 func (e executionError) Error() string { return string(e) }
+
+// ExecutionJob describes an agent execution for the Tasks menu.
+func ExecutionJob(agent *model.Agent, req model.ExecuteAgentRequest, source string) jobs.Spec {
+	spec := jobs.Spec{Type: jobs.TypeAgentRun, Source: source, Title: "Agent run"}
+	if agent != nil {
+		spec.OrgID = agent.OrgID
+		id := agent.ID
+		spec.AgentID = &id
+		spec.Title = agent.Name
+	}
+	if p := strings.TrimSpace(req.Prompt); p != "" {
+		if r := []rune(p); len(r) > 60 {
+			p = string(r[:60]) + "…"
+		}
+		spec.Title += ": " + p
+	}
+	spec.Input = map[string]any{"prompt": req.Prompt}
+	return spec
+}
+
+func execErrorText(e *model.AgentExecution) string {
+	if e.ErrorMessage != nil && *e.ErrorMessage != "" {
+		return *e.ErrorMessage
+	}
+	return "the agent run failed"
+}

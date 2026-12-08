@@ -409,7 +409,7 @@ func registerAgents(reg *Registry, d Deps) {
 				if err != nil || clar != nil {
 					return clar, err
 				}
-				g, err := d.Goals.CreateGoal(ctx, ident.OrgID, a.ID, model.CreateGoalRequest{GoalText: strArg(input, "goal")})
+				g, err := d.Goals.CreateGoal(ctx, ident.OrgID, a.ID, model.CreateGoalRequest{GoalText: strArg(input, "goal"), StartedBy: userPtr(ident.UserID)})
 				if err != nil {
 					return nil, err
 				}

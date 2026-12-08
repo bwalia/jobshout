@@ -21,6 +21,9 @@ type MultiAgentRepository interface {
 	IncrementIteration(ctx context.Context, id uuid.UUID) error
 	MarkCompleted(ctx context.Context, id uuid.UUID) error
 	MarkFailed(ctx context.Context, id uuid.UUID, errMsg string) error
+	// SetStatus moves a job to status to only while it is in one of from;
+	// ok is false when it was not. errMsg nil keeps the stored error.
+	SetStatus(ctx context.Context, id uuid.UUID, to string, from []string, errMsg *string) (bool, error)
 	ListByOrg(ctx context.Context, orgID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.MultiAgentJob], error)
 	// BoardEntries returns one row per agent in the org with its current
 	// activity derived from the most recent multi_agent_jobs participation
@@ -76,7 +79,7 @@ func (r *multiAgentRepository) GetByID(ctx context.Context, id uuid.UUID) (*mode
 }
 
 func (r *multiAgentRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
-	const sql = `UPDATE multi_agent_jobs SET status = $2 WHERE id = $1`
+	const sql = `UPDATE multi_agent_jobs SET status = $2 WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id, status)
 	if err != nil {
 		return fmt.Errorf("multi_agent_repo: update_status: %w", err)
@@ -121,7 +124,7 @@ func (r *multiAgentRepository) IncrementIteration(ctx context.Context, id uuid.U
 }
 
 func (r *multiAgentRepository) MarkCompleted(ctx context.Context, id uuid.UUID) error {
-	const sql = `UPDATE multi_agent_jobs SET status = 'completed', completed_at = NOW() WHERE id = $1`
+	const sql = `UPDATE multi_agent_jobs SET status = 'completed', completed_at = NOW() WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id)
 	if err != nil {
 		return fmt.Errorf("multi_agent_repo: mark_completed: %w", err)
@@ -130,12 +133,26 @@ func (r *multiAgentRepository) MarkCompleted(ctx context.Context, id uuid.UUID) 
 }
 
 func (r *multiAgentRepository) MarkFailed(ctx context.Context, id uuid.UUID, errMsg string) error {
-	const sql = `UPDATE multi_agent_jobs SET status = 'failed', error_msg = $2, completed_at = NOW() WHERE id = $1`
+	const sql = `UPDATE multi_agent_jobs SET status = 'failed', error_msg = $2, completed_at = NOW() WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id, errMsg)
 	if err != nil {
 		return fmt.Errorf("multi_agent_repo: mark_failed: %w", err)
 	}
 	return nil
+}
+
+func (r *multiAgentRepository) SetStatus(ctx context.Context, id uuid.UUID, to string, from []string, errMsg *string) (bool, error) {
+	const sql = `
+		UPDATE multi_agent_jobs
+		SET status = $2::text,
+		    error_msg = COALESCE($3::text, error_msg),
+		    completed_at = CASE WHEN $2::text IN ('completed','failed','stopped') THEN NOW() ELSE completed_at END
+		WHERE id = $1 AND status = ANY($4::text[])`
+	tag, err := r.pool.Exec(ctx, sql, id, to, errMsg, from)
+	if err != nil {
+		return false, fmt.Errorf("multi_agent_repo: set_status: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *multiAgentRepository) BoardEntries(ctx context.Context, orgID uuid.UUID) ([]model.AgentBoardEntry, error) {

@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -11,6 +13,10 @@ import (
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/service"
 )
+
+// telegramUpdateTimeout bounds one update's work after the webhook has
+// answered: a chat turn (up to ten minutes) plus sending the reply.
+const telegramUpdateTimeout = 12 * time.Minute
 
 // TelegramHandler handles Telegram webhook and account management endpoints.
 type TelegramHandler struct {
@@ -45,8 +51,13 @@ func (h *TelegramHandler) Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Process asynchronously and return 200 immediately (Telegram retries after 5s).
+	// r.Context() is cancelled as soon as this handler returns, which cut the
+	// work off mid-turn and failed the reply's send. The update runs detached,
+	// keeping the request's values, under its own deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), telegramUpdateTimeout)
 	go func() {
-		if err := h.svc.HandleUpdate(r.Context(), &update); err != nil {
+		defer cancel()
+		if err := h.svc.HandleUpdate(ctx, &update); err != nil {
 			h.logger.Error("telegram webhook: handle update failed", zap.Error(err))
 		}
 	}()

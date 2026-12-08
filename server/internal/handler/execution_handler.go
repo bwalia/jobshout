@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
@@ -49,8 +51,26 @@ func (h *ExecutionHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	execution, err := h.svc.Execute(r.Context(), orgID, agentID, req)
+	// A task in the Tasks menu for as long as it runs; Stop there cancels
+	// it. The route has the long request deadline (see requestTimeout).
+	spec := service.ExecutionJob(nil, req, "API")
+	spec.OrgID = orgID
+	spec.AgentID = &agentID
+	ctx, _, finish := jobs.Track(r.Context(), spec)
+	execution, err := h.svc.Execute(ctx, orgID, agentID, req)
+	switch {
+	case err != nil:
+		finish(err, nil)
+	case execution != nil && execution.Status == model.ExecutionStatusFailed && execution.ErrorMessage != nil:
+		finish(errors.New(*execution.ErrorMessage), nil)
+	default:
+		finish(nil, nil)
+	}
 	if err != nil {
+		if errors.Is(context.Cause(ctx), jobs.ErrStopped) {
+			RespondError(w, http.StatusConflict, "the run was stopped from Tasks")
+			return
+		}
 		if errors.Is(err, service.ErrAgentNotFound) {
 			RespondError(w, http.StatusNotFound, "agent not found")
 			return

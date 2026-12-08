@@ -210,6 +210,13 @@ func requestTimeout(next http.Handler) http.Handler {
 			strings.Contains(r.URL.Path, "/career/")) {
 			timeout = researchRequestTimeout
 		}
+		// Running an agent directly answers when the run ends: a model call
+		// with tools is minutes, not a stuck request. It was cut off at 30s.
+		// (Run now on a schedule no longer waits for the run at all.)
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/agents/") &&
+			strings.HasSuffix(r.URL.Path, "/execute") {
+			timeout = researchRequestTimeout
+		}
 		// One call to a single GPU, which draws for tens of seconds and may
 		// queue behind another generation first. Listing models is only an
 		// HTTP call to that service, so it keeps the default.
@@ -1355,6 +1362,7 @@ func main() {
 	// Every specialist in the registry (filled above) and the generic agent
 	// run get a driver, so their jobs can be stopped, paused and retried.
 	jobdrivers.RegisterAgents(jobdrivers.Deps{Runs: taskRunSvc, Launcher: launchSvc, Board: taskSvc})
+	jobdrivers.RegisterRuns(jobdrivers.RunDeps{Workflows: workflowSvc, Goals: goalSvc, MultiAgent: multiAgentSvc})
 	jobHandler := handler.NewJobHandler(jobsKit.svc, auditRepo, logger)
 	agentSchemaHandler := handler.NewAgentSchemaHandler()
 	taskRunHandler := handler.NewTaskRunHandler(taskRunSvc)

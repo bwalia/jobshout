@@ -398,6 +398,11 @@ func (h *SchedulerHandler) RunOnce(w http.ResponseWriter, r *http.Request) {
 	}
 
 	run, err := h.runner.RunNow(r.Context(), *t)
+	if err == nil && run != nil && run.Status == "running" {
+		// Still going in the background; follow it in Tasks (run.job_id).
+		RespondJSON(w, http.StatusAccepted, run)
+		return
+	}
 	if run != nil && run.Status == "failed" {
 		// Return the run so the UI can show the error and any partial links;
 		// the dispatch failure is already on the record.

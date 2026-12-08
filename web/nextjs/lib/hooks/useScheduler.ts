@@ -110,6 +110,19 @@ export function useRunScheduledTaskOnce() {
         toast.error(run.error_message || "Run failed.");
         return;
       }
+      if (run.status === "running") {
+        // Longer than the request waits: it carries on in the background.
+        const jobHref = run.job_id ? `/panel/tasks?job=${run.job_id}` : "/panel/tasks?status=running";
+        toast.success("Running in the background. Follow it in Tasks.", {
+          action: {
+            label: "View",
+            onClick: () => {
+              window.location.href = jobHref;
+            },
+          },
+        });
+        return;
+      }
       const href = resultHrefForRun(run, vars.workflow_id);
       if (href) {
         toast.success("Run started.", {
