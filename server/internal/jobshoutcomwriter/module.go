@@ -19,6 +19,7 @@ import (
 	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/agentschema"
 	"github.com/jobshout/server/internal/audience"
+	"github.com/jobshout/server/internal/blog"
 	"github.com/jobshout/server/internal/model"
 )
 
@@ -66,6 +67,7 @@ func Module(w Writer) agentmodule.Module {
 			return err
 		}
 	}
+	m.Status = blog.RunStatus(w)
 	return m
 }
 

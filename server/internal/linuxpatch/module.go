@@ -19,7 +19,7 @@ type Runner interface {
 
 // Module is the Linux Patch specialist.
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:   model.BuiltinLinuxPatch,
 		Label:     "Linux Patch",
 		Icon:      "server",
@@ -31,6 +31,8 @@ func Module(run Runner) agentmodule.Module {
 		Launch:    launch(run),
 		StayOnTab: true,
 	}
+	attachRunControls(&m, run)
+	return m
 }
 
 func schema() agentschema.Schema {

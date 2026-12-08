@@ -12,6 +12,7 @@ import (
 
 	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/agentschema"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/research"
 	"github.com/jobshout/server/internal/service"
@@ -44,6 +45,8 @@ type Result struct {
 	ImageURL     string          `json:"image_url,omitempty"`
 	EvaluationID *uuid.UUID      `json:"evaluation_id,omitempty"`
 	Message      string          `json:"message,omitempty"`
+	// JobID is the launch's entry in the Tasks menu.
+	JobID *uuid.UUID `json:"job_id,omitempty"`
 }
 
 // Service dispatches launches. Specialist work lives on the registered module
@@ -169,16 +172,20 @@ func (s *Service) Launch(ctx context.Context, req Request) (*Result, error) {
 	// moves it to done, the run fails or is stopped). The AI calls the run
 	// makes are linked to it.
 	ctx, eventID := usage.Begin(ctx, launchEvent(req, agent, builtin, task))
-	out := &Result{Task: task, Kind: kind}
+	mod, hasModule := agentmodule.Lookup(kind)
+	// And one entry in the Tasks menu, which follows the run to its end.
+	ctx, jobID := jobs.Start(ctx, launchJob(req, agent, builtin, mod, task, eventID))
+	out := &Result{Task: task, Kind: kind, JobID: &jobID}
 	ok := false
+	startErr := "the agent could not be started"
 	defer func() {
 		if !ok {
 			usage.End(usage.Finish{ID: eventID, Status: usage.StatusFailed, Error: "the agent could not be started"})
+			jobs.Fail(jobID, startErr)
 		}
 	}()
 
-	mod, ok := agentmodule.Lookup(kind)
-	if ok && mod.Launch != nil {
+	if hasModule && mod.Launch != nil {
 		lo, lerr := mod.Launch(ctx, agentmodule.LaunchInput{
 			OrgID:  req.OrgID,
 			UserID: req.UserID,
@@ -188,10 +195,22 @@ func (s *Service) Launch(ctx context.Context, req Request) (*Result, error) {
 			Source: req.Source,
 		})
 		if lerr != nil {
+			startErr = lerr.Error()
 			return nil, lerr
 		}
 		applyLaunch(s, ctx, task, meta, out, lo)
 		ok = true
+		if lo != nil {
+			jobs.Link(jobID, kind, lo.RunID)
+			// Some specialists answer straight away (research, images).
+			if lo.Status == "done" {
+				var result any
+				if lo.ImageURL != "" {
+					result = jobs.Result{URL: lo.ImageURL, Label: "Open image"}
+				}
+				jobs.Complete(jobID, result)
+			}
+		}
 		return out, nil
 	}
 
@@ -218,9 +237,11 @@ func (s *Service) Launch(ctx context.Context, req Request) (*Result, error) {
 		Context:    rc,
 	}, req.OrgID, &req.UserID)
 	if rerr != nil {
+		startErr = rerr.Error()
 		return nil, rerr
 	}
 	id := run.ID
+	jobs.Link(jobID, "task_run", &id)
 	out.RunID = &id
 	out.Kind = "task_run"
 	out.Message = "Agent run started"
@@ -264,6 +285,42 @@ func launchEvent(req Request, agent *model.Agent, builtin string, task *model.Ta
 		Unit:         "run",
 		Source:       src,
 		Metadata:     map[string]any{"kind": builtin},
+	}
+}
+
+// launchJob is the Tasks-menu entry of a launch. Its input is enough to
+// launch the same agent again (Retry). A specialist's runs are filed under its
+// own name; a custom agent's under All Agents.
+func launchJob(req Request, agent *model.Agent, builtin string, mod agentmodule.Module, task *model.Task, eventID uuid.UUID) jobs.Spec {
+	source := "All Agents → " + strings.TrimSpace(agent.Name)
+	if builtin != "" && strings.TrimSpace(agent.Name) != "" {
+		source = agent.Name
+	}
+	typ := mod.TaskType
+	if typ == "" {
+		typ = jobs.TypeAgentRun
+	}
+	uid, agentID, taskID := req.UserID, agent.ID, task.ID
+	var user *uuid.UUID
+	if uid != uuid.Nil {
+		user = &uid
+	}
+	return jobs.Spec{
+		OrgID:  req.OrgID,
+		UserID: user,
+		Title:  task.Title,
+		Source: source,
+		Type:   typ,
+		Input: map[string]any{
+			"agent_id":   agent.ID,
+			"agent_name": agent.Name,
+			"project_id": task.ProjectID,
+			"values":     req.Values,
+			"source":     req.Source,
+		},
+		BoardTaskID:  &taskID,
+		AgentID:      &agentID,
+		UsageEventID: &eventID,
 	}
 }
 

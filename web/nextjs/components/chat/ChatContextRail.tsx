@@ -25,6 +25,7 @@ import { useAgents } from "@/lib/hooks/useAgents";
 import { useTasks } from "@/lib/hooks/useTasks";
 import { agentBoardHref, type AgentBoardEntry } from "@/lib/api/agent-board";
 import type { ChatMessage, ChatResponse } from "@/lib/types/chat";
+import { BOARD_HREF } from "@/lib/run-links";
 
 /**
  * The column beside the transcript.
@@ -106,7 +107,7 @@ export function ChatContextRail({
       </section>
 
       <section>
-        <RailHeading title="Your board" href="/panel/tasks" />
+        <RailHeading title="Your board" href={BOARD_HREF} />
         <dl className="space-y-2">
           <Stat label="In progress" value={count(inProgress.data?.total)} />
           <Stat label="In review" value={count(inReview.data?.total)} />

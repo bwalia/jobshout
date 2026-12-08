@@ -54,6 +54,7 @@ func Module(run Runner) agentmodule.Module {
 		Schema:   schema(),
 		Seed:     Seed,
 		Launch:   launch(run),
+		TaskType: "video_generation",
 		AbsorbPrompt: func(prompt string, vals map[string]string) {
 			if strings.TrimSpace(vals["topic"]) == "" {
 				vals["topic"] = strings.TrimSpace(prompt)
@@ -69,6 +70,7 @@ func Module(run Runner) agentmodule.Module {
 			return err
 		}
 	}
+	attachRunStatus(&m, run)
 	return m
 }
 

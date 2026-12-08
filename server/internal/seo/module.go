@@ -21,7 +21,7 @@ type Runner interface {
 
 // Module is the SEO Analyst / Manager specialist.
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:  model.BuiltinSEOAnalyst,
 		Label:    "SEO Analyst",
 		Icon:     "search",
@@ -44,6 +44,8 @@ func Module(run Runner) agentmodule.Module {
 			}
 		},
 	}
+	attachRunControls(&m, run)
+	return m
 }
 
 func schema() agentschema.Schema {

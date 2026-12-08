@@ -1,8 +1,18 @@
-/** Deep link that opens a task with its History focused on a run. */
+/** The Kanban board of every project's tasks (it lives under Projects). */
+export const BOARD_HREF = "/panel/projects?board=1";
+
+/** The board with extra query parameters (task, run, new, filters). */
+export function boardHref(params?: URLSearchParams | Record<string, string>): string {
+  const q = new URLSearchParams(params instanceof URLSearchParams ? params : params ?? {});
+  q.set("board", "1");
+  return `/panel/projects?${q.toString()}`;
+}
+
+/** Deep link that opens a board task with its History focused on a run. */
 export function taskResultHref(taskId: string, runId?: string | null): string {
-  const params = new URLSearchParams({ task: taskId });
-  if (runId) params.set("run", runId);
-  return `/panel/tasks?${params.toString()}`;
+  const params: Record<string, string> = { task: taskId };
+  if (runId) params.run = runId;
+  return boardHref(params);
 }
 
 /** Org Runs hub, optionally scoped to an agent or failures only. */

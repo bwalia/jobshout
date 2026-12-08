@@ -22,7 +22,7 @@ type Runner interface {
 //
 // All specialists are wired this way: own package, then one Register call.
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:  model.BuiltinPRReviewer,
 		Label:    "PR Reviewer",
 		Icon:     "git-pull-request",
@@ -53,6 +53,8 @@ func Module(run Runner) agentmodule.Module {
 			return nil
 		},
 	}
+	attachRunControls(&m, run)
+	return m
 }
 
 func schema() agentschema.Schema {

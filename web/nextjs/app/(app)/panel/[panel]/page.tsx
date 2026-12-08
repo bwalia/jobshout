@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { notFound, useParams } from "next/navigation";
 import { DashboardPanel } from "@/components/panels/DashboardPanel";
 import { ProjectsPanel } from "@/components/panels/ProjectsPanel";
-import { TasksView } from "@/components/tasks/TasksView";
+import { JobsView } from "@/components/jobs/JobsView";
 import { RunsView } from "@/components/runs/RunsView";
 import { UsagePanel } from "@/components/panels/UsagePanel";
 import { LegacyTaskRedirect } from "@/components/tasks/LegacyTaskRedirect";
@@ -64,15 +64,15 @@ function PanelBody({ panel }: { panel: Exclude<PanelId, "chat"> }) {
     case "tasks":
       return (
         <div className="flex h-full min-h-0 flex-col">
-          <div className="px-6 pt-5">
+          <div className="px-4 pt-5 sm:px-6">
             <h1 className="text-2xl">Tasks</h1>
             <p className="text-sm text-muted-foreground">
-              Every task in one place. Filter, search, group by status, agent or project, and switch
-              between a board and a list.
+              Everything you&apos;ve started in JobShout, live: agents, videos, articles and more. Pause, stop, retry
+              or delete any of it. The project task board is under Projects.
             </p>
           </div>
           <div className="min-h-0 flex-1">
-            <TasksView />
+            <JobsView />
           </div>
         </div>
       );

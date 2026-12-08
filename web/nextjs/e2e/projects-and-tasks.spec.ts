@@ -125,16 +125,16 @@ test.describe("Projects & Tasks", () => {
     ).toBeVisible({ timeout: 5_000 });
   });
 
-  test("old /task-manager lands on Tasks", async ({ page }) => {
+  test("old /task-manager lands on the task board", async ({ page }) => {
     await navigateTo(page, "/task-manager");
-    // Task Manager folded into Tasks and the agent profiles.
-    await page.waitForURL("**/panel/tasks**", { timeout: 10_000 });
-    await expect(page.locator("h1")).toContainText("Tasks");
+    // Task Manager folded into the task board (under Projects) and the agent profiles.
+    await page.waitForURL("**/panel/projects?**board=1**", { timeout: 10_000 });
+    await expect(page.locator("h1")).toContainText("Task board");
   });
 
-  test("tasks shows the all-tasks board, groups by agent and switches to a list", async ({ page }) => {
-    await navigateTo(page, "/panel/tasks");
-    await expect(page.locator("h1")).toContainText("Tasks");
+  test("the task board shows every task, groups by agent and switches to a list", async ({ page }) => {
+    await navigateTo(page, "/panel/projects?board=1");
+    await expect(page.locator("h1")).toContainText("Task board");
     await expect(page.locator("text=Backlog >> visible=true").first()).toBeVisible({
       timeout: 5_000,
     });
@@ -155,8 +155,8 @@ test.describe("Projects & Tasks", () => {
       status: "done",
     });
 
-    await navigateTo(page, `/panel/tasks?q=${encodeURIComponent(title)}`);
-    await expect(page.locator("h1")).toContainText("Tasks");
+    await navigateTo(page, `/panel/projects?board=1&q=${encodeURIComponent(title)}`);
+    await expect(page.locator("h1")).toContainText("Task board");
     await page.getByText(title, { exact: true }).first().click();
 
     await expect(
@@ -176,25 +176,25 @@ test.describe("Projects & Tasks", () => {
       status: "todo",
     });
 
-    await navigateTo(page, `/panel/tasks?q=${encodeURIComponent(title)}`);
-    await expect(page.locator("h1")).toContainText("Tasks");
+    await navigateTo(page, `/panel/projects?board=1&q=${encodeURIComponent(title)}`);
+    await expect(page.locator("h1")).toContainText("Task board");
     await page.getByText(title, { exact: true }).first().click();
     await expect(page.getByRole("heading", { name: "Task Detail" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Show History" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Run$/ })).toBeVisible();
   });
 
-  test("kanban card click writes task on the Tasks URL", async ({ page }) => {
+  test("kanban card click writes task on the board URL", async ({ page }) => {
     const title = `Kanban url ${Date.now()}`;
     const task = await createTaskViaAPI(creds.token, projectId, {
       title,
       status: "todo",
     });
 
-    // Old Task Board links carry the project over to Tasks.
+    // Old Task Board links carry the project over to the board.
     await navigateTo(page, `/panel/task-board?project=${projectId}`);
-    await page.waitForURL(new RegExp(`/panel/tasks\\?.*project=${projectId}`), { timeout: 10_000 });
-    await expect(page.locator("h1")).toContainText("Tasks");
+    await page.waitForURL(new RegExp(`/panel/projects\\?.*project=${projectId}`), { timeout: 10_000 });
+    await expect(page.locator("h1")).toContainText("Task board");
     await page.getByText(title, { exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`task=${task.id}`));
     await expect(page.getByRole("heading", { name: "Task Detail" })).toBeVisible();
@@ -207,7 +207,7 @@ test.describe("Projects & Tasks", () => {
       status: "todo",
     });
 
-    await navigateTo(page, "/panel/tasks");
+    await navigateTo(page, "/panel/projects?board=1");
     await page.getByRole("combobox", { name: "Project" }).selectOption(projectId);
     await expect(page).toHaveURL(new RegExp(`project=${projectId}`));
     await page.getByRole("searchbox", { name: "Search tasks" }).fill(title);
