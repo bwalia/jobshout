@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/jobshout/server/internal/blog"
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/llm"
+	"github.com/jobshout/server/internal/llmbench"
 	"github.com/jobshout/server/internal/marketingemail"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
 	"github.com/jobshout/server/internal/tools"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // The image service is consumed by two packages that cannot import it.
@@ -146,5 +149,10 @@ type coverDescriber struct {
 }
 
 func (d *coverDescriber) DescribeImage(ctx context.Context, prompt string, png []byte) (string, error) {
-	return d.client.DescribeImage(ctx, d.model, prompt, png)
+	start := time.Now()
+	out, err := d.client.DescribeImage(ctx, d.model, prompt, png)
+	// A vision call on the workstation: recorded as a self-hosted model call.
+	llmbench.RecordCall(ctx, llmbench.Call{Provider: d.client.ProviderName(), Model: d.model, ModelType: usage.TypeText,
+		Units: 1, UnitType: "image", Stage: "image_alt_text", Start: start, End: time.Now(), Err: err})
+	return out, err
 }

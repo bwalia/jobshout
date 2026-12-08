@@ -17,6 +17,7 @@ import (
 	"github.com/jobshout/server/internal/handler"
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/llm"
+	"github.com/jobshout/server/internal/llmbench"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/orgroute"
 )
@@ -53,7 +54,7 @@ type keyedClient struct {
 }
 
 func (c *keyedClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
-	resp, err := c.Client.Generate(ctx, req)
+	resp, err := c.Client.Generate(llm.WithKeySource(ctx, "customer"), req)
 	if err != nil {
 		c.onErr(err)
 		return resp, llm.NoFallback(llm.OnCustomerKey(err))
@@ -117,7 +118,7 @@ func (a imageAccess) claudeArt(ctx context.Context, orgID uuid.UUID, d entitleme
 	source := string(entitlement.KeyPlatform)
 	if d.KeySource == entitlement.KeyCustomer {
 		director = &keyedClient{
-			Client: llm.NewClaudeClient("", d.APIKey, a.router.OrgClaudeModel()),
+			Client: llmbench.Lazy(llm.NewClaudeClient("", d.APIKey, a.router.OrgClaudeModel())),
 			onErr: func(err error) {
 				a.svc.KeyFailed(context.WithoutCancel(ctx), orgID, entitlement.KindText, "claude", err)
 			},

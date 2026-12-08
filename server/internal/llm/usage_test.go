@@ -265,3 +265,72 @@ func TestConnectionFailureIsAnAttemptWithNoStatus(t *testing.T) {
 		t.Errorf("attempts = %+v", at)
 	}
 }
+
+// Prompt-cache tokens are kept apart for pricing, and always counted inside
+// InputTokens whatever the provider's own convention.
+func TestCachedTokensPerProvider(t *testing.T) {
+	serve := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+	}
+
+	// OpenAI: prompt_tokens already include the cached ones.
+	srv := serve(`{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],
+	  "usage":{"prompt_tokens":2000,"completion_tokens":10,"total_tokens":2010,"prompt_tokens_details":{"cached_tokens":1536}}}`)
+	resp, err := NewOpenAIClient(srv.URL, "k", "m").Generate(context.Background(), GenerateRequest{})
+	srv.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := resp.Usage; !eqPtr(u.InputTokens, 2000) || !eqPtr(u.CachedInputTokens, 1536) || u.CacheWriteTokens != nil {
+		t.Errorf("openai usage = %+v", u)
+	}
+
+	// Anthropic: input_tokens leave cache reads and writes out; they are added.
+	srv = serve(`{"id":"m","model":"claude-sonnet-5-5","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn",
+	  "usage":{"input_tokens":50,"output_tokens":4,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200}}`)
+	resp, err = NewClaudeClient(srv.URL, "k", "claude-sonnet-5-5").Generate(context.Background(), GenerateRequest{})
+	srv.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := resp.Usage; !eqPtr(u.InputTokens, 1250) || !eqPtr(u.CachedInputTokens, 1000) || !eqPtr(u.CacheWriteTokens, 200) {
+		t.Errorf("claude usage = in %v cached %v write %v", u.InputTokens, u.CachedInputTokens, u.CacheWriteTokens)
+	}
+	// Without caching nothing changes.
+	srv = serve(`{"id":"m","model":"claude-sonnet-5-5","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn",
+	  "usage":{"input_tokens":20,"output_tokens":4}}`)
+	resp, _ = NewClaudeClient(srv.URL, "k", "claude-sonnet-5-5").Generate(context.Background(), GenerateRequest{})
+	srv.Close()
+	if u := resp.Usage; !eqPtr(u.InputTokens, 20) || u.CachedInputTokens != nil {
+		t.Errorf("claude uncached usage = %+v", u)
+	}
+
+	// Gemini: cachedContentTokenCount is part of promptTokenCount.
+	c, _ := newTestGemini(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],
+		  "usageMetadata":{"promptTokenCount":3000,"candidatesTokenCount":5,"cachedContentTokenCount":2048,"totalTokenCount":3005}}`)
+	})
+	resp, err = c.Generate(context.Background(), GenerateRequest{Messages: []Message{{Role: RoleUser, Content: "q"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := resp.Usage; !eqPtr(u.InputTokens, 3000) || !eqPtr(u.CachedInputTokens, 2048) {
+		t.Errorf("gemini usage = %+v", u)
+	}
+}
+
+func TestOpenAIEmbedderNotesUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"index":0,"embedding":[0.1,0.2]}],"model":"text-embedding-3-small",
+		  "usage":{"prompt_tokens":7,"total_tokens":7}}`)
+	}))
+	defer srv.Close()
+	ctx, stats := WithCallStats(context.Background())
+	if _, err := NewOpenAIEmbedder(srv.URL, "k", "text-embedding-3-small", 2).Embed(ctx, []string{"hello"}); err != nil {
+		t.Fatal(err)
+	}
+	r := stats.Reply()
+	if r == nil || !eqPtr(r.Usage.InputTokens, 7) || r.Model != "text-embedding-3-small" {
+		t.Fatalf("embedding reply = %+v", r)
+	}
+}

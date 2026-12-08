@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jobshout/server/internal/llm"
 )
 
 // geminiDefaultModel is used when nothing else is configured.
@@ -97,7 +99,13 @@ type geminiGenerateResponse struct {
 		} `json:"content"`
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
-	Error *struct {
+	UsageMetadata *struct {
+		PromptTokenCount     *int `json:"promptTokenCount"`
+		CandidatesTokenCount *int `json:"candidatesTokenCount"`
+		TotalTokenCount      *int `json:"totalTokenCount"`
+	} `json:"usageMetadata"`
+	ModelVersion string `json:"modelVersion"`
+	Error        *struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Status  string `json:"status"`
@@ -251,7 +259,7 @@ func (c *GeminiClient) Generate(ctx context.Context, req GenerateRequest) (*Gene
 		height = req.Height
 	}
 
-	return &GenerateResponse{
+	out := &GenerateResponse{
 		PNG:        pngBytes,
 		Provider:   ProviderGemini,
 		Model:      model,
@@ -260,7 +268,11 @@ func (c *GeminiClient) Generate(ctx context.Context, req GenerateRequest) (*Gene
 		Height:     height,
 		Steps:      0,
 		DurationMS: int(time.Since(started).Milliseconds()),
-	}, nil
+	}
+	if um := parsed.UsageMetadata; um != nil {
+		out.Usage = llm.Usage{InputTokens: um.PromptTokenCount, OutputTokens: um.CandidatesTokenCount, TotalTokens: um.TotalTokenCount}
+	}
+	return out, nil
 }
 
 func firstGeminiImage(parsed geminiGenerateResponse) ([]byte, string, error) {

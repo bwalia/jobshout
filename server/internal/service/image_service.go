@@ -12,8 +12,11 @@ import (
 
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/imagestore"
+	"github.com/jobshout/server/internal/llm"
+	"github.com/jobshout/server/internal/llmbench"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // ImageService turns a prompt into a stored, recorded image.
@@ -177,6 +180,8 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 			return nil, err
 		}
 	}
+	started := time.Now()
+	defer func() { recordImageCall(ctx, req, provider, keySource, resp, err, started) }()
 	if own != nil {
 		// Built for this call: this provider only, no fallback to the server's.
 		if err := genReq.Normalize(); err != nil {
@@ -350,4 +355,50 @@ func (s *ImageService) Usage(ctx context.Context, orgID uuid.UUID, days int) ([]
 		days = 30
 	}
 	return s.repo.Usage(ctx, orgID, time.Now().AddDate(0, 0, -days))
+}
+
+// recordImageCall records one image generation as an AI model call for the
+// Usage dashboard, priced per image or by the tokens the reply reported.
+// Images drawn by Claude are skipped: the Claude calls that drew them are
+// recorded (and priced) themselves.
+func recordImageCall(ctx context.Context, req GenerateImageRequest, provider, keySource string,
+	resp *imagegen.GenerateResponse, err error, started time.Time) {
+	if resp == nil && err == nil {
+		return // stopped before any provider was called
+	}
+	model := req.Model
+	var u llm.Usage
+	if resp != nil {
+		provider, model, u = resp.Provider, firstNonEmptyString(resp.Model, model), resp.Usage
+	}
+	if provider == imagegen.ProviderClaude || provider == imagegen.ProviderClaudeArt || provider == "" {
+		return
+	}
+	if _, ok := usage.ActorFrom(ctx); !ok {
+		ctx = usage.WithActor(ctx, req.OrgID.String(), idOrEmpty(req.UserID), "")
+	}
+	if keySource == "" {
+		keySource = "platform"
+	}
+	llmbench.RecordCall(ctx, llmbench.Call{
+		Provider: provider, Model: model, ModelType: usage.TypeImage,
+		Units: 1, UnitType: "image", Usage: u, Stage: "image_" + req.Source,
+		KeySource: keySource, Start: started, End: time.Now(), Err: err,
+	})
+}
+
+func idOrEmpty(id *uuid.UUID) string {
+	if id == nil || *id == uuid.Nil {
+		return ""
+	}
+	return id.String()
+}
+
+func firstNonEmptyString(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

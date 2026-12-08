@@ -75,6 +75,7 @@ func (h *AuthHandler) AppleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := h.authSvc.SignInWithApple(r.Context(), req)
+	trackSignIn(r, "login", "apple", resp, err)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrAppleAuthNotConfigured):

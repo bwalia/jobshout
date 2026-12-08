@@ -19,6 +19,19 @@ type PricingEntry struct {
 type Engine struct {
 	mu      sync.RWMutex
 	catalog map[string]PricingEntry // key: "provider:model"
+	// lookup, when set, is consulted first: the platform's dated price list
+	// (internal/usage), so run caps, budgets and model selection price a call
+	// exactly as the Usage dashboard does.
+	lookup func(provider, model string) (PricingEntry, bool)
+}
+
+// WithLookup makes fn the first place prices are looked up; the built-in
+// catalog is only the fallback.
+func (e *Engine) WithLookup(fn func(provider, model string) (PricingEntry, bool)) *Engine {
+	e.mu.Lock()
+	e.lookup = fn
+	e.mu.Unlock()
+	return e
 }
 
 // New creates an Engine pre-populated with known model pricing.
@@ -41,6 +54,12 @@ func New() *Engine {
 func (e *Engine) Calculate(provider, model string, inputTokens, outputTokens, latencyMs int) float64 {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
+
+	if e.lookup != nil {
+		if entry, ok := e.lookup(provider, model); ok {
+			return computeCost(entry, inputTokens, outputTokens, latencyMs)
+		}
+	}
 
 	// Try exact match first, then provider-level fallback.
 	entry, ok := e.catalog[catalogKey(provider, model)]

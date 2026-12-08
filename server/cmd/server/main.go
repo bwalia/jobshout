@@ -100,6 +100,7 @@ import (
 	"github.com/jobshout/server/internal/tasklaunch"
 	"github.com/jobshout/server/internal/teambuilder"
 	"github.com/jobshout/server/internal/tools"
+	"github.com/jobshout/server/internal/usage"
 	ws "github.com/jobshout/server/internal/websocket"
 	wfengine "github.com/jobshout/server/internal/workflow"
 
@@ -365,7 +366,11 @@ func main() {
 	// always on and independent of Langfuse, and like tracing it wraps every
 	// registered client plus chat's separately built one.
 	llmBenchRepo := repository.NewLLMBenchmarkRepository(pool)
-	llmBench := llmbench.New(llmBenchRepo, logger, llmbench.Options{})
+	// Usage tracking: the price list, USD→GBP rate and the usage-event
+	// tracker. Each recorded call is priced as it is written.
+	usageKit := setupUsage(ctx, pool, cfg, logger)
+	llmBench := llmbench.New(llmBenchRepo, logger, llmbench.Options{Prices: usageKit.book, FX: usageKit.fx})
+	llmbench.SetDefault(llmBench)
 	llmRouter.WrapClients(llmBench.Wrap)
 	chatInner = llmBench.Wrap(chatInner)
 	// Per-org model routing: an org with active llm_provider_configs has its
@@ -423,7 +428,9 @@ func main() {
 		logger.Info("embeddings not configured — knowledge ingestion will be skipped",
 			zap.String("embedding_provider", cfg.EmbeddingProvider), zap.Error(err))
 	} else {
-		embedder = &accessEmbedder{Embedder: e, svc: accessSvc, provider: cfg.EmbeddingProvider}
+		// Recorded outermost: the access check type-asserts the inner one.
+		embedder = llmbench.WrapEmbedder(&accessEmbedder{Embedder: e, svc: accessSvc, provider: cfg.EmbeddingProvider},
+			embedderModel(e))
 		logger.Info("embedder initialised",
 			zap.String("provider", e.EmbedderName()), zap.Int("dimensions", e.Dimensions()))
 	}
@@ -575,7 +582,7 @@ func main() {
 	)
 
 	// ─── Cost Engine ─────────────────────────────────────────────────────────
-	costEng := costengine.New()
+	costEng := costengine.New().WithLookup(usageKit.costLookup())
 	logger.Info("cost engine initialised", zap.Int("known_models", len(costEng.KnownModels())))
 
 	// Enforce agent_policies.max_cost_per_exec with the same pricing that later
@@ -1387,6 +1394,8 @@ func main() {
 	ssoHandler := handler.NewSSOHandler(ssoSvc, jwtSvc)
 	auditHandler := handler.NewAuditHandler(auditRepo)
 	pricingHandler := handler.NewPricingHandler(pricingRepo)
+	usageHandler := handler.NewUsageHandler(usageKit.repo, usageKit.book, usageKit.fx,
+		accessSvc.IsPlatformAdmin, cfg.UsageShowProviderCost, logger)
 	leaderboardHandler := handler.NewLeaderboardHandler(leaderboardSvc)
 	blogHandler := handler.NewBlogHandler(blogSvc).WithInsightsSiteURL(cfg.JobshoutComSiteURL).
 		WithWebsiteDefaults(cfg.OpsAPIBaseURL, secretBox.Enabled())
@@ -1516,6 +1525,9 @@ func main() {
 		// Protected routes
 		r.Group(func(r chi.Router) {
 			r.Use(requireAuth)
+			// Attributes the request (and its AI calls) to its user and records
+			// one usage event per meaningful request (internal/usage).
+			r.Use(usage.HTTPMiddleware(middleware.GetUserID, middleware.GetOrgID, middleware.IsAPIKey))
 
 			r.Get("/auth/me", authHandler.GetMe)
 			r.Patch("/auth/me", authHandler.UpdateProfile)
@@ -2100,6 +2112,21 @@ func main() {
 				r.Delete("/policies/{policyID}", governanceHandler.DeletePolicy)
 			})
 
+			// Usage dashboard: every user's own activity and AI cost; admins
+			// may widen the scope (see handler.UsageHandler).
+			r.Route("/usage", func(r chi.Router) {
+				r.Get("/context", usageHandler.Context)
+				r.Get("/summary", usageHandler.Summary)
+				r.Get("/events", usageHandler.Events)
+				r.Get("/events/{eventID}", usageHandler.Event)
+				r.Get("/chart", usageHandler.Chart)
+				r.Get("/costs", usageHandler.Costs)
+				r.Get("/models", usageHandler.Models)
+				r.Get("/users", usageHandler.Users)
+				r.Get("/prices", usageHandler.Prices)
+				r.Get("/export", usageHandler.Export)
+			})
+
 			// Analytics (usage, costs, top agents)
 			r.Route("/analytics", func(r chi.Router) {
 				r.Get("/usage", analyticsHandler.UsageTimeSeries)
@@ -2347,6 +2374,9 @@ func main() {
 	}
 	if err := llmBench.Close(shutdownCtx); err != nil {
 		logger.Warn("llm benchmark flush failed", zap.Error(err))
+	}
+	if err := usageKit.tracker.Close(shutdownCtx); err != nil {
+		logger.Warn("usage events flush failed", zap.Error(err))
 	}
 
 	logger.Info("server stopped")

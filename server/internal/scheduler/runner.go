@@ -26,6 +26,7 @@ import (
 	"github.com/jobshout/server/internal/orgroute"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/usage"
 )
 
 // TickInterval is how often the dispatcher sweeps for due tasks.
@@ -175,7 +176,24 @@ func (r *Runner) runOne(ctx context.Context, t model.ScheduledTask) {
 	}()
 	log.Info("scheduler: running scheduled task")
 
-	runRec, dispatchErr := r.execute(ctx, t, log)
+	// An automatic run is a usage event of its own (a manual Run now is
+	// recorded with its request); the model calls it makes are linked to it.
+	evCtx, eventID := usage.Begin(ctx, usage.Event{
+		OrgID:        usage.ParseID(t.OrgID.String()),
+		Feature:      usage.FeatureSchedules,
+		Action:       "schedule_run",
+		ResourceType: "schedule",
+		ResourceID:   t.ID.String(),
+		ResourceName: t.Name,
+		Source:       usage.SourceScheduler,
+		Metadata:     map[string]any{"task_type": t.TaskType},
+	})
+	runRec, dispatchErr := r.execute(evCtx, t, log)
+	fin := usage.Finish{ID: eventID, Status: usage.StatusSuccess}
+	if dispatchErr != nil {
+		fin.Status, fin.Error = usage.StatusFailed, dispatchErr.Error()
+	}
+	usage.End(fin)
 	if err := r.repo.CreateRun(ctx, runRec); err != nil {
 		log.Error("scheduler: persist run failed", zap.Error(err))
 	}

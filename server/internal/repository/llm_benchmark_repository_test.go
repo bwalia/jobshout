@@ -83,20 +83,37 @@ func TestBuildCallsQueryPaging(t *testing.T) {
 }
 
 func TestInsertLLMCallSQLPlaceholdersMatchColumns(t *testing.T) {
-	cols := insertLLMCallSQL[strings.Index(insertLLMCallSQL, "(")+1 : strings.Index(insertLLMCallSQL, ")")]
+	ins := insertLLMCallSQL[strings.Index(insertLLMCallSQL, "INSERT INTO usage_records ("):]
+	cols := ins[strings.Index(ins, "(")+1 : strings.Index(ins, ")")]
 	nCols := len(strings.Split(cols, ","))
-	vals := insertLLMCallSQL[strings.Index(insertLLMCallSQL, "VALUES"):]
-	// created_at reuses started_at's placeholder, so one fewer distinct arg.
+	// The SELECT list: top-level commas only (COALESCE/NULLIF hold their own).
+	sel := ins[strings.Index(ins, "SELECT $1"):strings.LastIndex(ins, "FROM t")]
+	depth, nVals := 0, 1
+	for _, r := range sel {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				nVals++
+			}
+		}
+	}
 	maxN := 0
-	for _, m := range regexp.MustCompile(`\$(\d+)`).FindAllStringSubmatch(vals, -1) {
+	for _, m := range regexp.MustCompile(`\$(\d+)`).FindAllStringSubmatch(insertLLMCallSQL, -1) {
 		n, _ := strconv.Atoi(m[1])
 		maxN = max(maxN, n)
 	}
-	if nCols != 30 || maxN != 29 {
-		t.Errorf("columns = %d, distinct args = %d; want 30 and 29", nCols, maxN)
+	// created_at reuses started_at's placeholder; task ids and feature come
+	// from the CTEs. InsertLLMCalls passes exactly maxN args.
+	if nCols != 43 || nVals != nCols || maxN != 41 {
+		t.Errorf("columns = %d, values = %d, distinct args = %d; want 43, 43, 41", nCols, nVals, maxN)
 	}
 	for _, c := range []string{"key_source", "task_run_id", "execution_id", "model_reported", "requested_model",
-		"tokens_total", "tokens_reasoning", "api_duration_ms", "api_attempts", "metadata", "provider_request_id"} {
+		"tokens_total", "tokens_reasoning", "api_duration_ms", "api_attempts", "metadata", "provider_request_id",
+		"usage_event_id", "user_id", "tokens_cached", "cost_usd", "cost_gbp", "fx_usd_gbp", "cost_source", "pricing_id"} {
 		if !strings.Contains(cols, c) {
 			t.Errorf("insert misses %s", c)
 		}

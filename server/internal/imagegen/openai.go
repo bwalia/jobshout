@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jobshout/server/internal/llm"
 )
 
 // openAIDefaultModel is used when nothing else is configured.
@@ -67,6 +69,15 @@ type openAIImageResponse struct {
 	Data []struct {
 		B64JSON string `json:"b64_json"`
 	} `json:"data"`
+	// gpt-image models report the tokens they bill; DALL·E never did.
+	Usage *struct {
+		InputTokens        *int `json:"input_tokens"`
+		OutputTokens       *int `json:"output_tokens"`
+		TotalTokens        *int `json:"total_tokens"`
+		InputTokensDetails *struct {
+			CachedTokens *int `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`
@@ -183,6 +194,7 @@ func (c *OpenAIClient) Generate(ctx context.Context, req GenerateRequest) (*Gene
 		Height:     height,
 		Steps:      0,
 		DurationMS: int(time.Since(started).Milliseconds()),
+		Usage:      openAIImageUsage(parsed),
 	}, nil
 }
 
@@ -201,4 +213,15 @@ func (c *OpenAIClient) ListModels(ctx context.Context) ([]ModelInfo, error) {
 		}
 	}
 	return out, nil
+}
+
+func openAIImageUsage(r openAIImageResponse) llm.Usage {
+	if r.Usage == nil {
+		return llm.Usage{}
+	}
+	u := llm.Usage{InputTokens: r.Usage.InputTokens, OutputTokens: r.Usage.OutputTokens, TotalTokens: r.Usage.TotalTokens}
+	if d := r.Usage.InputTokensDetails; d != nil {
+		u.CachedInputTokens = d.CachedTokens
+	}
+	return u
 }

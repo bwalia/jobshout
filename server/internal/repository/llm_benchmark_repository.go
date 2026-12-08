@@ -47,18 +47,38 @@ const benchmarkRows = `status <> ''`
 // recorder without its task link (an execution resumed after an approval
 // pause starts from a fresh context) takes task_run_id and task_id from the
 // task run that owns its execution, within the same org.
+//
+// A call is tied to the usage event on its context ($30) or else to the
+// newest usage event for its task; the event supplies the user and feature
+// when the call's own context did not carry them.
 const insertLLMCallSQL = `
+	WITH t AS (
+	    SELECT COALESCE($3::uuid, (SELECT tr.task_id FROM task_runs tr WHERE tr.execution_id = $5 AND tr.org_id = $1 LIMIT 1)) AS task_id,
+	           COALESCE($4::uuid, (SELECT tr.id FROM task_runs tr WHERE tr.execution_id = $5 AND tr.org_id = $1 LIMIT 1)) AS task_run_id
+	), e AS (
+	    SELECT ue.id, ue.user_id, ue.feature FROM usage_events ue
+	    WHERE ue.id = COALESCE($30::uuid, (
+	        SELECT x.id FROM usage_events x, t
+	        WHERE t.task_id IS NOT NULL AND x.task_id = t.task_id
+	          AND ($1::uuid IS NULL OR x.org_id = $1)
+	        ORDER BY x.created_at DESC LIMIT 1))
+	)
 	INSERT INTO usage_records (org_id, agent_id, task_id, task_run_id, execution_id,
 	    provider, model, model_reported, requested_model,
 	    tokens_in, tokens_out, tokens_total, tokens_reasoning,
 	    latency_ms, api_duration_ms, api_attempts, retries, is_error,
 	    run_kind, run_id, stage, attempt, status, error, provider_request_id,
-	    metadata, started_at, completed_at, created_at, key_source)
-	VALUES ($1,$2,
-	    COALESCE($3, (SELECT tr.task_id FROM task_runs tr WHERE tr.execution_id = $5 AND tr.org_id = $1 LIMIT 1)),
-	    COALESCE($4, (SELECT tr.id FROM task_runs tr WHERE tr.execution_id = $5 AND tr.org_id = $1 LIMIT 1)),
+	    metadata, started_at, completed_at, created_at, key_source,
+	    usage_event_id, user_id, model_type, tokens_cached, tokens_cache_write,
+	    units, unit_type, cost_usd, cost_gbp, fx_usd_gbp, cost_source, pricing_id, feature)
+	SELECT $1,$2, t.task_id, t.task_run_id,
 	    $5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,
-	    NULLIF($25, ''),$26,$27,$28,$27, NULLIF($29, ''))`
+	    NULLIF($25, ''),$26,$27,$28,$27, NULLIF($29, ''),
+	    COALESCE($30::uuid, (SELECT id FROM e)),
+	    COALESCE($31::uuid, (SELECT user_id FROM e)),
+	    $32, $33, $34, $35, $36, COALESCE($37::numeric, 0), $38, $39, NULLIF($40, ''), $41,
+	    COALESCE((SELECT feature FROM e), '')
+	FROM t`
 
 // apiAttempts is NULL when the client did not report its HTTP exchanges,
 // rather than a misleading 0.
@@ -83,6 +103,13 @@ func callMetadata(rec llmbench.Record) string {
 	return string(b)
 }
 
+func modelType(rec llmbench.Record) string {
+	if rec.ModelType == "" {
+		return "text"
+	}
+	return rec.ModelType
+}
+
 func (r *llmBenchmarkRepository) InsertLLMCalls(ctx context.Context, recs []llmbench.Record) error {
 	if len(recs) == 0 {
 		return nil
@@ -96,6 +123,8 @@ func (r *llmBenchmarkRepository) InsertLLMCalls(ctx context.Context, recs []llmb
 			rec.LatencyMs, rec.APIDurationMs, apiAttempts(rec), rec.Retries, rec.Status != llmbench.StatusSuccess,
 			rec.RunKind, rec.RunID, rec.Stage, rec.Attempt, rec.Status, rec.Error, rec.ProviderRequestID,
 			callMetadata(rec), rec.StartedAt, rec.CompletedAt, rec.KeySource,
+			rec.UsageEventID, rec.UserID, modelType(rec), rec.TokensCached, rec.TokensCacheWrite,
+			rec.Units, rec.UnitType, rec.CostUSD, rec.CostGBP, rec.FXUSDGBP, rec.CostSource, rec.PricingID,
 		)
 	}
 	if err := r.pool.SendBatch(ctx, batch).Close(); err != nil {

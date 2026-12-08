@@ -162,6 +162,14 @@ type Config struct {
 	// platform staff: they edit model access rules and set plans by hand, and
 	// their orgs use built-in models without a subscription.
 	PlatformAdminEmails []string
+
+	// Usage dashboard. UsageUSDGBPRate (USAGE_USD_GBP_RATE) converts AI cost
+	// to pounds until UsageFXURL (USAGE_FX_URL, refreshed daily; empty turns
+	// it off) answers. UsageShowProviderCost (USAGE_SHOW_PROVIDER_COST): false
+	// hides real provider cost from everyone but admins.
+	UsageUSDGBPRate       float64
+	UsageFXURL            string
+	UsageShowProviderCost bool
 	// Stripe for JobShout subscriptions. StripePrices maps plan codes to
 	// Stripe price ids ("pro=price_...,pro_plus=price_..."). Keys come from
 	// Vault, never values files.
@@ -432,6 +440,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("IMAGE_FALLBACK_ORDER", "gemini,flux")
 	viper.SetDefault("IMAGE_CLAUDE_ART_RENDERERS", "gemini,openai,flux")
 	viper.SetDefault("MODEL_ACCESS_ENFORCE", "off")
+	viper.SetDefault("USAGE_USD_GBP_RATE", 0.77)
+	viper.SetDefault("USAGE_FX_URL", "https://api.frankfurter.dev/v1/latest?base=USD&symbols=GBP")
+	viper.SetDefault("USAGE_SHOW_PROVIDER_COST", true)
 	// Off by default: a cover image costs 25 seconds of a shared GPU per
 	// article, and an operator should opt into spending that on every run.
 	viper.SetDefault("BLOG_COVER_IMAGES", false)
@@ -566,6 +577,9 @@ func Load() (*Config, error) {
 	cfg.ImageClaudeArtRenderers = csv(viper.GetString("IMAGE_CLAUDE_ART_RENDERERS"))
 	cfg.ModelAccessEnforce = viper.GetString("MODEL_ACCESS_ENFORCE")
 	cfg.PlatformAdminEmails = csv(viper.GetString("PLATFORM_ADMIN_EMAILS"))
+	cfg.UsageUSDGBPRate = viper.GetFloat64("USAGE_USD_GBP_RATE")
+	cfg.UsageFXURL = viper.GetString("USAGE_FX_URL")
+	cfg.UsageShowProviderCost = viper.GetBool("USAGE_SHOW_PROVIDER_COST")
 	cfg.StripeSecretKey = viper.GetString("STRIPE_SECRET_KEY")
 	cfg.StripeWebhookSecret = viper.GetString("STRIPE_WEBHOOK_SECRET")
 	cfg.StripePrices = viper.GetString("STRIPE_PRICES")
