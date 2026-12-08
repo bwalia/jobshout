@@ -64,13 +64,14 @@ const insertUsageEventSQL = `
 	)
 	INSERT INTO usage_events (id, org_id, user_id, feature, action, agent_name,
 	    resource_type, resource_id, resource_name, task_id, quantity, unit, credits_used,
-	    status, error, duration_ms, source, metadata, backfill_key, created_at, updated_at)
+	    status, error, duration_ms, source, metadata, backfill_key, created_at, updated_at, agent_id)
 	VALUES ($1,
 	    COALESCE($2::uuid, (SELECT org_id FROM prior)),
 	    COALESCE($3::uuid, (SELECT user_id FROM prior)),
 	    $4,$5,$6,$7,$8,
 	    COALESCE(NULLIF($9::varchar, ''), (SELECT resource_name FROM prior), ''),
-	    $10,$11,$12,$13,$14,$15,$16,$17,$18,NULLIF($19,''),$20,$20)
+	    $10,$11,$12,$13,$14,$15,$16,$17,$18,NULLIF($19,''),$20,$20,
+	    COALESCE($21::uuid, (SELECT t.assigned_agent_id FROM tasks t WHERE t.id = $10::uuid)))
 	ON CONFLICT DO NOTHING`
 
 func (r *usageEventRepository) InsertEvents(ctx context.Context, evs []usage.Event) error {
@@ -81,7 +82,7 @@ func (r *usageEventRepository) InsertEvents(ctx context.Context, evs []usage.Eve
 	for _, e := range evs {
 		b.Queue(insertUsageEventSQL, e.ID, e.OrgID, e.UserID, e.Feature, e.Action, e.AgentName,
 			e.ResourceType, e.ResourceID, e.ResourceName, e.TaskID, e.Quantity, e.Unit, e.CreditsUsed,
-			e.Status, e.Error, e.DurationMs, e.Source, jsonObject(e.Metadata), e.BackfillKey, e.CreatedAt)
+			e.Status, e.Error, e.DurationMs, e.Source, jsonObject(e.Metadata), e.BackfillKey, e.CreatedAt, e.AgentID)
 	}
 	if err := r.pool.SendBatch(ctx, b).Close(); err != nil {
 		return fmt.Errorf("usage_event_repo: insert: %w", err)
@@ -167,7 +168,12 @@ func eventWhere(f usage.Filter) *where {
 		w.add("e.action = ?", f.Action)
 	}
 	if f.Agent != "" {
-		w.add("e.agent_name = ?", f.Agent)
+		// An agent's id (from its page) or its name.
+		if id, err := uuid.Parse(f.Agent); err == nil {
+			w.add("e.agent_id = ?", id)
+		} else {
+			w.add("e.agent_name = ?", f.Agent)
+		}
 	}
 	if f.Status != "" {
 		w.add("e.status = ?", f.Status)

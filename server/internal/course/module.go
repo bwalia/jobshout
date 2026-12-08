@@ -20,6 +20,7 @@ type Runner interface {
 // Module is the Course Generator specialist.
 func Module(run Runner) agentmodule.Module {
 	m := agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinCourseGenerator,
 		Label:     "Course Generator",
 		Icon:      "graduation-cap",

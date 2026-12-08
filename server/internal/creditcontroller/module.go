@@ -18,6 +18,7 @@ import (
 // All specialists are wired this way: own package, then one Register call.
 func Module(client *Client) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinCreditController,
 		Label:     "Credit Controller",
 		Icon:      "landmark",

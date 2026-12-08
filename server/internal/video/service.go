@@ -86,6 +86,38 @@ type Service struct {
 
 	mu        sync.Mutex
 	following map[string]bool
+
+	capsMu sync.Mutex
+	caps   *Capabilities
+	capsAt time.Time
+}
+
+// capsTTL is how long the workstation's answer about its models is kept.
+const capsTTL = 5 * time.Minute
+
+// Models are the workstation's models now: keyframes, voice and motion
+// (motion is "" when it can only make stills). ok is false when the
+// workstation can't be asked. Answers are kept for a few minutes.
+func (s *Service) Models(ctx context.Context) (Capabilities, bool) {
+	if s == nil || s.media == nil {
+		return Capabilities{}, false
+	}
+	s.capsMu.Lock()
+	defer s.capsMu.Unlock()
+	if s.caps != nil && time.Since(s.capsAt) < capsTTL {
+		return *s.caps, true
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	caps, err := s.media.Capabilities(cctx)
+	if err != nil || caps == nil {
+		if s.caps != nil {
+			return *s.caps, true
+		}
+		return Capabilities{}, false
+	}
+	s.caps, s.capsAt = caps, time.Now()
+	return *caps, true
 }
 
 // NewService wires the Video Producer. A nil writer, media or store leaves it

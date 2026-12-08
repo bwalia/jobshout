@@ -23,6 +23,7 @@ type Evaluator interface {
 // A new agent does not need significant platform changes — register it.
 func Module(eval Evaluator) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinCareerOps,
 		Label:     "Career Agent",
 		Icon:      "briefcase",

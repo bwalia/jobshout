@@ -39,15 +39,15 @@ type Shot = model.VideoShot
 
 // SubmitRequest asks the workstation to render a video.
 type SubmitRequest struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title,omitempty"`
-	Kind     string            `json:"kind,omitempty"`
-	Shots    []Shot            `json:"shots"`
-	Format   string            `json:"format"`
-	Voice    string            `json:"voice,omitempty"`
-	Style    string            `json:"style,omitempty"`
-	Motion   bool              `json:"motion"`
-	Captions bool              `json:"captions"`
+	ID       string `json:"id"`
+	Title    string `json:"title,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Shots    []Shot `json:"shots"`
+	Format   string `json:"format"`
+	Voice    string `json:"voice,omitempty"`
+	Style    string `json:"style,omitempty"`
+	Motion   bool   `json:"motion"`
+	Captions bool   `json:"captions"`
 	// ProductName and ProductImage drive a product video. ProductImage is the
 	// photo's raw bytes, base64-encoded: the workstation gateway is not on the
 	// platform's network, so a stored-image URL would not resolve there.
@@ -74,12 +74,15 @@ type Job struct {
 
 // Capabilities is what the workstation can do right now.
 type Capabilities struct {
-	FFmpeg      bool     `json:"ffmpeg"`
-	Narration   bool     `json:"narration"`
-	Motion      bool     `json:"motion"`
-	MotionModel string   `json:"motion_model"`
-	Voices      []string `json:"voices"`
-	MaxShots    int      `json:"max_shots"`
+	FFmpeg      bool   `json:"ffmpeg"`
+	Narration   bool   `json:"narration"`
+	Motion      bool   `json:"motion"`
+	MotionModel string `json:"motion_model"`
+	// KeyframeModel draws each shot's still; TTSModel reads the narration.
+	KeyframeModel string   `json:"keyframe_model"`
+	TTSModel      string   `json:"tts_model"`
+	Voices        []string `json:"voices"`
+	MaxShots      int      `json:"max_shots"`
 }
 
 // Client talks to the video endpoints of the workstation image service.

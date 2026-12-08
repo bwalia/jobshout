@@ -42,6 +42,7 @@ var DefaultFocus = []string{
 // Module is the JobShout.com Content Writer specialist.
 func Module(w Writer) agentmodule.Module {
 	m := agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinJobShoutComWriter,
 		Label:     model.AgentNameJobShoutComWriter,
 		Icon:      "newspaper",

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
+import { create } from "zustand";
 import {
   getModelPrices,
   getUsageChart,
@@ -185,24 +186,39 @@ export function useModelPrices(enabled: boolean) {
 
 const CURRENCY_KEY = "jobshout.usage.currency";
 
-/** The dashboard's currency, remembered in this browser. GBP by default. */
+/** The currency shared by every money figure on screen (Usage tab, agent pages). */
+const useCurrencyStore = create<{ currency: Currency; loaded: boolean; set: (c: Currency) => void; load: () => void }>(
+  (set, get) => ({
+    currency: "GBP",
+    loaded: false,
+    set: (c) => {
+      set({ currency: c });
+      try {
+        localStorage.setItem(CURRENCY_KEY, c);
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    load: () => {
+      if (get().loaded) return;
+      try {
+        const saved = localStorage.getItem(CURRENCY_KEY);
+        set({ loaded: true, ...(saved === "GBP" || saved === "USD" ? { currency: saved } : {}) });
+      } catch {
+        set({ loaded: true });
+      }
+    },
+  })
+);
+
+/**
+ * The dashboard's currency, remembered in this browser and shared by every
+ * screen that shows money, so £/$ changes everywhere at once. GBP by default.
+ */
 export function useUsageCurrency(): [Currency, (c: Currency) => void] {
-  const [currency, setState] = useState<Currency>("GBP");
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(CURRENCY_KEY);
-      if (saved === "GBP" || saved === "USD") setState(saved);
-    } catch {
-      /* storage unavailable: keep the default */
-    }
-  }, []);
-  const set = useCallback((c: Currency) => {
-    setState(c);
-    try {
-      localStorage.setItem(CURRENCY_KEY, c);
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
+  const currency = useCurrencyStore((s) => s.currency);
+  const set = useCurrencyStore((s) => s.set);
+  const load = useCurrencyStore((s) => s.load);
+  useEffect(() => load(), [load]);
   return [currency, set];
 }

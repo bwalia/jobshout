@@ -56,6 +56,7 @@ type Runner interface {
 // Module is the Meta Lead Analyst specialist.
 func Module(run Runner) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinMetaLead,
 		Label:     model.AgentNameMetaLead,
 		Icon:      "users",

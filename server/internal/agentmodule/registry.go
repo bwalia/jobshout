@@ -86,6 +86,89 @@ type Module struct {
 	// the specialist's page agrees with Tasks. Leave paused and finished runs
 	// alone. Nil: the specialist recovers its runs by itself, or has none.
 	Abandon func(ctx context.Context, orgID, runID uuid.UUID, reason string) error
+
+	// Steps are the AI steps of one run, in order: which model does what and
+	// roughly how much of it a run uses. The agent's page shows them before a
+	// run ("Script: … · Voice: …") and estimates its cost from them until the
+	// user's own past runs say better. Nil means the agent makes no AI calls.
+	// Name where a step's model comes from (CostStep.Model), never a model id.
+	Steps []CostStep
+}
+
+// Where a step's model comes from. agentcost resolves each at request time
+// from configuration, so the page names the model the next run will use.
+const (
+	// ModelAgent is the agent's text model: the model set on the agent, else
+	// AGENT_PROVIDER__/AGENT_MODEL__<BUILTIN>, else LLM_PROVIDER's default.
+	ModelAgent = "agent"
+	// ModelChat is the chat model (CHAT_MODEL).
+	ModelChat = "chat"
+	// ModelImage is the image service's model for the agent (IMAGE_PROVIDER /
+	// IMAGE_DEFAULT_MODEL, or the org's image route).
+	ModelImage = "image"
+	// ModelVideo is the video render model (the workstation's).
+	ModelVideo = "video"
+	// ModelSpeech is the voice-over model (the workstation's).
+	ModelSpeech = "speech"
+	// ModelKeyframes is the workstation's still-image model for video shots.
+	ModelKeyframes = "keyframes"
+	// ModelExternal is a service that does the work with models of its own
+	// (Strix, a sidecar): shown, never priced.
+	ModelExternal = "external"
+)
+
+// CostStep is one AI step of an agent's run.
+type CostStep struct {
+	// Key names the step; it is also the stage (llm.WithStage) its calls
+	// record under, unless Stages lists others.
+	Key    string
+	Stages []string
+	// Label is a word or two ("Script"); Does says what it does for the user
+	// ("Writes your script").
+	Label string
+	Does  string
+	// Kind is the model type: usage.TypeText, TypeImage, TypeVideo, TypeAudio.
+	Kind string
+	// Model is where the step's model comes from (ModelAgent, ...).
+	Model string
+	// Service names an external service step ("Strix"), for ModelExternal.
+	Service string
+	// ModelEnv are further variables naming the step's model, read after
+	// AGENT_MODEL__<BUILTIN> (VIDEO_MODEL, BLOG_PROSE_MODEL).
+	ModelEnv []string
+	// ProviderDefault: the step always uses its provider's default model.
+	ProviderDefault bool
+	// AgentChoice: the model set on the agent (its Models tab) runs this
+	// step, so the page may offer other models for it.
+	AgentChoice bool
+	// OnlyIf is a server setting the step needs ("BLOG_COVER_IMAGES"): the
+	// step is left out unless it is true. "!COURSE_IMAGES" means the step is
+	// made unless the setting is false.
+	OnlyIf string
+	// ImageSource is the image route the step draws under ("course",
+	// "blog_cover"), for ModelImage.
+	ImageSource string
+
+	// A typical run, when the user has none of their own yet: Calls calls of
+	// about InTokens in and OutTokens out each, or Units of UnitType (image,
+	// second, character).
+	Calls     float64
+	InTokens  int
+	OutTokens int
+	Units     float64
+	UnitType  string
+
+	// ScaleBy is the launch field whose number the step grows with
+	// ("duration_seconds", "limit"); Calls and Units are per one of it.
+	// Default is its value when the field is blank, and Max caps it.
+	ScaleBy string
+	Default float64
+	Max     float64
+
+	// Optional steps are left out of a run whose launch field says no:
+	// "tailor_cv" (skipped when blank or false) or "motion=animated"
+	// (made only when the field has that value).
+	Optional string
 }
 
 // RefusedError is an action a run can't take in its current state. Its

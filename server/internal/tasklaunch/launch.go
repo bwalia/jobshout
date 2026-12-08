@@ -270,13 +270,14 @@ func launchEvent(req Request, agent *model.Agent, builtin string, task *model.Ta
 	case "task_manager", "":
 		src = usage.SourceWeb
 	}
-	taskID := task.ID
+	taskID, agentID := task.ID, agent.ID
 	return usage.Event{
 		OrgID:        usage.ParseID(req.OrgID.String()),
 		UserID:       usage.ParseID(req.UserID.String()),
 		Feature:      feature,
 		Action:       "agent_run",
 		AgentName:    agent.Name,
+		AgentID:      &agentID,
 		ResourceType: "task",
 		ResourceID:   task.ID.String(),
 		ResourceName: task.Title,

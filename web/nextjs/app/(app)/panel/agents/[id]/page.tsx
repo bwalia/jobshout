@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useRunFailures } from "@/lib/hooks/useRunFailures";
 import { BuiltinAgentTab } from "@/components/task-manager/BuiltinAgentTab";
+import { AgentModelCostPanel } from "@/components/agent-cost/AgentModelCostPanel";
 import { AGENT_CLIENTS } from "@/lib/agents/tab-clients";
 import { hasAgentClient } from "@/lib/agents/specialist";
 import { useUiStore } from "@/lib/store/ui-store";
@@ -1261,6 +1262,9 @@ export default function AgentProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* Which models this agent runs on and what its runs cost: the same panel on every agent. */}
+      <AgentModelCostPanel agentId={agent.id} agentName={agent.name} />
 
       {failed > 0 && (
         <div role="alert" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">

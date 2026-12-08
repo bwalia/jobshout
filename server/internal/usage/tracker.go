@@ -50,8 +50,9 @@ type Event struct {
 	// happened, snake_case ("video_generated", "task_paused").
 	Feature string
 	Action  string
-	// AgentName is the agent that did the work, when one did.
+	// AgentName is the agent that did the work, when one did; AgentID its id.
 	AgentName    string
+	AgentID      *uuid.UUID
 	ResourceType string // task, video, agent, article, image, workflow, ...
 	ResourceID   string
 	ResourceName string
