@@ -217,6 +217,14 @@ func (s *goalService) StopRun(ctx context.Context, orgID, goalID uuid.UUID, _ *u
 	return nil
 }
 
+func (s *goalService) AbandonRun(ctx context.Context, orgID, goalID uuid.UUID, reason string) error {
+	if _, err := s.orgGoal(ctx, orgID, goalID); err != nil {
+		return err
+	}
+	_, err := s.goalRepo.SetStatus(ctx, goalID, model.GoalStatusFailed, executingOnly(goalLive, model.GoalStatusPaused), &reason)
+	return err
+}
+
 func (s *goalService) ResumeRun(ctx context.Context, orgID, goalID uuid.UUID, _ *uuid.UUID, _ []byte) error {
 	g, err := s.orgGoal(ctx, orgID, goalID)
 	if err != nil {

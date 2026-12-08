@@ -53,6 +53,10 @@ type Options struct {
 	// WatchInterval is how often Track checks whether its job was stopped
 	// from another replica. Default 3s.
 	WatchInterval time.Duration
+	// HeartbeatEvery is how often live work (Live, Track) marks its job as
+	// still being worked on. Default 30s; keep it well under the
+	// reconciler's OrphanAfter.
+	HeartbeatEvery time.Duration
 }
 
 // Tracker writes jobs through an ordered background queue.
@@ -87,6 +91,9 @@ func NewTracker(store Store, logger *zap.Logger, opts Options) *Tracker {
 	}
 	if opts.WatchInterval <= 0 {
 		opts.WatchInterval = 3 * time.Second
+	}
+	if opts.HeartbeatEvery <= 0 {
+		opts.HeartbeatEvery = 30 * time.Second
 	}
 	t := &Tracker{
 		store:  store,
@@ -150,6 +157,9 @@ func retryOf(ctx context.Context) *uuid.UUID {
 func Start(ctx context.Context, s Spec) (context.Context, uuid.UUID) {
 	return std.Load().Start(ctx, s)
 }
+
+// RecordsQuick reports whether quick actions are recorded (RecordInstant).
+func (t *Tracker) RecordsQuick() bool { return t != nil && t.opts.RecordInstant }
 
 // Instant records an action that already finished, when RecordInstant is on.
 func Instant(ctx context.Context, s Spec) { std.Load().Instant(ctx, s) }

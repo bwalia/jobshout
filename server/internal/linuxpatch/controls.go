@@ -12,6 +12,13 @@ import (
 // attachRunControls wires Stop, Pause/Resume and the Tasks-menu status to
 // the service behind run, when it offers them.
 func attachRunControls(m *agentmodule.Module, run any) {
+	if a, ok := run.(interface {
+		AbandonRun(ctx context.Context, runID, orgID uuid.UUID, reason string) error
+	}); ok && m.Abandon == nil {
+		m.Abandon = func(ctx context.Context, orgID, runID uuid.UUID, reason string) error {
+			return a.AbandonRun(ctx, runID, orgID, reason)
+		}
+	}
 	if c, ok := run.(interface {
 		CancelRun(ctx context.Context, runID, orgID uuid.UUID) (*model.LinuxPatchRun, error)
 	}); ok && m.Cancel == nil {

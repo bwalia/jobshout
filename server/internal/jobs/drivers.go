@@ -37,6 +37,11 @@ type Driver struct {
 	// Status reports the work's current state; the reconciler copies it to
 	// the job. Nil means the work reports by itself.
 	Status func(ctx context.Context, j *Job) (*State, error)
+	// Abandon records on the work's own run that it was left behind by a
+	// server that went away (its heartbeat stopped), so the feature's page
+	// stops showing it running. reason is OrphanMessage. The job itself is
+	// failed by the reconciler.
+	Abandon func(ctx context.Context, j *Job, reason string) error
 }
 
 var (

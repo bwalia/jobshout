@@ -45,6 +45,15 @@ type Store interface {
 	ActiveByBoardTask(ctx context.Context, taskID uuid.UUID) ([]Job, error)
 	// Finished lists jobs in s that finished after since (for toasts).
 	Finished(ctx context.Context, s Scope, since time.Time, limit int) ([]Job, error)
-	// Stale lists running or pending jobs not updated since before.
+	// Stale lists running or pending jobs not updated since before, leaving
+	// out jobs with a heartbeat (Orphaned judges those).
 	Stale(ctx context.Context, before time.Time, limit int) ([]Job, error)
+
+	// Beat records that an active job is still being worked on.
+	Beat(ctx context.Context, id uuid.UUID) error
+	// BeatRun is Beat for the active job linked to run runID of kind kind.
+	BeatRun(ctx context.Context, kind string, runID uuid.UUID) error
+	// Orphaned lists running or pending jobs whose last heartbeat is older
+	// than before: the process working on them is gone.
+	Orphaned(ctx context.Context, before time.Time, limit int) ([]Job, error)
 }

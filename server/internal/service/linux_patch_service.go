@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/agentmodule"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/linuxpatch"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/model"
@@ -153,8 +154,29 @@ func (s *linuxPatchService) start(run *model.LinuxPatchRun, resume bool) {
 	s.mu.Unlock()
 	go func() {
 		defer cancel()
+		// Its task's heartbeat: if this process dies mid-roll, the run is
+		// failed (AbandonRun) rather than left "running".
+		defer jobs.LiveRun(model.BuiltinLinuxPatch, run.ID)()
 		s.execute(runCtx, run, resume)
 	}()
+}
+
+// AbandonRun fails a run left executing by a server that went away. A
+// paused or finished run is left alone.
+func (s *linuxPatchService) AbandonRun(ctx context.Context, runID, orgID uuid.UUID, reason string) error {
+	run, err := s.GetRun(ctx, runID, orgID)
+	if err != nil {
+		return err
+	}
+	if run.Status != "queued" && run.Status != "running" {
+		return nil
+	}
+	now := time.Now()
+	run.Status = "failed"
+	run.CompletedAt = &now
+	run.ErrorMessage = &reason
+	_, err = s.repo.UpdateIfStatus(ctx, run, "queued", "running")
+	return err
 }
 
 // save writes run while it is still queued or running. False means it was

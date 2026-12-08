@@ -71,6 +71,7 @@ import (
 	telegramBot "github.com/jobshout/server/internal/integration/adapters/telegram"
 	"github.com/jobshout/server/internal/interviewprep"
 	"github.com/jobshout/server/internal/jobdrivers"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/langchain"
 	"github.com/jobshout/server/internal/langfuse"
 	"github.com/jobshout/server/internal/langgraph"
@@ -1458,6 +1459,7 @@ func main() {
 	requireAuth := middleware.RequireAuthOrAPIKey(jwtSvc, apiKeySvc)
 
 	r := chi.NewRouter()
+	root := r // the whole API, for matching a request's route early
 
 	// Global middleware
 	r.Use(chimiddleware.RequestID)
@@ -1542,6 +1544,8 @@ func main() {
 			// Attributes the request (and its AI calls) to its user and records
 			// one usage event per meaningful request (internal/usage).
 			r.Use(usage.HTTPMiddleware(middleware.GetUserID, middleware.GetOrgID, middleware.IsAPIKey))
+			// One-off actions that do work show in Tasks (jobs_wiring.go).
+			r.Use(jobs.QuickActions(routeMatcher(root), quickActions))
 
 			r.Get("/auth/me", authHandler.GetMe)
 			r.Patch("/auth/me", authHandler.UpdateProfile)
@@ -2349,6 +2353,8 @@ func main() {
 	go facebookSvc.StartScheduler(ctx)
 	go videoSvc.StartResumer(ctx)
 	emailSvc.FailStale(ctx, 30*time.Minute)
+
+	checkQuickActions(root, logger)
 
 	srv := &http.Server{
 		Addr:    cfg.ServerPort,

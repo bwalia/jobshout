@@ -21,11 +21,12 @@ type MemStore struct {
 	jobs    map[uuid.UUID]*Job
 	deleted map[uuid.UUID]bool
 	events  map[uuid.UUID][]Event
+	beats   map[uuid.UUID]time.Time
 }
 
 // NewMemStore returns an empty MemStore.
 func NewMemStore() *MemStore {
-	return &MemStore{jobs: map[uuid.UUID]*Job{}, deleted: map[uuid.UUID]bool{}, events: map[uuid.UUID][]Event{}}
+	return &MemStore{jobs: map[uuid.UUID]*Job{}, deleted: map[uuid.UUID]bool{}, events: map[uuid.UUID][]Event{}, beats: map[uuid.UUID]time.Time{}}
 }
 
 func (m *MemStore) Insert(_ context.Context, j *Job) error {
@@ -284,9 +285,64 @@ func (m *MemStore) Finished(_ context.Context, s Scope, since time.Time, _ int) 
 }
 
 func (m *MemStore) Stale(_ context.Context, before time.Time, _ int) ([]Job, error) {
+	m.mu.Lock()
+	beats := make(map[uuid.UUID]bool, len(m.beats))
+	for id := range m.beats {
+		beats[id] = true
+	}
+	m.mu.Unlock()
 	return m.filter(func(j *Job) bool {
-		return (j.Status == StatusRunning || j.Status == StatusPending) && j.UpdatedAt.Before(before)
+		return (j.Status == StatusRunning || j.Status == StatusPending) && j.UpdatedAt.Before(before) && !beats[j.ID]
 	}), nil
+}
+
+func (m *MemStore) Beat(_ context.Context, id uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j, ok := m.jobs[id]; ok && !m.deleted[id] && (j.Status == StatusRunning || j.Status == StatusPending) {
+		m.beats[id] = time.Now()
+	}
+	return nil
+}
+
+func (m *MemStore) BeatRun(_ context.Context, kind string, runID uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, j := range m.jobs {
+		if j.RunKind == kind && j.RunID != nil && *j.RunID == runID && !m.deleted[id] &&
+			(j.Status == StatusRunning || j.Status == StatusPending) {
+			m.beats[id] = time.Now()
+		}
+	}
+	return nil
+}
+
+func (m *MemStore) Orphaned(_ context.Context, before time.Time, _ int) ([]Job, error) {
+	m.mu.Lock()
+	beats := make(map[uuid.UUID]time.Time, len(m.beats))
+	for id, t := range m.beats {
+		beats[id] = t
+	}
+	m.mu.Unlock()
+	return m.filter(func(j *Job) bool {
+		b, ok := beats[j.ID]
+		return ok && (j.Status == StatusRunning || j.Status == StatusPending) && b.Before(before)
+	}), nil
+}
+
+// SetBeat backdates a job's heartbeat (orphan sweep tests).
+func (m *MemStore) SetBeat(id uuid.UUID, t time.Time) {
+	m.mu.Lock()
+	m.beats[id] = t
+	m.mu.Unlock()
+}
+
+// HasBeat reports whether the job has a heartbeat.
+func (m *MemStore) HasBeat(id uuid.UUID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.beats[id]
+	return ok
 }
 
 // SetUpdated backdates a job (stale sweep tests).

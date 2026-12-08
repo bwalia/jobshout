@@ -49,6 +49,12 @@ func runDriver(rc service.RunJobControl) jobs.Driver {
 			}
 			return asInvalid(rc.StopRun(ctx, j.OrgID, *j.RunID, by))
 		},
+		Abandon: func(ctx context.Context, j *jobs.Job, reason string) error {
+			if j.RunID == nil {
+				return nil
+			}
+			return rc.AbandonRun(ctx, j.OrgID, *j.RunID, reason)
+		},
 		Resume: func(ctx context.Context, j *jobs.Job, by *uuid.UUID) error {
 			if j.RunID == nil {
 				return &jobs.InvalidError{Reason: "This task has no run to resume."}

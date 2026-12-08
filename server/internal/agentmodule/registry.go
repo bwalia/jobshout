@@ -80,6 +80,12 @@ type Module struct {
 	// CanPause narrows Pause to the runs that honour it (an article run
 	// with one article has no point to pause at). Nil means every run.
 	CanPause func(ctx context.Context, orgID, runID uuid.UUID) bool
+
+	// Abandon fails a run left "running" by a server that went away (its
+	// task's heartbeat, jobs.LiveRun, stopped), with reason as its error, so
+	// the specialist's page agrees with Tasks. Leave paused and finished runs
+	// alone. Nil: the specialist recovers its runs by itself, or has none.
+	Abandon func(ctx context.Context, orgID, runID uuid.UUID, reason string) error
 }
 
 // RefusedError is an action a run can't take in its current state. Its

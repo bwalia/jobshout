@@ -66,6 +66,15 @@ func specialistDriver(m agentmodule.Module, d Deps) jobs.Driver {
 			return nil
 		}
 	}
+	if m.Abandon != nil {
+		abandon := m.Abandon
+		drv.Abandon = func(ctx context.Context, j *jobs.Job, reason string) error {
+			if j.RunID == nil {
+				return nil
+			}
+			return abandon(ctx, j.OrgID, *j.RunID, reason)
+		}
+	}
 	if m.Pause != nil && m.Resume != nil {
 		pause, resume, can := m.Pause, m.Resume, m.CanPause
 		drv.CanPause = func(ctx context.Context, j *jobs.Job) bool {

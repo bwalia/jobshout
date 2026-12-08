@@ -16,6 +16,8 @@ type fakeRuns struct {
 	stopped, resumed uuid.UUID
 	checkpoint       []byte
 	refuse           error
+	abandoned        uuid.UUID
+	abandonReason    string
 	state            *jobs.State
 	retried          uuid.UUID
 }
@@ -32,6 +34,10 @@ func (f *fakeRuns) ResumeRun(_ context.Context, _, id uuid.UUID, _ *uuid.UUID, c
 		return f.refuse
 	}
 	f.resumed, f.checkpoint = id, cp
+	return nil
+}
+func (f *fakeRuns) AbandonRun(_ context.Context, _, id uuid.UUID, reason string) error {
+	f.abandoned, f.abandonReason = id, reason
 	return nil
 }
 func (f *fakeRuns) RetryRun(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (uuid.UUID, error) {

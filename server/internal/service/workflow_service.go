@@ -51,6 +51,21 @@ type RunJobControl interface {
 	// RetryRun starts the same work again and returns the new run's id,
 	// which is its job's id.
 	RetryRun(ctx context.Context, orgID, runID uuid.UUID, by uuid.UUID) (uuid.UUID, error)
+	// AbandonRun fails a run left executing by a server that went away (its
+	// task's heartbeat stopped). A paused or finished run is left alone.
+	AbandonRun(ctx context.Context, orgID, runID uuid.UUID, reason string) error
+}
+
+// executingOnly drops paused from a list of live statuses: a paused run is
+// not executing anywhere, so it can't have been abandoned.
+func executingOnly(live []string, paused string) []string {
+	out := make([]string, 0, len(live))
+	for _, st := range live {
+		if st != paused {
+			out = append(out, st)
+		}
+	}
+	return out
 }
 
 // dagRunner is the DAG engine (an interface so tests can stand in for it).
@@ -416,6 +431,15 @@ func (s *workflowService) StopRun(ctx context.Context, orgID, runID uuid.UUID, _
 	// nothing keeps running here.
 	s.live.stop(runID)
 	return nil
+}
+
+func (s *workflowService) AbandonRun(ctx context.Context, orgID, runID uuid.UUID, reason string) error {
+	if _, err := s.orgRun(ctx, orgID, runID); err != nil {
+		return err
+	}
+	_, err := s.wfRepo.SetRunStatus(ctx, runID, model.WorkflowRunStatusFailed,
+		executingOnly(activeWorkflowRun, model.WorkflowRunStatusPaused), nil, &reason)
+	return err
 }
 
 func (s *workflowService) ResumeRun(ctx context.Context, orgID, runID uuid.UUID, _ *uuid.UUID, _ []byte) error {

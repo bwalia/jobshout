@@ -51,6 +51,10 @@ func (l *watchedRuns) begin(parent context.Context, id uuid.UUID, stopped func(c
 		every = runWatchInterval
 	}
 	done := make(chan struct{})
+	// The run's job has the run's id. Its heartbeat tells the reconciler
+	// the run is still executing somewhere; if this process dies, the run is
+	// failed instead of showing "running" for ever.
+	endLive := jobs.Live(id)
 	if stopped != nil {
 		go func() {
 			t := time.NewTicker(every)
@@ -76,6 +80,7 @@ func (l *watchedRuns) begin(parent context.Context, id uuid.UUID, stopped func(c
 	var once sync.Once
 	return ctx, func() {
 		once.Do(func() {
+			endLive()
 			close(done)
 			l.mu.Lock()
 			delete(l.m, id)

@@ -517,6 +517,14 @@ func (s *multiAgentService) StopRun(ctx context.Context, orgID, id uuid.UUID, _ 
 	return nil
 }
 
+func (s *multiAgentService) AbandonRun(ctx context.Context, orgID, id uuid.UUID, reason string) error {
+	if _, err := s.orgJob(ctx, orgID, id); err != nil {
+		return err
+	}
+	_, err := s.repo.SetStatus(ctx, id, model.MultiAgentStatusFailed, executingOnly(maLive, model.MultiAgentStatusPaused), &reason)
+	return err
+}
+
 func (s *multiAgentService) ResumeRun(ctx context.Context, orgID, id uuid.UUID, _ *uuid.UUID, checkpoint []byte) error {
 	j, err := s.orgJob(ctx, orgID, id)
 	if err != nil {

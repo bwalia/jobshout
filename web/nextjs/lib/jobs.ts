@@ -11,6 +11,7 @@ import {
   Timer,
   Upload,
   Workflow,
+  Zap,
 } from "lucide-react";
 import { THEME_BADGE } from "@/lib/status-colors";
 import { taskResultHref } from "@/lib/run-links";
@@ -49,6 +50,7 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   report: FileText,
   scraping: Search,
   scheduled_run: Timer,
+  action: Zap,
 };
 
 export function jobIcon(type: string): LucideIcon {

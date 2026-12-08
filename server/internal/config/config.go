@@ -173,9 +173,12 @@ type Config struct {
 	// Tasks menu. JobsRecordInstant (JOBS_RECORD_INSTANT) records quick
 	// actions as completed tasks so the menu shows the full history;
 	// JobsStaleAfter (JOBS_STALE_AFTER) fails a running task that has
-	// reported nothing for that long ("0" turns the sweep off).
+	// reported nothing for that long ("0" turns the sweep off);
+	// JobsOrphanAfter (JOBS_ORPHAN_AFTER) fails a running task whose
+	// server stopped sending its heartbeat for that long ("0": off).
 	JobsRecordInstant bool
 	JobsStaleAfter    time.Duration
+	JobsOrphanAfter   time.Duration
 	// Stripe for JobShout subscriptions. StripePrices maps plan codes to
 	// Stripe price ids ("pro=price_...,pro_plus=price_..."). Keys come from
 	// Vault, never values files.
@@ -451,6 +454,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("USAGE_SHOW_PROVIDER_COST", true)
 	viper.SetDefault("JOBS_RECORD_INSTANT", true)
 	viper.SetDefault("JOBS_STALE_AFTER", "60m")
+	viper.SetDefault("JOBS_ORPHAN_AFTER", "2m")
 	// Off by default: a cover image costs 25 seconds of a shared GPU per
 	// article, and an operator should opt into spending that on every run.
 	viper.SetDefault("BLOG_COVER_IMAGES", false)
@@ -590,6 +594,7 @@ func Load() (*Config, error) {
 	cfg.UsageShowProviderCost = viper.GetBool("USAGE_SHOW_PROVIDER_COST")
 	cfg.JobsRecordInstant = viper.GetBool("JOBS_RECORD_INSTANT")
 	cfg.JobsStaleAfter = viper.GetDuration("JOBS_STALE_AFTER")
+	cfg.JobsOrphanAfter = viper.GetDuration("JOBS_ORPHAN_AFTER")
 	cfg.StripeSecretKey = viper.GetString("STRIPE_SECRET_KEY")
 	cfg.StripeWebhookSecret = viper.GetString("STRIPE_WEBHOOK_SECRET")
 	cfg.StripePrices = viper.GetString("STRIPE_PRICES")
