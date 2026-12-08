@@ -210,7 +210,14 @@ func (s *chatService) SendTurn(ctx context.Context, orgID, userID, sessionID uui
 		return s.fallbackTurn(userMsg, source, "Chat is not configured.")
 	}
 
-	tr, err := s.agent.Run(runCtx, chatagent.TurnRequest{
+	// The turn is a job in the Tasks menu: Stop there cancels job.ctx, which
+	// the agent runs under. Bookkeeping below stays on runCtx so a stopped
+	// turn still leaves a clean transcript.
+	job := trackTurn(runCtx, orgID, userID, sessionID, session.AgentID, userMsg.Content, source, stream)
+	var runErr error
+	defer func() { job.end(runErr, sessionID) }()
+
+	tr, err := s.agent.Run(job.ctx, chatagent.TurnRequest{
 		Ident: platformtools.Identity{
 			OrgID: orgID, UserID: userID, SessionID: sessionID,
 		},
@@ -218,17 +225,30 @@ func (s *chatService) SendTurn(ctx context.Context, orgID, userID, sessionID uui
 		ConfirmationToken: confirmToken,
 		History:           history,
 		Metadata:          meta,
-		Stream:            stream,
+		Stream:            job.stream,
 		Source:            source,
 	})
-	if err != nil {
+	stopped := job.cut()
+	if err != nil && !stopped {
+		runErr = err
 		s.logger.Warn("chat agent failed", zap.Error(err))
 		clearInFlight(meta)
 		return s.fallbackTurn(userMsg, source, chatagent.HumaniseError(err))
 	}
+	if tr == nil {
+		tr = &chatagent.TurnResult{Metadata: meta}
+	}
 
 	resp := tr.Response
 	resp.Message = chatagent.SanitiseMessage(resp.Message)
+	if stopped {
+		// What had streamed stays, marked stopped, in place of the error the
+		// cancelled model call produced. The done event ends the stream.
+		resp = job.stoppedResponse(&tr.Response)
+		if stream != nil {
+			stream(chatagent.Event{Type: chatagent.EventDone, Response: &resp})
+		}
+	}
 	if tr.Metadata == nil {
 		tr.Metadata = meta
 	}
@@ -261,6 +281,9 @@ func (s *chatService) SendTurn(ctx context.Context, orgID, userID, sessionID uui
 	}
 
 	agentMeta := agentCardMeta(resp)
+	if stopped {
+		agentMeta["stopped"] = true
+	}
 	agentMsg := &model.ChatMessage{
 		ID:        uuid.New(),
 		SessionID: sessionID,

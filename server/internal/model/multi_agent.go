@@ -14,6 +14,10 @@ const (
 	MultiAgentStatusReviewing = "reviewing"
 	MultiAgentStatusCompleted = "completed"
 	MultiAgentStatusFailed    = "failed"
+	// MultiAgentStatusPaused: paused between phases from the Tasks menu.
+	MultiAgentStatusPaused = "paused"
+	// MultiAgentStatusStopped: stopped by a person. Terminal.
+	MultiAgentStatusStopped = "stopped"
 )
 
 // Agent-board columns. These are a separate vocabulary from agents.status —
@@ -60,6 +64,9 @@ type RunMultiAgentRequest struct {
 	ExecutorID uuid.UUID `json:"executor_id" validate:"required"`
 	ReviewerID uuid.UUID `json:"reviewer_id" validate:"required"`
 	MaxReview  int       `json:"max_review,omitempty"`
+	// StartedBy is the user who started the job (from the request, never
+	// the body): the job's task in the Tasks menu is theirs.
+	StartedBy *uuid.UUID `json:"-"`
 }
 
 // AgentBoardEntry is one row on the agent board: an agent paired with the

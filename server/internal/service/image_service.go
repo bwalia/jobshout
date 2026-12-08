@@ -12,6 +12,7 @@ import (
 
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/imagestore"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmbench"
 	"github.com/jobshout/server/internal/model"
@@ -37,6 +38,8 @@ type ImageService struct {
 	// access decides, per call, whether the org may use the provider and on
 	// whose key. nil = no check.
 	access ImageAccess
+	// queue is this process's line for providers that draw one at a time.
+	queue gpuQueue
 }
 
 // ImageAccess is the model-access check for image calls (entitlement).
@@ -180,33 +183,70 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 			return nil, err
 		}
 	}
+	// One job per picture in the Tasks menu. Stop cancels jobCtx, which the
+	// drawing runs under; storing and recording stay on ctx.
+	jobCtx, jobID, finish := jobs.Track(ctx, jobs.Spec{
+		OrgID:  req.OrgID,
+		UserID: req.UserID,
+		Title:  imageJobTitle(req.Prompt),
+		Source: imageJobSource(source),
+		Type:   jobs.TypeImage,
+		Input: map[string]any{
+			"prompt": req.Prompt, "provider": provider, "model": req.Model,
+			"width": req.Width, "height": req.Height,
+		},
+	})
+	var result *GenerateImageResult
+	defer func() {
+		if err != nil {
+			finish(err, nil)
+			return
+		}
+		var out any
+		if result != nil && result.URL != "" {
+			out = jobs.Result{URL: result.URL, Label: "Open image"}
+		}
+		finish(nil, out)
+	}()
+	if serialProviders[provider] {
+		leave := s.queue.join(jobID)
+		defer leave()
+	} else {
+		jobs.Message(jobID, "Drawing the picture")
+	}
+
 	started := time.Now()
 	defer func() { recordImageCall(ctx, req, provider, keySource, resp, err, started) }()
 	if own != nil {
 		// Built for this call: this provider only, no fallback to the server's.
-		if err := genReq.Normalize(); err != nil {
+		if err = genReq.Normalize(); err != nil {
 			return nil, err
 		}
-		resp, err = own.Generate(ctx, genReq)
+		resp, err = own.Generate(jobCtx, genReq)
 		if err != nil {
-			s.access.Failed(ctx, req.OrgID, provider, err)
+			err = imageStopError(jobCtx, err)
+			if jobCtx.Err() == nil {
+				s.access.Failed(ctx, req.OrgID, provider, err)
+			}
 			return nil, err
 		}
 	} else {
-		genCtx := ctx
+		genCtx := jobCtx
 		if s.access != nil && req.OrgID != uuid.Nil {
 			// The fallback order never reaches a provider on the org's own key.
-			genCtx = imagegen.WithFallbackSkip(ctx, func(p string) bool {
+			genCtx = imagegen.WithFallbackSkip(jobCtx, func(p string) bool {
 				return !s.access.FallbackOK(ctx, req.OrgID, p)
 			})
 		}
 		resp, err = s.router.Generate(genCtx, req.Provider, genReq)
 		if err != nil {
+			err = imageStopError(jobCtx, err)
 			return nil, err
 		}
 	}
+	jobs.Message(jobID, "Saving the picture")
 
-	result := &GenerateImageResult{
+	result = &GenerateImageResult{
 		PNG:        resp.PNG,
 		Provider:   resp.Provider,
 		Model:      resp.Model,

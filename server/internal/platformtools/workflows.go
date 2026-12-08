@@ -292,6 +292,7 @@ func registerWorkflows(reg *Registry, d Deps) {
 					PlannerID:  planner.ID,
 					ExecutorID: executor.ID,
 					ReviewerID: reviewer.ID,
+					StartedBy:  userPtr(ident.UserID),
 				})
 				if err != nil {
 					return nil, err

@@ -156,4 +156,8 @@ type ScheduledTaskRun struct {
 	StartedAt       *time.Time `json:"started_at"`
 	CompletedAt     *time.Time `json:"completed_at"`
 	CreatedAt       time.Time  `json:"created_at"`
+	// JobID is the Tasks-menu job following this run, when there is one.
+	// Not stored with the run: a manual run still going returns it so the
+	// page can link to the task.
+	JobID *uuid.UUID `json:"job_id,omitempty"`
 }

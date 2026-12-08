@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,12 +27,25 @@ var ErrCourseRunNotFound = errors.New("course run not found")
 // ErrCourseNotCancellable is returned for terminal runs.
 var ErrCourseNotCancellable = errors.New("course run cannot be cancelled")
 
+// courseHeartbeat is the heartbeat interval. Atomic: tests shorten it while
+// runs started by earlier tests are still reading it.
+var courseHeartbeat atomic.Int64
+
+func init() { courseHeartbeat.Store(int64(30 * time.Second)) }
+
+func courseHeartbeatInterval() time.Duration { return time.Duration(courseHeartbeat.Load()) }
+
+// courseFinishWait is the pause between tries of a terminal write; atomic
+// for the same reason.
+var courseFinishWait atomic.Int64
+
+func init() { courseFinishWait.Store(int64(2 * time.Second)) }
+
 // Vars so tests can shorten them.
 var (
-	courseHeartbeatInterval = 30 * time.Second
-	courseResumeInterval    = 20 * time.Second
-	courseFinishTries       = 4
-	courseFinishBackoff     = 2 * time.Second
+	courseResumeInterval = 20 * time.Second
+	courseFinishTries    = 4
+	courseFinishBackoff  = 2 * time.Second
 )
 
 // CourseService is the launch and HTTP surface for the Course Generator.
@@ -349,7 +363,7 @@ func (s *courseService) finish(run *model.CourseRun, status string, msg *string)
 	var err error
 	for try := range courseFinishTries {
 		if try > 0 {
-			time.Sleep(courseFinishBackoff)
+			time.Sleep(time.Duration(courseFinishWait.Load()))
 		}
 		if ended, err = s.repo.Finish(context.Background(), run.ID, run.Attempt, status, msg); err == nil {
 			return ended, nil
@@ -361,7 +375,7 @@ func (s *courseService) finish(run *model.CourseRun, status string, msg *string)
 // heartbeat keeps the attempt's heartbeat fresh, and calls lost once if the
 // run stops being this attempt's.
 func (s *courseService) heartbeat(runID uuid.UUID, attempt int, stop <-chan struct{}, lost func()) {
-	t := time.NewTicker(courseHeartbeatInterval)
+	t := time.NewTicker(courseHeartbeatInterval())
 	defer t.Stop()
 	for {
 		select {

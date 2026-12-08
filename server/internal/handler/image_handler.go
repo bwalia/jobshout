@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"path"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jobshout/server/internal/imagegen"
 	"github.com/jobshout/server/internal/imagestore"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
@@ -439,6 +441,12 @@ func (h *ImageHandler) orgFromRequest(w http.ResponseWriter, r *http.Request) (u
 func imageErrorStatus(err error) int {
 	msg := err.Error()
 	switch {
+	case errors.Is(err, jobs.ErrStopped):
+		// Stopped from the Tasks menu: the request was fine, the person
+		// changed their mind.
+		return http.StatusConflict
+	case strings.Contains(msg, "took too long"):
+		return http.StatusGatewayTimeout
 	case strings.Contains(msg, "not configured"):
 		return http.StatusServiceUnavailable
 	case strings.Contains(msg, "busy"):

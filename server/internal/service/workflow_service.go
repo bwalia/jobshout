@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/executor"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/tools"
@@ -26,6 +29,33 @@ type WorkflowService interface {
 	Execute(ctx context.Context, wfID uuid.UUID, orgID uuid.UUID, triggeredBy uuid.UUID, req model.ExecuteWorkflowRequest) (*model.WorkflowRun, error)
 	GetRunByID(ctx context.Context, id uuid.UUID) (*model.WorkflowRun, error)
 	ListRuns(ctx context.Context, workflowID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.WorkflowRun], error)
+
+	// RunJobControl: the Tasks menu's view of a run and its Stop, Resume and
+	// Retry. Every run is recorded as a job (id = run id) when it starts.
+	RunJobControl
+}
+
+// RunJobControl is what the Tasks menu drives on work that has its own run
+// row (workflow runs, goals, multi-agent jobs). Job id = run id. Pause is a
+// request the run reads between steps (jobs.Check); it then saves what it
+// has and ends paused.
+type RunJobControl interface {
+	// RunState reports the run's status, progress and current step.
+	RunState(ctx context.Context, orgID, runID uuid.UUID) (*jobs.State, error)
+	// StopRun marks the run stopped and cancels it: at once on this replica,
+	// within a few seconds on the replica executing it.
+	StopRun(ctx context.Context, orgID, runID uuid.UUID, by *uuid.UUID) error
+	// ResumeRun continues a paused run from its next step. checkpoint is what
+	// the run saved on the job when it paused (may be empty).
+	ResumeRun(ctx context.Context, orgID, runID uuid.UUID, by *uuid.UUID, checkpoint []byte) error
+	// RetryRun starts the same work again and returns the new run's id,
+	// which is its job's id.
+	RetryRun(ctx context.Context, orgID, runID uuid.UUID, by uuid.UUID) (uuid.UUID, error)
+}
+
+// dagRunner is the DAG engine (an interface so tests can stand in for it).
+type dagRunner interface {
+	ExecuteWith(ctx context.Context, wf *model.Workflow, run *model.WorkflowRun, input map[string]any, ctl wfengine.Control) (map[string]string, error)
 }
 
 type workflowService struct {
@@ -33,8 +63,9 @@ type workflowService struct {
 	agentRepo    repository.AgentRepository
 	execRepo     repository.ExecutionRepository
 	toolPermRepo repository.AgentToolRepository
-	dagEngine    *wfengine.Engine
+	dagEngine    dagRunner
 	logger       *zap.Logger
+	live         watchedRuns
 }
 
 // NewWorkflowService creates a WorkflowService wired to the given DAG engine.
@@ -151,6 +182,11 @@ func (s *workflowService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.wfRepo.Delete(ctx, id)
 }
 
+// activeWorkflowRun are the statuses a run can still be stopped from.
+var activeWorkflowRun = []string{
+	model.WorkflowRunStatusPending, model.WorkflowRunStatusRunning, model.WorkflowRunStatusPaused,
+}
+
 func (s *workflowService) Execute(ctx context.Context, wfID uuid.UUID, orgID uuid.UUID, triggeredBy uuid.UUID, req model.ExecuteWorkflowRequest) (*model.WorkflowRun, error) {
 	wf, err := s.wfRepo.GetByID(ctx, wfID)
 	if err != nil {
@@ -168,13 +204,14 @@ func (s *workflowService) Execute(ctx context.Context, wfID uuid.UUID, orgID uui
 	}
 
 	run := &model.WorkflowRun{
-		ID:          uuid.New(),
-		WorkflowID:  wfID,
-		OrgID:       orgID,
-		Status:      model.WorkflowRunStatusPending,
-		Input:       input,
-		Outputs:     map[string]string{},
-		TriggeredBy: &triggeredBy,
+		ID:         uuid.New(),
+		WorkflowID: wfID,
+		OrgID:      orgID,
+		Status:     model.WorkflowRunStatusPending,
+		Input:      input,
+		Outputs:    map[string]string{},
+		// A schedule with no creator runs as nobody (uuid.Nil is not a user).
+		TriggeredBy: userRef(triggeredBy),
 	}
 
 	if err := s.wfRepo.CreateRun(ctx, run); err != nil {
@@ -187,39 +224,236 @@ func (s *workflowService) Execute(ctx context.Context, wfID uuid.UUID, orgID uui
 	run.StartedAt = &now
 	_ = s.wfRepo.UpdateRun(ctx, run)
 
+	// Every run, whoever starts it, is a task in the Tasks menu; the
+	// workflow driver keeps it in step with this row.
+	jobs.Start(ctx, jobs.Spec{
+		ID:       run.ID,
+		OrgID:    orgID,
+		UserID:   run.TriggeredBy,
+		Title:    "Workflow: " + clipTitle(wf.Name, 200),
+		Source:   "Workflows",
+		Type:     jobs.TypeWorkflow,
+		Input:    map[string]any{"workflow_id": wfID, "input": input},
+		CanPause: true,
+		RunKind:  RunKindWorkflow,
+		RunID:    &run.ID,
+	})
+
 	// Execute asynchronously so the HTTP handler can return immediately with
 	// the run record, and callers can poll GET /runs/{id} for the result.
-	go s.runAsync(tools.WithOrg(context.Background(), run.OrgID), wf, run, input)
+	go s.runAsync(wf, run, input, nil)
 
 	return run, nil
 }
 
-func (s *workflowService) runAsync(ctx context.Context, wf *model.Workflow, run *model.WorkflowRun, input map[string]any) {
+// runAsync runs the workflow's steps; done are the outputs of steps an
+// earlier attempt finished (a resumed run), which are not run again.
+func (s *workflowService) runAsync(wf *model.Workflow, run *model.WorkflowRun, input map[string]any, done map[string]string) {
 	log := s.logger.With(
 		zap.String("workflow_id", wf.ID.String()),
 		zap.String("run_id", run.ID.String()),
 	)
-	log.Info("workflow run started")
+	log.Info("workflow run started", zap.Int("steps_already_done", len(done)))
 
-	outputs, err := s.dagEngine.Execute(ctx, wf, run, input)
+	base := jobs.WithJob(tools.WithOrg(context.Background(), run.OrgID), run.ID)
+	ctx, end := s.live.begin(base, run.ID, func(ctx context.Context) bool {
+		r, err := s.wfRepo.GetRunByID(ctx, run.ID)
+		return err == nil && r.Status == model.WorkflowRunStatusStopped
+	})
+	defer end()
+	// Writes after a Stop still need a live context; the guards keep the row
+	// stopped.
+	db := context.WithoutCancel(ctx)
 
-	completedAt := time.Now()
-	run.CompletedAt = &completedAt
+	outputs, err := s.dagEngine.ExecuteWith(ctx, wf, run, input, wfengine.Control{
+		Completed:   done,
+		ShouldPause: pauseRequested,
+		OnStepDone: func(_ string, outputs map[string]string) {
+			if serr := s.wfRepo.SaveRunOutputs(db, run.ID, outputs); serr != nil {
+				log.Warn("failed to save step outputs", zap.Error(serr))
+			}
+		},
+	})
+	if outputs == nil {
+		outputs = map[string]string{}
+	}
 	run.Outputs = outputs
 
-	if err != nil {
+	running := []string{model.WorkflowRunStatusRunning, model.WorkflowRunStatusPending}
+	switch {
+	case errors.Is(err, wfengine.ErrPaused):
+		ok, perr := s.wfRepo.SetRunStatus(db, run.ID, model.WorkflowRunStatusPaused, running, outputs, nil)
+		if perr != nil || !ok {
+			log.Warn("workflow run could not be marked paused", zap.Bool("updated", ok), zap.Error(perr))
+			return
+		}
+		run.Status = model.WorkflowRunStatusPaused
+		jobs.Paused(run.ID, nil)
+		log.Info("workflow run paused", zap.Int("steps_done", len(outputs)))
+	case stoppedByUser(ctx):
+		// StopRun already marked the row; keep the outputs of finished steps.
+		_ = s.wfRepo.SaveRunOutputs(db, run.ID, outputs)
+		run.Status = model.WorkflowRunStatusStopped
+		log.Info("workflow run stopped", zap.Int("steps_done", len(outputs)))
+	case err != nil:
 		log.Error("workflow run failed", zap.Error(err))
-		run.Status = model.WorkflowRunStatusFailed
 		errMsg := err.Error()
+		run.Status = model.WorkflowRunStatusFailed
 		run.ErrorMessage = &errMsg
-	} else {
+		if _, uerr := s.wfRepo.SetRunStatus(db, run.ID, run.Status, running, outputs, &errMsg); uerr != nil {
+			log.Error("failed to update run record", zap.Error(uerr))
+		}
+	default:
 		log.Info("workflow run completed", zap.Int("steps", len(outputs)))
 		run.Status = model.WorkflowRunStatusCompleted
+		if _, uerr := s.wfRepo.SetRunStatus(db, run.ID, run.Status, running, outputs, nil); uerr != nil {
+			log.Error("failed to update run record", zap.Error(uerr))
+		}
 	}
+}
 
-	if updateErr := s.wfRepo.UpdateRun(ctx, run); updateErr != nil {
-		log.Error("failed to update run record", zap.Error(updateErr))
+// orgRun loads a run of org orgID.
+func (s *workflowService) orgRun(ctx context.Context, orgID, runID uuid.UUID) (*model.WorkflowRun, error) {
+	run, err := s.wfRepo.GetRunByID(ctx, runID)
+	if err != nil {
+		return nil, err
 	}
+	if run.OrgID != orgID {
+		return nil, fmt.Errorf("workflow_svc: run %s is not in this org", runID)
+	}
+	return run, nil
+}
+
+func (s *workflowService) RunState(ctx context.Context, orgID, runID uuid.UUID) (*jobs.State, error) {
+	run, err := s.orgRun(ctx, orgID, runID)
+	if err != nil {
+		return nil, err
+	}
+	st := &jobs.State{}
+	switch run.Status {
+	case model.WorkflowRunStatusPending, model.WorkflowRunStatusRunning:
+		st.Status = jobs.StatusRunning
+		wf, werr := s.wfRepo.GetByID(ctx, run.WorkflowID)
+		if werr == nil {
+			st.Progress, st.Message = workflowProgress(wf, run.Outputs)
+		}
+	case model.WorkflowRunStatusPaused:
+		st.Status = jobs.StatusPaused
+		if wf, werr := s.wfRepo.GetByID(ctx, run.WorkflowID); werr == nil {
+			st.Progress, _ = workflowProgress(wf, run.Outputs)
+			st.Message = fmt.Sprintf("Paused after %d of %d steps", doneSteps(wf, run.Outputs), len(wf.Steps))
+		}
+	case model.WorkflowRunStatusStopped:
+		st.Status = jobs.StatusStopped
+	case model.WorkflowRunStatusCompleted:
+		st.Status = jobs.StatusCompleted
+		st.Result = jobs.Result{URL: "/workflows/" + run.WorkflowID.String(), Label: "Open workflow"}
+	case model.WorkflowRunStatusFailed:
+		st.Status = jobs.StatusFailed
+		if run.ErrorMessage != nil {
+			st.Error = *run.ErrorMessage
+		}
+	default:
+		st.Status = jobs.StatusRunning
+	}
+	return st, nil
+}
+
+func doneSteps(wf *model.Workflow, outputs map[string]string) int {
+	n := 0
+	for _, step := range wf.Steps {
+		if _, ok := outputs[step.Name]; ok {
+			n++
+		}
+	}
+	return n
+}
+
+// workflowProgress is steps done / total, and the step(s) running now: those
+// not done whose dependencies all are.
+func workflowProgress(wf *model.Workflow, outputs map[string]string) (*int, string) {
+	total := len(wf.Steps)
+	done := doneSteps(wf, outputs)
+	var running []string
+	for _, step := range wf.Steps {
+		if _, ok := outputs[step.Name]; ok {
+			continue
+		}
+		ready := true
+		for _, dep := range step.DependsOn {
+			if _, ok := outputs[dep]; !ok {
+				ready = false
+				break
+			}
+		}
+		if ready {
+			running = append(running, step.Name)
+		}
+	}
+	var msg string
+	switch {
+	case total == 0:
+		msg = "Starting"
+	case len(running) == 1:
+		msg = fmt.Sprintf("Step %d of %d: %s", done+1, total, running[0])
+	case len(running) > 1:
+		msg = fmt.Sprintf("Steps %d–%d of %d: %s", done+1, done+len(running), total, strings.Join(running, ", "))
+	default:
+		msg = fmt.Sprintf("%d of %d steps done", done, total)
+	}
+	return stepPct(done, total), msg
+}
+
+func (s *workflowService) StopRun(ctx context.Context, orgID, runID uuid.UUID, _ *uuid.UUID) error {
+	if _, err := s.orgRun(ctx, orgID, runID); err != nil {
+		return err
+	}
+	msg := "Stopped by a user"
+	if _, err := s.wfRepo.SetRunStatus(ctx, runID, model.WorkflowRunStatusStopped, activeWorkflowRun, nil, &msg); err != nil {
+		return err
+	}
+	// Whether or not the row moved (it may have just finished), make sure
+	// nothing keeps running here.
+	s.live.stop(runID)
+	return nil
+}
+
+func (s *workflowService) ResumeRun(ctx context.Context, orgID, runID uuid.UUID, _ *uuid.UUID, _ []byte) error {
+	run, err := s.orgRun(ctx, orgID, runID)
+	if err != nil {
+		return err
+	}
+	if run.Status != model.WorkflowRunStatusPaused {
+		return invalidTransition("Only a paused workflow run can be resumed; this one is " + run.Status + ".")
+	}
+	wf, err := s.wfRepo.GetByID(ctx, run.WorkflowID)
+	if err != nil {
+		return fmt.Errorf("workflow_svc: load workflow: %w", err)
+	}
+	ok, err := s.wfRepo.SetRunStatus(ctx, runID, model.WorkflowRunStatusRunning, []string{model.WorkflowRunStatusPaused}, nil, nil)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return invalidTransition("This workflow run is no longer paused.")
+	}
+	run.Status = model.WorkflowRunStatusRunning
+	// The run carries on from its next step: the finished steps' outputs are
+	// in the row (whichever replica ran them).
+	go s.runAsync(wf, run, run.Input, run.Outputs)
+	return nil
+}
+
+func (s *workflowService) RetryRun(ctx context.Context, orgID, runID uuid.UUID, by uuid.UUID) (uuid.UUID, error) {
+	run, err := s.orgRun(ctx, orgID, runID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	nr, err := s.Execute(ctx, run.WorkflowID, orgID, by, model.ExecuteWorkflowRequest{Input: run.Input})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return nr.ID, nil
 }
 
 func (s *workflowService) GetRunByID(ctx context.Context, id uuid.UUID) (*model.WorkflowRun, error) {

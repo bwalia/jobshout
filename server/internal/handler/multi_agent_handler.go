@@ -38,6 +38,9 @@ func (h *MultiAgentHandler) RunJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if uid, uerr := uuid.Parse(middleware.GetUserID(r.Context())); uerr == nil {
+		req.StartedBy = &uid
+	}
 	job, err := h.svc.RunJob(r.Context(), orgID, req)
 	if errors.Is(err, service.ErrAgentNotFound) {
 		RespondError(w, http.StatusBadRequest, "planner, executor and reviewer must be agents in this organization")

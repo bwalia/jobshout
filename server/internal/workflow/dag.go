@@ -5,9 +5,9 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -78,6 +78,25 @@ func (e *Engine) WithBuiltinLauncher(fn BuiltinLauncher) *Engine {
 	return e
 }
 
+// ErrPaused is returned by ExecuteWith when Control.ShouldPause asked the run
+// to pause. No step was cut short: the steps already running finished, and the
+// outputs returned are every step done so far, which is what a later
+// ExecuteWith needs in Control.Completed to carry on from the next step.
+var ErrPaused = errors.New("workflow paused")
+
+// Control lets a caller pause a run between steps and continue it later.
+type Control struct {
+	// Completed are the outputs of steps an earlier attempt finished, by step
+	// name. They are not run again; their dependents start from them.
+	Completed map[string]string
+	// ShouldPause is asked before steps start. True starts no more steps:
+	// the run waits for the steps already running and returns ErrPaused.
+	ShouldPause func(ctx context.Context) bool
+	// OnStepDone is called after each step that succeeded, with a copy of
+	// every output so far, so the caller can persist them.
+	OnStepDone func(step string, outputs map[string]string)
+}
+
 // Execute runs the workflow steps respecting their dependency graph.
 // It returns a map of step name → output text, and any fatal error.
 func (e *Engine) Execute(
@@ -86,177 +105,209 @@ func (e *Engine) Execute(
 	run *model.WorkflowRun,
 	globalInput map[string]any,
 ) (map[string]string, error) {
-	if len(wf.Steps) == 0 {
-		return map[string]string{}, nil
-	}
+	return e.ExecuteWith(ctx, wf, run, globalInput, Control{})
+}
 
-	// Build adjacency data: stepName → step, and dep counts.
+type stepResult struct {
+	name string
+	out  string
+	err  error
+}
+
+// ExecuteWith is Execute with pause and resume (see Control). Steps whose
+// dependencies are met run concurrently; only this loop touches the outputs,
+// so a cancelled ctx returns at once without racing the steps still running.
+func (e *Engine) ExecuteWith(
+	ctx context.Context,
+	wf *model.Workflow,
+	run *model.WorkflowRun,
+	globalInput map[string]any,
+	ctl Control,
+) (map[string]string, error) {
 	byName := make(map[string]*model.WorkflowStep, len(wf.Steps))
 	for i := range wf.Steps {
 		byName[wf.Steps[i].Name] = &wf.Steps[i]
 	}
 
-	// pending tracks how many unsatisfied dependencies each step has.
-	pending := make(map[string]int, len(wf.Steps))
-	// dependents maps step name → names of steps that depend on it.
-	dependents := make(map[string][]string)
+	outputs := make(map[string]string, len(wf.Steps))
+	for name, out := range ctl.Completed {
+		if _, ok := byName[name]; ok {
+			outputs[name] = out
+		}
+	}
+	if len(byName) == 0 {
+		return outputs, nil
+	}
 
-	for _, step := range wf.Steps {
+	// pending: unmet dependencies per step; dependents: who waits on whom.
+	pending := make(map[string]int, len(byName))
+	dependents := make(map[string][]string)
+	for _, step := range byName {
 		pending[step.Name] = len(step.DependsOn)
 		for _, dep := range step.DependsOn {
 			dependents[dep] = append(dependents[dep], step.Name)
 		}
 	}
-
-	// Shared outputs map, protected by a mutex since goroutines write concurrently.
-	var mu sync.Mutex
-	outputs := make(map[string]string)
-
-	// ready is a channel of step names that are cleared to execute.
-	ready := make(chan string, len(wf.Steps))
-
-	// Seed the channel with steps that have no dependencies.
+	done := make(map[string]bool, len(byName))
+	finish := func(name string) []string {
+		done[name] = true
+		var next []string
+		for _, d := range dependents[name] {
+			pending[d]--
+			if pending[d] == 0 && !done[d] {
+				next = append(next, d)
+			}
+		}
+		return next
+	}
+	for name := range outputs {
+		finish(name)
+	}
+	var ready []string
 	for _, step := range wf.Steps {
-		if len(step.DependsOn) == 0 {
-			ready <- step.Name
+		if !done[step.Name] && pending[step.Name] == 0 && !contains(ready, step.Name) {
+			ready = append(ready, step.Name)
 		}
 	}
 
-	var wg sync.WaitGroup
-	errs := make(chan error, len(wf.Steps))
+	results := make(chan stepResult, len(byName))
+	inflight := 0
+	paused := false
+	var allErrs []string
 
-	// Track how many steps are in flight or not yet started.
-	remaining := len(wf.Steps)
-
-	for remaining > 0 {
+	for {
+		if len(ready) > 0 && !paused && ctx.Err() == nil {
+			if ctl.ShouldPause != nil && ctl.ShouldPause(ctx) {
+				paused = true
+			} else {
+				for _, name := range ready {
+					inflight++
+					go func(s *model.WorkflowStep, prior map[string]string) {
+						out, err := e.runStep(ctx, wf, run, s, globalInput, prior)
+						results <- stepResult{name: s.Name, out: out, err: err}
+					}(byName[name], copyMap(outputs))
+				}
+				ready = nil
+			}
+		}
+		if inflight == 0 {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			return outputs, ctx.Err()
-
-		case stepName := <-ready:
-			remaining--
-			step := byName[stepName]
-
-			wg.Add(1)
-			go func(s *model.WorkflowStep) {
-				defer wg.Done()
-
-				mu.Lock()
-				currentOutputs := copyMap(outputs)
-				mu.Unlock()
-
-				prompt := renderTemplate(s.InputTemplate, globalInput, currentOutputs)
-
-				e.logger.Info("starting workflow step",
-					zap.String("workflow", wf.Name),
-					zap.String("step", s.Name),
-					zap.String("agent_id", s.AgentID.String()),
-				)
-
-				agent, err := e.resolveAgent(ctx, s.AgentID)
-				if err != nil {
-					errs <- fmt.Errorf("step %q: resolve agent: %w", s.Name, err)
-					// Still need to unblock dependents to avoid a deadlock;
-					// they will receive an empty output.
-					e.unblockDependents(s.Name, dependents, pending, ready, &mu)
-					return
+		case r := <-results:
+			inflight--
+			if r.err != nil {
+				// Dependents still run, with an empty output for this step.
+				allErrs = append(allErrs, r.err.Error())
+			} else {
+				outputs[r.name] = r.out
+				if ctl.OnStepDone != nil {
+					ctl.OnStepDone(r.name, copyMap(outputs))
 				}
-
-				agentTools, err := e.resolveToolPermissions(ctx, s.AgentID)
-				if err != nil {
-					agentTools = []string{} // safe fallback — no tools
-				}
-
-				execID := uuid.New()
-				_ = e.persister.RecordStarted(ctx, execID, agent.ID, run.OrgID, run.ID, s.ID, prompt)
-
-				// Prefer registered specialist Launch for go_native builtins
-				// (Secrets Rotation, Linux Patch, SEO, …) so workflows can chain agents.
-				if e.builtinLauncher != nil {
-					var userID uuid.UUID
-					if run.TriggeredBy != nil {
-						userID = *run.TriggeredBy
-					}
-					out, handled, lerr := e.builtinLauncher(ctx, run.OrgID, userID, agent, prompt, globalInput)
-					if handled {
-						res := executor.Result{FinalAnswer: out, Err: lerr}
-						_ = e.persister.RecordCompleted(ctx, execID, res)
-						if lerr != nil {
-							errs <- fmt.Errorf("step %q: specialist launch failed: %w", s.Name, lerr)
-							e.unblockDependents(s.Name, dependents, pending, ready, &mu)
-							return
-						}
-						e.logger.Info("workflow step completed via specialist launch",
-							zap.String("step", s.Name),
-							zap.String("builtin", agentschema.BuiltinOf(agent)),
-						)
-						mu.Lock()
-						outputs[s.Name] = out
-						mu.Unlock()
-						e.unblockDependents(s.Name, dependents, pending, ready, &mu)
-						return
-					}
-				}
-
-				// Resolve engine: step override > agent default > go_native.
-				engineType := engine.ResolveEngine(agent, nil, s.EngineType)
-				runner := e.engineRouter.For(engineType)
-				res := runner.Run(ctx, execID, agent, prompt, agentTools)
-				_ = e.persister.RecordCompleted(ctx, execID, res)
-
-				if res.Err != nil {
-					errs <- fmt.Errorf("step %q: agent execution failed: %w", s.Name, res.Err)
-					e.unblockDependents(s.Name, dependents, pending, ready, &mu)
-					return
-				}
-
-				e.logger.Info("workflow step completed",
-					zap.String("step", s.Name),
-					zap.Int("iterations", res.Iterations),
-				)
-
-				mu.Lock()
-				outputs[s.Name] = res.FinalAnswer
-				mu.Unlock()
-
-				e.unblockDependents(s.Name, dependents, pending, ready, &mu)
-			}(step)
+			}
+			ready = append(ready, finish(r.name)...)
 		}
 	}
 
-	wg.Wait()
-	close(errs)
-
-	// Collect all errors.
-	var allErrs []string
-	for err := range errs {
-		allErrs = append(allErrs, err.Error())
-	}
 	if len(allErrs) > 0 {
 		return outputs, fmt.Errorf("workflow %q encountered errors: %s", wf.Name, strings.Join(allErrs, "; "))
 	}
-
+	if err := ctx.Err(); err != nil {
+		return outputs, err
+	}
+	if paused {
+		return outputs, ErrPaused
+	}
+	if len(done) < len(byName) {
+		var never []string
+		for _, step := range wf.Steps {
+			if !done[step.Name] {
+				never = append(never, step.Name)
+			}
+		}
+		return outputs, fmt.Errorf("workflow %q: step(s) %s wait on steps that don't exist or on each other", wf.Name, strings.Join(never, ", "))
+	}
 	return outputs, nil
 }
 
-// unblockDependents decrements the pending count for each step that depends on
-// completedStep, and enqueues any that become ready (pending == 0).
-func (e *Engine) unblockDependents(
-	completedStep string,
-	dependents map[string][]string,
-	pending map[string]int,
-	ready chan<- string,
-	mu *sync.Mutex,
-) {
-	mu.Lock()
-	defer mu.Unlock()
+// runStep runs one step with the outputs of the steps before it.
+func (e *Engine) runStep(
+	ctx context.Context,
+	wf *model.Workflow,
+	run *model.WorkflowRun,
+	s *model.WorkflowStep,
+	globalInput map[string]any,
+	prior map[string]string,
+) (string, error) {
+	prompt := renderTemplate(s.InputTemplate, globalInput, prior)
 
-	for _, dep := range dependents[completedStep] {
-		pending[dep]--
-		if pending[dep] == 0 {
-			ready <- dep
+	e.logger.Info("starting workflow step",
+		zap.String("workflow", wf.Name),
+		zap.String("step", s.Name),
+		zap.String("agent_id", s.AgentID.String()),
+	)
+
+	agent, err := e.resolveAgent(ctx, s.AgentID)
+	if err != nil {
+		return "", fmt.Errorf("step %q: resolve agent: %w", s.Name, err)
+	}
+
+	agentTools, err := e.resolveToolPermissions(ctx, s.AgentID)
+	if err != nil {
+		agentTools = []string{} // safe fallback — no tools
+	}
+
+	execID := uuid.New()
+	_ = e.persister.RecordStarted(ctx, execID, agent.ID, run.OrgID, run.ID, s.ID, prompt)
+
+	// Prefer registered specialist Launch for go_native builtins
+	// (Secrets Rotation, Linux Patch, SEO, …) so workflows can chain agents.
+	if e.builtinLauncher != nil {
+		var userID uuid.UUID
+		if run.TriggeredBy != nil {
+			userID = *run.TriggeredBy
+		}
+		out, handled, lerr := e.builtinLauncher(ctx, run.OrgID, userID, agent, prompt, globalInput)
+		if handled {
+			res := executor.Result{FinalAnswer: out, Err: lerr}
+			_ = e.persister.RecordCompleted(ctx, execID, res)
+			if lerr != nil {
+				return "", fmt.Errorf("step %q: specialist launch failed: %w", s.Name, lerr)
+			}
+			e.logger.Info("workflow step completed via specialist launch",
+				zap.String("step", s.Name),
+				zap.String("builtin", agentschema.BuiltinOf(agent)),
+			)
+			return out, nil
 		}
 	}
+
+	// Resolve engine: step override > agent default > go_native.
+	engineType := engine.ResolveEngine(agent, nil, s.EngineType)
+	runner := e.engineRouter.For(engineType)
+	res := runner.Run(ctx, execID, agent, prompt, agentTools)
+	_ = e.persister.RecordCompleted(ctx, execID, res)
+
+	if res.Err != nil {
+		return "", fmt.Errorf("step %q: agent execution failed: %w", s.Name, res.Err)
+	}
+
+	e.logger.Info("workflow step completed",
+		zap.String("step", s.Name),
+		zap.Int("iterations", res.Iterations),
+	)
+	return res.FinalAnswer, nil
+}
+
+func contains(xs []string, x string) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
 }
 
 // renderTemplate performs simple substitution of {{.Input.<key>}} and

@@ -21,6 +21,9 @@ type GoalRepository interface {
 	MarkCompleted(ctx context.Context, id uuid.UUID, reflection string) error
 	MarkFailed(ctx context.Context, id uuid.UUID, errMsg string) error
 	IncrementIteration(ctx context.Context, id uuid.UUID) error
+	// SetStatus moves a goal to status to only while it is in one of from;
+	// ok is false when it was not. errMsg nil keeps the stored error.
+	SetStatus(ctx context.Context, id uuid.UUID, to string, from []string, errMsg *string) (bool, error)
 	ListByAgent(ctx context.Context, agentID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.AgentGoal], error)
 }
 
@@ -78,7 +81,7 @@ func (r *goalRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.Agen
 }
 
 func (r *goalRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
-	const sql = `UPDATE agent_goals SET status = $2 WHERE id = $1`
+	const sql = `UPDATE agent_goals SET status = $2 WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id, status)
 	if err != nil {
 		return fmt.Errorf("goal_repo: update_status: %w", err)
@@ -109,7 +112,7 @@ func (r *goalRepository) UpdateReflection(ctx context.Context, id uuid.UUID, ref
 }
 
 func (r *goalRepository) MarkStarted(ctx context.Context, id uuid.UUID) error {
-	const sql = `UPDATE agent_goals SET status = 'executing', started_at = NOW() WHERE id = $1`
+	const sql = `UPDATE agent_goals SET status = 'executing', started_at = NOW() WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id)
 	if err != nil {
 		return fmt.Errorf("goal_repo: mark_started: %w", err)
@@ -118,7 +121,7 @@ func (r *goalRepository) MarkStarted(ctx context.Context, id uuid.UUID) error {
 }
 
 func (r *goalRepository) MarkCompleted(ctx context.Context, id uuid.UUID, reflection string) error {
-	const sql = `UPDATE agent_goals SET status = 'completed', reflection = $2, completed_at = NOW() WHERE id = $1`
+	const sql = `UPDATE agent_goals SET status = 'completed', reflection = $2, completed_at = NOW() WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id, reflection)
 	if err != nil {
 		return fmt.Errorf("goal_repo: mark_completed: %w", err)
@@ -127,7 +130,7 @@ func (r *goalRepository) MarkCompleted(ctx context.Context, id uuid.UUID, reflec
 }
 
 func (r *goalRepository) MarkFailed(ctx context.Context, id uuid.UUID, errMsg string) error {
-	const sql = `UPDATE agent_goals SET status = 'failed', error_msg = $2, completed_at = NOW() WHERE id = $1`
+	const sql = `UPDATE agent_goals SET status = 'failed', error_msg = $2, completed_at = NOW() WHERE id = $1 AND status <> 'stopped'`
 	_, err := r.pool.Exec(ctx, sql, id, errMsg)
 	if err != nil {
 		return fmt.Errorf("goal_repo: mark_failed: %w", err)
@@ -142,6 +145,20 @@ func (r *goalRepository) IncrementIteration(ctx context.Context, id uuid.UUID) e
 		return fmt.Errorf("goal_repo: increment_iteration: %w", err)
 	}
 	return nil
+}
+
+func (r *goalRepository) SetStatus(ctx context.Context, id uuid.UUID, to string, from []string, errMsg *string) (bool, error) {
+	const sql = `
+		UPDATE agent_goals
+		SET status = $2::text,
+		    error_msg = COALESCE($3::text, error_msg),
+		    completed_at = CASE WHEN $2::text IN ('completed','failed','stopped') THEN NOW() ELSE completed_at END
+		WHERE id = $1 AND status = ANY($4::text[])`
+	tag, err := r.pool.Exec(ctx, sql, id, to, errMsg, from)
+	if err != nil {
+		return false, fmt.Errorf("goal_repo: set_status: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *goalRepository) ListByAgent(ctx context.Context, agentID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.AgentGoal], error) {

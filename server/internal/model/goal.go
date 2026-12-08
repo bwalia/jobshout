@@ -14,6 +14,11 @@ const (
 	GoalStatusReflecting = "reflecting"
 	GoalStatusCompleted  = "completed"
 	GoalStatusFailed     = "failed"
+	// GoalStatusPaused: paused between steps from the Tasks menu; Resume
+	// carries on from the next step of the saved plan.
+	GoalStatusPaused = "paused"
+	// GoalStatusStopped: stopped by a person. Terminal.
+	GoalStatusStopped = "stopped"
 )
 
 // AgentGoal represents a high-level objective assigned to an agent, executed
@@ -49,4 +54,7 @@ type CreateGoalRequest struct {
 	GoalText  string     `json:"goal_text" validate:"required,min=3"`
 	SessionID *uuid.UUID `json:"session_id,omitempty"`
 	MaxIter   int        `json:"max_iter,omitempty"`
+	// StartedBy is the user who set the goal (from the request, never the
+	// body): the goal's task in the Tasks menu is theirs.
+	StartedBy *uuid.UUID `json:"-"`
 }

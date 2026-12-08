@@ -21,6 +21,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/marketingemail"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/orgroute"
@@ -44,7 +45,14 @@ type Runner struct {
 	marketingEmail marketingemail.Runner
 	parser         cron.Parser
 	logger         *zap.Logger
+	// runNowWait is how long Run now waits for a run to finish before
+	// answering that it is still going (it carries on in the background).
+	runNowWait time.Duration
 }
+
+// RunNowWait is how long a manual run is waited for before Run now answers
+// that it is still running. Under the 30s request deadline on purpose.
+const RunNowWait = 20 * time.Second
 
 // NewRunner wires the Runner. blogSvc / multiAgents may be nil — tasks of
 // those types will be skipped with a clear warning rather than crashing.
@@ -64,8 +72,9 @@ func NewRunner(
 		multiAgents: multiAgents,
 		// Standard 5-field cron spec ("0 9 * * 1") is what users know from
 		// crontabs; the library also supports descriptors like @daily.
-		parser: cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor),
-		logger: logger,
+		parser:     cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor),
+		logger:     logger,
+		runNowWait: RunNowWait,
 	}
 }
 
@@ -213,6 +222,12 @@ func (r *Runner) runOne(ctx context.Context, t model.ScheduledTask) {
 // tick, without claiming the task or moving next_run_at / status. Operators
 // use this from the panel to test a schedule without waiting for the next
 // tick or burning a one-shot.
+//
+// The run is not tied to the request: it carries on in the background
+// (stoppable from Tasks) and RunNow waits up to runNowWait for it. A run
+// still going is returned with status "running" and its job id; its record
+// is written when it finishes. Before, the run used the request's context
+// and anything slower than the 30s request deadline was cut off.
 func (r *Runner) RunNow(ctx context.Context, t model.ScheduledTask) (*model.ScheduledTaskRun, error) {
 	log := r.logger.With(
 		zap.String("task_id", t.ID.String()),
@@ -221,31 +236,94 @@ func (r *Runner) RunNow(ctx context.Context, t model.ScheduledTask) (*model.Sche
 	)
 	log.Info("scheduler: manual run-once")
 
-	runRec, dispatchErr := r.execute(ctx, t, log)
-	if err := r.repo.CreateRun(ctx, runRec); err != nil {
-		return runRec, fmt.Errorf("persist run: %w", err)
+	runRec := newRunRecord(t)
+	type outcome struct{ err error }
+	done := make(chan outcome, 1)
+	// Keeps the request's values (org, user, usage event) but not its
+	// cancellation or deadline.
+	bg := context.WithoutCancel(ctx)
+	started := make(chan struct{})
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Error("scheduler: manual run panicked", zap.Any("panic", rec), zap.Stack("stack"))
+				done <- outcome{err: fmt.Errorf("scheduler: run panicked: %v", rec)}
+			}
+		}()
+		dispatchErr := r.executeInto(bg, t, runRec, log, started)
+		if err := r.repo.CreateRun(bg, runRec); err != nil {
+			log.Error("scheduler: persist run failed", zap.Error(err))
+			if dispatchErr == nil {
+				dispatchErr = fmt.Errorf("persist run: %w", err)
+			}
+		}
+		// Count the run for history, but leave cadence alone — a manual test
+		// must not skip the next cron fire or mark a one-shot completed.
+		if err := r.repo.IncrementRunCount(bg, t.ID); err != nil {
+			log.Error("scheduler: increment run count failed", zap.Error(err))
+		}
+		done <- outcome{err: dispatchErr}
+	}()
+
+	wait := time.NewTimer(r.runNowWait)
+	defer wait.Stop()
+	select {
+	case o := <-done:
+		return runRec, o.err
+	case <-wait.C:
+		<-started // the record's job id is set before dispatch begins
+		log.Info("scheduler: manual run still going; carrying on in the background")
+		return snapshotRunning(runRec), nil
 	}
-	// Count the run for history, but leave cadence alone — a manual test must
-	// not skip the next cron fire or mark a one-shot completed.
-	if err := r.repo.IncrementRunCount(ctx, t.ID); err != nil {
-		log.Error("scheduler: increment run count failed", zap.Error(err))
+}
+
+// snapshotRunning is what Run now answers for a run still going.
+func snapshotRunning(rec *model.ScheduledTaskRun) *model.ScheduledTaskRun {
+	return &model.ScheduledTaskRun{
+		ID:              rec.ID,
+		ScheduledTaskID: rec.ScheduledTaskID,
+		Status:          "running",
+		StartedAt:       rec.StartedAt,
+		JobID:           rec.JobID,
 	}
-	if dispatchErr != nil {
-		return runRec, dispatchErr
+}
+
+func newRunRecord(t model.ScheduledTask) *model.ScheduledTaskRun {
+	started := time.Now()
+	return &model.ScheduledTaskRun{
+		ID:              uuid.New(),
+		ScheduledTaskID: t.ID,
+		Status:          "running",
+		StartedAt:       &started,
 	}
-	return runRec, nil
 }
 
 // execute dispatches one scheduled task and returns the finished run record.
 // Callers own persistence and schedule advancement.
 func (r *Runner) execute(ctx context.Context, t model.ScheduledTask, log *zap.Logger) (*model.ScheduledTaskRun, error) {
-	runRec := &model.ScheduledTaskRun{
-		ID:              uuid.New(),
-		ScheduledTaskID: t.ID,
-		Status:          "running",
+	runRec := newRunRecord(t)
+	err := r.executeInto(ctx, t, runRec, log, nil)
+	return runRec, err
+}
+
+// executeInto dispatches t, filling runRec. started (optional) is closed
+// once runRec.JobID is set, before the dispatch itself.
+//
+// Every run is a job in the Tasks menu:
+//   - work the scheduler waits for (an agent, multi-agent, career runs) runs
+//     under jobs.Track, so Stop cancels it;
+//   - an article or marketing email is only queued here; its job is linked
+//     to that run and follows it (status, Stop and Pause come from the
+//     specialist);
+//   - a workflow run records its own job in the workflow service.
+func (r *Runner) executeInto(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun, log *zap.Logger, started chan<- struct{}) error {
+	signal := func() {
+		if started != nil {
+			close(started)
+			started = nil
+		}
 	}
-	started := time.Now()
-	runRec.StartedAt = &started
+	defer signal()
 
 	// Every model call a schedule makes is the org's: tagged so it gets the
 	// org's access check and counts toward its allowance (career apply
@@ -254,24 +332,38 @@ func (r *Runner) execute(ctx context.Context, t model.ScheduledTask, log *zap.Lo
 		ctx = orgroute.WithOrg(ctx, t.OrgID)
 	}
 
+	spec := scheduleJob(t)
 	var err error
 	switch {
 	case isBlogTask(t):
-		err = r.dispatchBlog(ctx, t, runRec)
+		jctx, id := jobs.Start(ctx, spec)
+		runRec.JobID = &id
+		signal()
+		var runID uuid.UUID
+		if runID, err = r.dispatchBlog(jctx, t, runRec); err != nil {
+			jobs.Fail(id, err.Error())
+		} else {
+			jobs.Link(id, model.BuiltinArticleWriter, &runID)
+		}
 	case isMarketingEmailTask(t):
-		err = r.dispatchMarketingEmail(ctx, t, runRec)
-	case t.TaskType == "career_scan":
-		err = r.dispatchCareerScan(ctx, t)
-	case t.TaskType == "career_apply":
-		err = r.dispatchCareerApply(ctx, t)
+		jctx, id := jobs.Start(ctx, spec)
+		runRec.JobID = &id
+		signal()
+		var runID uuid.UUID
+		if runID, err = r.dispatchMarketingEmail(jctx, t, runRec); err != nil {
+			jobs.Fail(id, err.Error())
+		} else {
+			jobs.Link(id, model.BuiltinMarketingEmailWriter, &runID)
+		}
 	case t.TaskType == "workflow" && t.WorkflowID != nil:
+		signal()
 		err = r.dispatchWorkflow(ctx, t, runRec)
-	case t.TaskType == "multi_agent":
-		err = r.dispatchMultiAgent(ctx, t, runRec)
-	case t.TaskType == "agent" && t.AgentID != nil:
-		err = r.dispatchAgent(ctx, t, runRec)
 	default:
-		err = fmt.Errorf("scheduler: task %q has no dispatchable target", t.Name)
+		jctx, id, finish := jobs.Track(ctx, spec)
+		runRec.JobID = &id
+		signal()
+		err = r.dispatchSync(jctx, t, runRec)
+		finish(err, nil)
 	}
 
 	completed := time.Now()
@@ -281,10 +373,47 @@ func (r *Runner) execute(ctx context.Context, t model.ScheduledTask, log *zap.Lo
 		runRec.Status = "failed"
 		runRec.ErrorMessage = &msg
 		log.Error("scheduler: task failed", zap.Error(err))
-		return runRec, err
+		return err
 	}
 	runRec.Status = "completed"
-	return runRec, nil
+	return nil
+}
+
+// dispatchSync runs the schedule types the scheduler waits for.
+func (r *Runner) dispatchSync(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) error {
+	switch {
+	case t.TaskType == "career_scan":
+		return r.dispatchCareerScan(ctx, t)
+	case t.TaskType == "career_apply":
+		return r.dispatchCareerApply(ctx, t)
+	case t.TaskType == "multi_agent":
+		return r.dispatchMultiAgent(ctx, t, runRec)
+	case t.TaskType == "agent" && t.AgentID != nil:
+		return r.dispatchAgent(ctx, t, runRec)
+	}
+	return fmt.Errorf("scheduler: task %q has no dispatchable target", t.Name)
+}
+
+// scheduleJob describes a schedule's run for the Tasks menu. It belongs to
+// whoever created the schedule.
+func scheduleJob(t model.ScheduledTask) jobs.Spec {
+	title := strings.TrimSpace(t.Name)
+	if title == "" {
+		title = "Scheduled run"
+	}
+	return jobs.Spec{
+		OrgID:   t.OrgID,
+		UserID:  t.CreatedBy,
+		Title:   "Schedule: " + title,
+		Source:  "Schedules",
+		Type:    jobs.TypeScheduled,
+		AgentID: t.AgentID,
+		Input: map[string]any{
+			"scheduled_task_id": t.ID,
+			"schedule":          t.Name,
+			"task_type":         t.TaskType,
+		},
+	}
 }
 
 // errTaskMisconfigured marks a failure that no amount of waiting will fix: the
@@ -366,19 +495,22 @@ func (r *Runner) computeNextRun(t model.ScheduledTask) (*time.Time, error) {
 
 // dispatch helpers.
 
-func (r *Runner) dispatchBlog(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) error {
+func (r *Runner) dispatchBlog(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) (uuid.UUID, error) {
 	req, err := blogRequestFromInput(t.InputJSON)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	// A schedule pointed at a writer agent — the Article Writer or a clone of
 	// it — runs as that agent, with its model, style and keywords.
 	if t.AgentID != nil && req.AgentID == nil {
 		req.AgentID = t.AgentID
 	}
+	if r.blogSvc == nil {
+		return uuid.Nil, fmt.Errorf("scheduler: article writer is not configured")
+	}
 	run, err := r.blogSvc.Generate(ctx, t.OrgID, t.CreatedBy, "schedule", req)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	runRec.WorkflowRunID = nil
 	// Stash the blog run ID in Output so the ScheduledTaskRun is traceable.
@@ -386,20 +518,20 @@ func (r *Runner) dispatchBlog(ctx context.Context, t model.ScheduledTask, runRec
 	// the pipeline produces later is not knowable here.
 	out := fmt.Sprintf(`{"blog_run_id":%q}`, run.ID.String())
 	runRec.Output = &out
-	return nil
+	return run.ID, nil
 }
 
-func (r *Runner) dispatchMarketingEmail(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) error {
+func (r *Runner) dispatchMarketingEmail(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) (uuid.UUID, error) {
 	if r.marketingEmail == nil {
-		return fmt.Errorf("scheduler: marketing email writer is not configured")
+		return uuid.Nil, fmt.Errorf("scheduler: marketing email writer is not configured")
 	}
 	values, err := stringMapFromInput(t.InputJSON)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errTaskMisconfigured, err)
+		return uuid.Nil, fmt.Errorf("%w: %v", errTaskMisconfigured, err)
 	}
 	brief := marketingemail.BriefFromValues(values)
 	if strings.TrimSpace(brief.Brief) == "" {
-		return fmt.Errorf("%w: this email schedule has no brief — edit it and resume", errTaskMisconfigured)
+		return uuid.Nil, fmt.Errorf("%w: this email schedule has no brief — edit it and resume", errTaskMisconfigured)
 	}
 	userID := uuid.Nil
 	if t.CreatedBy != nil {
@@ -416,11 +548,11 @@ func (r *Runner) dispatchMarketingEmail(ctx context.Context, t model.ScheduledTa
 		Brief:   brief,
 	})
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	out := fmt.Sprintf(`{"marketing_email_run_id":%q}`, runID.String())
 	runRec.Output = &out
-	return nil
+	return runID, nil
 }
 
 func (r *Runner) dispatchWorkflow(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) error {
