@@ -113,10 +113,22 @@ export async function updateTask(
 }
 
 /**
- * Delete a task by its ID.
+ * Delete a task by its ID. A running or paused agent is stopped first.
  */
 export async function deleteTask(id: string): Promise<void> {
   await apiClient.delete(`/tasks/${id}`);
+}
+
+/**
+ * Pause, resume or stop the task's running agent. Answers with the task as it
+ * is now (its last_run_status and controls updated).
+ */
+export async function controlTask(
+  id: string,
+  action: "pause" | "resume" | "stop"
+): Promise<Task> {
+  const { data } = await apiClient.post<Task>(`/tasks/${id}/${action}`);
+  return data;
 }
 
 /**

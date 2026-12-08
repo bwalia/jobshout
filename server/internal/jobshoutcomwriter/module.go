@@ -40,7 +40,7 @@ var DefaultFocus = []string{
 
 // Module is the JobShout.com Content Writer specialist.
 func Module(w Writer) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:   model.BuiltinJobShoutComWriter,
 		Label:     model.AgentNameJobShoutComWriter,
 		Icon:      "newspaper",
@@ -57,6 +57,16 @@ func Module(w Writer) agentmodule.Module {
 			}
 		},
 	}
+	// Stop from the Tasks page, when the service behind w can cancel.
+	if c, ok := w.(interface {
+		Cancel(ctx context.Context, orgID, id uuid.UUID) (*model.BlogRun, error)
+	}); ok {
+		m.Cancel = func(ctx context.Context, orgID, runID uuid.UUID) error {
+			_, err := c.Cancel(ctx, orgID, runID)
+			return err
+		}
+	}
+	return m
 }
 
 func schema() agentschema.Schema {

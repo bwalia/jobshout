@@ -54,6 +54,11 @@ type Module struct {
 
 	// Ready is a live check for this org. Never return secrets. Nil is fine.
 	Ready func(ctx context.Context, orgID uuid.UUID) []Issue
+
+	// Cancel stops a run this specialist launched: runID is the one Launch
+	// returned (the task's metadata run_id). It backs Stop on the Tasks page.
+	// Nil means the specialist's runs can't be stopped from there.
+	Cancel func(ctx context.Context, orgID, runID uuid.UUID) error
 }
 
 // Requirement is a static dependency the specialist needs on the destination.

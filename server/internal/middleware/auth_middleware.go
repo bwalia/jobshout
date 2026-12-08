@@ -67,3 +67,10 @@ func respondUnauthorized(w http.ResponseWriter, msg string) {
 	w.WriteHeader(http.StatusUnauthorized)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
+
+// GetRole extracts the caller's role ("admin", "member", ...) from the request
+// context; empty when the token carried none.
+func GetRole(ctx context.Context) string {
+	val, _ := ctx.Value(ContextKeyRole).(string)
+	return val
+}

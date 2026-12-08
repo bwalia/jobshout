@@ -19,6 +19,7 @@ import (
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/modelselect"
+	"github.com/jobshout/server/internal/runcontrol"
 	"github.com/jobshout/server/internal/tools"
 )
 
@@ -287,6 +288,11 @@ func (e *Executor) Run(
 		"agent_name": agent.Name,
 	})
 
+	// A run a person paused continues from its checkpoint, not from the start.
+	if cp := runcontrol.ResumeFrom(ctx); cp != nil {
+		return e.resumeCheckpoint(ctx, execID, agent, cp, log)
+	}
+
 	// The LLM client is resolved further down, once the tool set is known:
 	// auto-selection needs to know whether this run requires native
 	// tool-calling before it can rule models in or out.
@@ -419,6 +425,9 @@ func (e *Executor) Run(
 func (e *Executor) reactLoop(ctx context.Context, st *reactLoopState) Result {
 	for iteration := st.iteration + 1; iteration <= MaxIterations; iteration++ {
 		st.log.Info("ReAct iteration", zap.Int("iteration", iteration))
+		if res, stop := e.honourControl(ctx, st, iteration); stop {
+			return res
+		}
 
 		if err := e.costCapExceeded(ctx, st.provider, st.modelName,
 			st.inputTokens, st.outputTokens, st.runStart); err != nil {
@@ -747,6 +756,9 @@ func buildToolDefs(reg *tools.Registry) ([]llm.ToolDef, bool) {
 func (e *Executor) nativeLoop(ctx context.Context, st *reactLoopState) Result {
 	for iteration := st.iteration + 1; iteration <= MaxIterations; iteration++ {
 		st.log.Info("native tool-calling iteration", zap.Int("iteration", iteration))
+		if res, stop := e.honourControl(ctx, st, iteration); stop {
+			return res
+		}
 
 		if err := e.costCapExceeded(ctx, st.provider, st.modelName,
 			st.inputTokens, st.outputTokens, st.runStart); err != nil {

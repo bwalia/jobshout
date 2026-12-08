@@ -44,7 +44,7 @@ const defaultVoice = "af_heart"
 //
 // All specialists are wired this way: own package, then one Register call.
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:  model.BuiltinVideoProducer,
 		Label:    model.AgentNameVideo,
 		Icon:     "clapperboard",
@@ -60,6 +60,16 @@ func Module(run Runner) agentmodule.Module {
 			}
 		},
 	}
+	// Stop from the Tasks page, when the service behind run can cancel.
+	if c, ok := run.(interface {
+		Cancel(ctx context.Context, orgID, id uuid.UUID) (*model.VideoRun, error)
+	}); ok {
+		m.Cancel = func(ctx context.Context, orgID, runID uuid.UUID) error {
+			_, err := c.Cancel(ctx, orgID, runID)
+			return err
+		}
+	}
+	return m
 }
 
 func schema() agentschema.Schema {

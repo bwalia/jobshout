@@ -9,6 +9,8 @@ import { TaskCardFace } from "@/components/kanban/TaskCard";
 import { TaskEditorDialog } from "@/components/task-manager/TaskEditorDialog";
 import { TaskDetailModal } from "@/components/kanban/TaskDetailModal";
 import { TaskProgressChip, TaskCountLabel } from "@/components/task-manager/TaskProgressChip";
+import { TaskControls } from "@/components/tasks/TaskControls";
+import { useTaskControls } from "@/lib/hooks/useTaskControls";
 import { agentHref } from "@/lib/agents/links";
 import { useAgents } from "@/lib/hooks/useAgents";
 import { useProjects } from "@/lib/hooks/useProjects";
@@ -26,7 +28,16 @@ type Layout = "board" | "list";
 type GroupBy = "status" | "agent" | "project";
 
 /** URL keys this view owns. Anything else on the URL is left alone. */
-const KEYS = ["q", "agent", "status", "priority", "failed", "group", "task", "run", "new"] as const;
+const KEYS = ["q", "agent", "status", "state", "priority", "failed", "group", "task", "run", "new"] as const;
+
+/** The agent's state, from the task's newest run ("state" on the URL). */
+const RUN_STATES = [
+  { value: "running", label: "Running", match: ["queued", "running", "awaiting_approval"] },
+  { value: "paused", label: "Paused", match: ["paused"] },
+  { value: "stopped", label: "Stopped", match: ["stopped"] },
+  { value: "completed", label: "Completed", match: ["completed"] },
+  { value: "failed", label: "Failed", match: ["failed"] },
+] as const;
 
 const selectCls =
   "h-9 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -53,6 +64,7 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
   const projectFilter = lockedProjectId ?? params.get("project") ?? "";
   const agentFilter = params.get("agent") ?? "";
   const statusFilter = params.get("status") ?? "";
+  const stateFilter = params.get("state") ?? "";
   const priorityFilter = params.get("priority") ?? "";
   const failedOnly = params.get("failed") === "1";
   const group: GroupBy = (["agent", "project"] as const).includes(params.get("group") as "agent")
@@ -65,7 +77,9 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
   const [savedLayout, setSavedLayout] = useLocalState<Layout>("jobshout-tasks-layout", "board");
   const layout: Layout = params.get("view") === "tasks" ? "list" : savedLayout;
 
-  const { data: tasksResp, isLoading } = useAllTasks();
+  // Live: a run started, paused or stopped elsewhere shows without a refresh.
+  const { data: tasksResp, isLoading } = useAllTasks({}, { live: true });
+  const { run: controlTask, isPending: controlPending } = useTaskControls();
   const { data: agentsResp } = useAgents({ per_page: 100 });
   const { data: projectsResp } = useProjects({ per_page: 100 });
   const { failedTaskIds } = useRunFailures();
@@ -83,12 +97,16 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
       if (projectFilter && t.project_id !== projectFilter) return false;
       if (agentFilter === "none" ? t.assigned_agent_id : agentFilter && t.assigned_agent_id !== agentFilter) return false;
       if (statusFilter && t.status !== statusFilter) return false;
+      if (stateFilter) {
+        const state = RUN_STATES.find((r) => r.value === stateFilter);
+        if (state && !(state.match as readonly string[]).includes(t.last_run_status ?? "")) return false;
+      }
       if (priorityFilter && t.priority !== priorityFilter) return false;
       if (failedOnly && !failedTaskIds.has(t.id)) return false;
       if (needle && !`${t.title} ${t.description ?? ""}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [allTasks, q, projectFilter, agentFilter, statusFilter, priorityFilter, failedOnly, failedTaskIds]);
+  }, [allTasks, q, projectFilter, agentFilter, statusFilter, stateFilter, priorityFilter, failedOnly, failedTaskIds]);
 
   const [selected, setSelected] = useState<Task | null>(null);
   useEffect(() => {
@@ -114,9 +132,9 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
     router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
   }
 
-  const filtered = Boolean(q || agentFilter || statusFilter || priorityFilter || failedOnly || (!lockedProjectId && projectFilter));
+  const filtered = Boolean(q || agentFilter || statusFilter || stateFilter || priorityFilter || failedOnly || (!lockedProjectId && projectFilter));
   const clearFilters = () =>
-    setParams({ q: null, agent: null, status: null, priority: null, failed: null, ...(lockedProjectId ? {} : { project: null }) });
+    setParams({ q: null, agent: null, status: null, state: null, priority: null, failed: null, ...(lockedProjectId ? {} : { project: null }) });
 
   const columns: Column[] = useMemo(() => {
     if (group === "agent") {
@@ -197,6 +215,12 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
           <option value="">Any status</option>
           {STATUS_OPTIONS.map((s) => (
             <option key={s.value} value={s.value}>{s.label}</option>
+          ))}
+        </select>
+        <select aria-label="Agent state" value={stateFilter} onChange={(e) => setParams({ state: e.target.value || null })} className={selectCls}>
+          <option value="">Any agent state</option>
+          {RUN_STATES.map((r) => (
+            <option key={r.value} value={r.value}>{r.label}</option>
           ))}
         </select>
         <select aria-label="Priority" value={priorityFilter} onChange={(e) => setParams({ priority: e.target.value || null })} className={selectCls}>
@@ -310,6 +334,12 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
                           assigneeName={t.assigned_agent_id ? agentName.get(t.assigned_agent_id) : undefined}
                           onOpenDetail={openTask}
                         />
+                        <TaskControls
+                          task={t}
+                          pending={controlPending(t.id)}
+                          onAction={controlTask}
+                          className="justify-end px-1 pt-0.5"
+                        />
                       </li>
                     ))
                   )}
@@ -331,13 +361,16 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
                   <th scope="col" className="px-4 py-2.5 font-semibold">
                     <span className="sr-only">Result</span>
                   </th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-semibold">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               {columns.map((col) =>
                 col.tasks.length === 0 ? null : (
                   <tbody key={col.key} className="divide-y divide-border">
                     <tr className="bg-muted/20">
-                      <th scope="rowgroup" colSpan={7} className="px-4 py-1.5 text-xs font-semibold text-muted-foreground">
+                      <th scope="rowgroup" colSpan={8} className="px-4 py-1.5 text-xs font-semibold text-muted-foreground">
                         {col.label} · {col.tasks.length}
                       </th>
                     </tr>
@@ -411,6 +444,14 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <TaskControls
+                            task={t}
+                            pending={controlPending(t.id)}
+                            onAction={controlTask}
+                            className="justify-end"
+                          />
                         </td>
                       </tr>
                     ))}

@@ -18,7 +18,7 @@ type TaskRun struct {
 	AgentID       uuid.UUID      `json:"agent_id"`
 	OrgID         uuid.UUID      `json:"org_id"`
 	ExecutionID   *uuid.UUID     `json:"execution_id"`
-	Status        string         `json:"status"` // queued|running|awaiting_approval|completed|failed
+	Status        string         `json:"status"` // queued|running|awaiting_approval|paused|stopped|completed|failed
 	Prompt        string         `json:"prompt"`
 	Engine        *string        `json:"engine"`
 	ModelProvider *string        `json:"model_provider"`
@@ -37,10 +37,16 @@ type TaskRun struct {
 	// PendingApprovalID is the approval the run waits on while Status is
 	// awaiting_approval (decide it via POST /approvals/{id}/decide); nil otherwise.
 	PendingApprovalID *uuid.UUID `json:"pending_approval_id"`
-	StartedAt         *time.Time `json:"started_at"`
-	CompletedAt       *time.Time `json:"completed_at"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	// ControlRequested is a person's pending "pause" or "stop" that the running
+	// loop has not acted on yet; nil when there is none.
+	ControlRequested *string    `json:"control_requested,omitempty"`
+	PausedAt         *time.Time `json:"paused_at,omitempty"`
+	StoppedAt        *time.Time `json:"stopped_at,omitempty"`
+	StoppedBy        *uuid.UUID `json:"stopped_by,omitempty"`
+	StartedAt        *time.Time `json:"started_at"`
+	CompletedAt      *time.Time `json:"completed_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // TaskRun status values (mirror the CHECK constraint, widened in migration 000062).
@@ -52,7 +58,22 @@ const (
 	// TaskRunStatusAwaitingApproval: the run paused on a gated tool and waits
 	// for a human decision on PendingApprovalID. Not terminal.
 	TaskRunStatusAwaitingApproval = "awaiting_approval"
+	// TaskRunStatusPaused: a person paused the run; its checkpoint is saved and
+	// Resume continues from it. Not terminal.
+	TaskRunStatusPaused = "paused"
+	// TaskRunStatusStopped: a person stopped the run. Terminal, never retried.
+	TaskRunStatusStopped = "stopped"
 )
+
+// IsActiveRunStatus reports whether a run in this status can still change on
+// its own or be resumed: everything except completed, failed and stopped.
+func IsActiveRunStatus(status string) bool {
+	switch status {
+	case TaskRunStatusQueued, TaskRunStatusRunning, TaskRunStatusAwaitingApproval, TaskRunStatusPaused:
+		return true
+	}
+	return false
+}
 
 // CreateTaskRunRequest is the body of POST /api/v1/tasks/{taskID}/run. Every
 // field is an override: with an empty body the run uses the task's assigned

@@ -14,6 +14,7 @@ import (
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/runcontrol"
 	"github.com/jobshout/server/internal/tools"
 )
 
@@ -40,6 +41,8 @@ type TaskRunService interface {
 	// launched it, if any: used when a run paused for approval resumes
 	// (running) and when the resume ends (completed, failed, or paused again).
 	SyncFromExecution(ctx context.Context, exec *model.AgentExecution) error
+
+	TaskRunControl
 }
 
 type taskRunService struct {
@@ -49,6 +52,10 @@ type taskRunService struct {
 	agentRepo   repository.AgentRepository
 	execSvc     ExecutionService
 	logger      *zap.Logger
+	// live holds the cancel func of each run executing in this process, so a
+	// Stop served here aborts the in-flight model call at once. A run on
+	// another replica sees the stop at its next iteration (PollControl).
+	live liveRuns
 }
 
 func NewTaskRunService(
@@ -130,7 +137,7 @@ func (s *taskRunService) CreateRun(ctx context.Context, taskID uuid.UUID, req mo
 	// must not block for the whole agent run (it can take minutes and would trip
 	// the client's timeout). A detached context keeps the run alive past the
 	// request. The Task Manager polls GetRun for progress.
-	go s.execute(tools.WithOrg(context.Background(), run.OrgID), run, agentID)
+	go s.execute(tools.WithOrg(context.Background(), run.OrgID), run, agentID, nil)
 
 	s.logger.Info("task run queued",
 		zap.String("run_id", run.ID.String()),
@@ -140,16 +147,42 @@ func (s *taskRunService) CreateRun(ctx context.Context, taskID uuid.UUID, req mo
 	return run, nil
 }
 
-// execute drives one queued run to a terminal state. It runs in its own
-// goroutine with a detached context; every failure path writes a terminal run
-// row so a run is never left stuck as "running".
-func (s *taskRunService) execute(ctx context.Context, run *model.TaskRun, agentID uuid.UUID) {
+// execute drives one queued run to a terminal state, or to paused. It runs in
+// its own goroutine with a detached context; every failure path writes a
+// terminal run row so a run is never left stuck as "running". resumeFrom is
+// the checkpoint of a paused run being resumed, nil for a fresh run.
+func (s *taskRunService) execute(ctx context.Context, run *model.TaskRun, agentID uuid.UUID, resumeFrom []byte) {
+	ctx, cancel := context.WithCancel(ctx)
+	s.live.add(run.ID, cancel)
+	defer func() {
+		s.live.remove(run.ID)
+		cancel()
+	}()
+
 	now := time.Now()
 	run.Status = model.TaskRunStatusRunning
-	run.StartedAt = &now
+	if run.StartedAt == nil {
+		run.StartedAt = &now
+	}
 	if err := s.runRepo.Update(ctx, run); err != nil {
 		s.logger.Warn("failed to mark task run running", zap.String("run_id", run.ID.String()), zap.Error(err))
 	}
+	if run.Status == model.TaskRunStatusStopped {
+		return // stopped while queued
+	}
+
+	// Earlier segments of a resumed run: the new execution meters only itself.
+	prior := struct {
+		tokens  int
+		cost    float64
+		latency int
+	}{run.TotalTokens, run.CostUSD, run.LatencyMs}
+
+	ctx = runcontrol.With(ctx, runcontrol.Hooks{
+		Poll:           s.pollControl(run.ID),
+		SaveCheckpoint: func(ctx context.Context, state []byte) error { return s.runRepo.SaveCheckpoint(ctx, run.ID, state) },
+		ResumeFrom:     resumeFrom,
+	})
 
 	// Link every LLM call of the execution to this task run and its task;
 	// the executor's own trace label inherits both.
@@ -162,6 +195,8 @@ func (s *taskRunService) execute(ctx context.Context, run *model.TaskRun, agentI
 		SkillSlugs:     run.SkillSlugs,
 	})
 
+	// Persist with a context the Stop did not cancel.
+	ctx = context.WithoutCancel(ctx)
 	if err != nil {
 		completedAt := time.Now()
 		run.CompletedAt = &completedAt
@@ -173,7 +208,40 @@ func (s *taskRunService) execute(ctx context.Context, run *model.TaskRun, agentI
 	}
 
 	applyExecution(run, exec)
+	run.TotalTokens += prior.tokens
+	run.CostUSD += prior.cost
+	run.LatencyMs += prior.latency
+	switch {
+	case exec.ErrorMessage != nil && *exec.ErrorMessage == runcontrol.ErrPaused.Error():
+		run.Status = model.TaskRunStatusPaused
+		run.ErrorMessage = nil
+		run.CompletedAt = nil
+	case exec.ErrorMessage != nil && *exec.ErrorMessage == runcontrol.ErrStopped.Error():
+		// Normally already stopped by StopRun; the guarded Update keeps it so.
+		run.Status = model.TaskRunStatusStopped
+	}
 	s.finalize(ctx, run)
+}
+
+// pollControl is the run's between-iterations check. A read error never
+// interrupts the run: it reads as "no request".
+func (s *taskRunService) pollControl(runID uuid.UUID) func(context.Context) runcontrol.Signal {
+	return func(ctx context.Context) runcontrol.Signal {
+		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		signal, status, err := s.runRepo.PollControl(pctx, runID)
+		if err != nil {
+			s.logger.Warn("task run control poll failed", zap.String("run_id", runID.String()), zap.Error(err))
+			return runcontrol.None
+		}
+		if status == model.TaskRunStatusStopped || signal == string(runcontrol.Stop) {
+			return runcontrol.Stop
+		}
+		if signal == string(runcontrol.Pause) {
+			return runcontrol.Pause
+		}
+		return runcontrol.None
+	}
 }
 
 // applyExecution mirrors the execution's summary onto the run so the runs list
@@ -247,10 +315,14 @@ func (s *taskRunService) finalize(ctx context.Context, run *model.TaskRun) {
 // not pretend the work is finished.
 func boardStatusForRun(runStatus string) (taskStatus string, ok bool) {
 	switch runStatus {
-	case model.TaskRunStatusQueued, model.TaskRunStatusRunning, model.TaskRunStatusAwaitingApproval:
+	case model.TaskRunStatusQueued, model.TaskRunStatusRunning, model.TaskRunStatusAwaitingApproval,
+		model.TaskRunStatusPaused:
 		return "in_progress", true
 	case model.TaskRunStatusCompleted:
 		return "done", true
+	case model.TaskRunStatusStopped:
+		// Stopped work is not done: back to To Do, ready to run again.
+		return "todo", true
 	default:
 		return "", false
 	}
@@ -261,7 +333,7 @@ func (s *taskRunService) syncBoardStatus(ctx context.Context, taskID uuid.UUID, 
 	if !ok {
 		return
 	}
-	if status == "done" {
+	if status == "done" || status == "todo" {
 		active, err := s.runRepo.CountActiveByTask(ctx, taskID)
 		if err != nil {
 			s.logger.Warn("failed to count active task runs before done sync",

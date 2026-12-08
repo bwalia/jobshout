@@ -22,7 +22,7 @@ type Writer interface {
 //
 // All specialists are wired this way: own package, then one Register call.
 func Module(w Writer) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:  model.BuiltinArticleWriter,
 		Label:    "Article Writer",
 		Icon:     "newspaper",
@@ -38,6 +38,16 @@ func Module(w Writer) agentmodule.Module {
 			}
 		},
 	}
+	// Stop from the Tasks page, when the service behind w can cancel.
+	if c, ok := w.(interface {
+		Cancel(ctx context.Context, orgID, id uuid.UUID) (*model.BlogRun, error)
+	}); ok {
+		m.Cancel = func(ctx context.Context, orgID, runID uuid.UUID) error {
+			_, err := c.Cancel(ctx, orgID, runID)
+			return err
+		}
+	}
+	return m
 }
 
 func schema() agentschema.Schema {

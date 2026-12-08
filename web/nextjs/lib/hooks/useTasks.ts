@@ -74,7 +74,8 @@ export function useProjectTasks(
 
 /** Org-wide task list, walking pages so boards are not silently truncated. */
 export function useAllTasks(
-  params: TaskListParams = {}
+  params: TaskListParams = {},
+  { live = false }: { live?: boolean } = {}
 ): UseQueryResult<PaginatedResponse<Task>> {
   return useQuery({
     queryKey: [...taskKeys.lists(), "all", params],
@@ -82,6 +83,17 @@ export function useAllTasks(
       fetchAllTaskPages((page, perPage) =>
         getTasks({ ...params, page, per_page: perPage })
       ),
+    // live: poll while the tab is visible, so runs that start, pause or stop
+    // show without a refresh. Faster while any agent is working.
+    refetchInterval: live
+      ? (query) =>
+          query.state.data?.data.some((t) =>
+            ["queued", "running", "awaiting_approval"].includes(t.last_run_status ?? "")
+          )
+            ? 4_000
+            : 15_000
+      : false,
+    refetchIntervalInBackground: false,
   });
 }
 

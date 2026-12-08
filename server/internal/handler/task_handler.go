@@ -19,6 +19,18 @@ type TaskHandler struct {
 	svc      service.TaskService
 	launch   *tasklaunch.Service
 	validate *validator.Validate
+	// controls fills each task's allowed actions (pause/resume/stop/delete)
+	// on list and get; nil leaves them empty.
+	controls *TaskControlHandler
+}
+
+// SetControls makes list and get answers carry each task's controls.
+func (h *TaskHandler) SetControls(c *TaskControlHandler) { h.controls = c }
+
+func (h *TaskHandler) decorate(r *http.Request, tasks []model.Task) {
+	if h.controls != nil {
+		h.controls.Decorate(r, tasks)
+	}
 }
 
 func NewTaskHandler(svc service.TaskService, launch *tasklaunch.Service) *TaskHandler {
@@ -125,7 +137,9 @@ func (h *TaskHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to get task")
 		return
 	}
-	RespondJSON(w, http.StatusOK, task)
+	one := []model.Task{*task}
+	h.decorate(r, one)
+	RespondJSON(w, http.StatusOK, one[0])
 }
 
 func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +171,7 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 			RespondError(w, http.StatusInternalServerError, "failed to list tasks")
 			return
 		}
+		h.decorate(r, result.Data)
 		RespondJSON(w, http.StatusOK, result)
 		return
 	}
@@ -172,6 +187,7 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "failed to list tasks")
 		return
 	}
+	h.decorate(r, result.Data)
 	RespondJSON(w, http.StatusOK, result)
 }
 
@@ -242,19 +258,6 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	RespondJSON(w, http.StatusOK, task)
-}
-
-func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "taskID"))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid task ID")
-		return
-	}
-	if err := h.svc.Delete(r.Context(), id); err != nil {
-		RespondError(w, http.StatusInternalServerError, "failed to delete task")
-		return
-	}
-	RespondJSON(w, http.StatusNoContent, nil)
 }
 
 func (h *TaskHandler) Transition(w http.ResponseWriter, r *http.Request) {

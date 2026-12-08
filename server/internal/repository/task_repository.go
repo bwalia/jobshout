@@ -44,12 +44,13 @@ const taskSelectColumns = `
 	t.id, t.project_id, t.parent_id, t.title, t.description, t.status, t.priority,
 	t.assigned_agent_id, t.assigned_user_id, t.story_points, t.due_date, t.position,
 	t.created_by, t.metadata, t.created_at, t.updated_at, t.completed_at,
-	lr.id, lr.status, COALESCE(lr.completed_at, lr.created_at)`
+	lr.id, lr.status, COALESCE(lr.completed_at, lr.created_at),
+	lr.control_requested, lr.requested_by`
 
 const taskFrom = `
 	tasks t
 	LEFT JOIN LATERAL (
-		SELECT id, status, completed_at, created_at
+		SELECT id, status, completed_at, created_at, control_requested, requested_by
 		FROM task_runs
 		WHERE task_id = t.id
 		ORDER BY created_at DESC
@@ -369,6 +370,7 @@ func scanTask(row pgx.Row) (*model.Task, error) {
 		&t.StoryPoints, &t.DueDate, &t.Position, &t.CreatedBy, &metaRaw,
 		&t.CreatedAt, &t.UpdatedAt, &t.CompletedAt,
 		&t.LastRunID, &t.LastRunStatus, &t.LastRunAt,
+		&t.LastRunControl, &t.LastRunRequestedBy,
 	); err != nil {
 		return nil, err
 	}

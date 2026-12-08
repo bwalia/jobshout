@@ -20,6 +20,8 @@ import { agentHref } from "@/lib/agents/links";
 import { taskResultHref } from "@/lib/run-links";
 import type { Priority } from "@/lib/types/common";
 import type { Task } from "@/lib/types/project";
+import { TaskControls } from "@/components/tasks/TaskControls";
+import { useTaskControls } from "@/lib/hooks/useTaskControls";
 
 function PriorityIcon({ priority }: { priority: Priority }) {
   const className = "h-3.5 w-3.5";
@@ -239,6 +241,7 @@ function SortableTaskCard({
     transition,
     isDragging,
   } = useSortable({ id: task.id });
+  const { run, isPending } = useTaskControls();
 
   return (
     <div
@@ -247,16 +250,20 @@ function SortableTaskCard({
         transform: CSS.Transform.toString(transform),
         transition,
       }}
-      className={cn("touch-none", isDragging && "z-50")}
-      {...attributes}
-      {...listeners}
+      className={cn(isDragging && "z-50")}
     >
-      <TaskCardFace
-        task={task}
-        assigneeName={assigneeName}
-        isDragging={isDragging}
-        onOpenDetail={onOpenDetail}
-      />
+      <div className="touch-none" {...attributes} {...listeners}>
+        <TaskCardFace
+          task={task}
+          assigneeName={assigneeName}
+          isDragging={isDragging}
+          onOpenDetail={onOpenDetail}
+        />
+      </div>
+      {/* Outside the drag handle, so pressing a button never starts a drag. */}
+      {!isDragging && (
+        <TaskControls task={task} pending={isPending(task.id)} onAction={run} className="justify-end px-1 pt-0.5" />
+      )}
     </div>
   );
 }

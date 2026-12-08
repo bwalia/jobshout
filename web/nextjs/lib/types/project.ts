@@ -28,6 +28,19 @@ export interface UpdateProjectRequest {
   due_date?: string | null;
 }
 
+/** A task's live state: the status of its newest run. */
+export type TaskRunStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "paused"
+  | "stopped"
+  | "completed"
+  | "failed";
+
+/** An action on the Tasks page. */
+export type TaskControl = "pause" | "resume" | "stop" | "delete";
+
 export interface Task {
   id: string;
   project_id: string;
@@ -46,7 +59,11 @@ export interface Task {
   updated_at: string;
   completed_at?: string | null;
   last_run_id?: string | null;
-  last_run_status?: "queued" | "running" | "completed" | "failed" | null;
+  last_run_status?: TaskRunStatus | null;
+  /** A pause or stop asked for but not yet acted on by the running agent. */
+  last_run_control?: "pause" | "stop" | null;
+  /** What the signed-in user may do to this task now, worked out by the server. */
+  controls?: TaskControl[];
   last_run_at?: string | null;
   metadata?: Record<string, unknown> | null;
   labels?: TaskLabel[];
