@@ -133,9 +133,9 @@ var Routes = map[string]Route{
 	// Research, mail, marketing, social
 	"POST /research":                        {FeatureResearch, "research_run", "", "", false},
 	"POST /mail/sync":                       {FeatureMail, "inbox_synced", "", "", false},
-	"POST /mail/threads/{threadID}/draft":   {FeatureMail, "email_drafted", "email", "threadID", false},
-	"POST /mail/drafts/{draftID}/approve":   {FeatureMail, "email_sent", "email", "draftID", false},
-	"POST /mail/drafts/{draftID}/reject":    {FeatureMail, "email_rejected", "email", "draftID", false},
+	"POST /mail/threads/{id}/draft":         {FeatureMail, "email_drafted", "email", "id", false},
+	"POST /mail/drafts/{id}/approve":        {FeatureMail, "email_sent", "email", "id", false},
+	"POST /mail/drafts/{id}/reject":         {FeatureMail, "email_rejected", "email", "id", false},
 	"POST /linkedin/posts/{postID}/publish": {FeatureSocial, "post_published", "post", "postID", false},
 	"POST /linkedin/posts/{postID}/redraft": {FeatureSocial, "post_redrafted", "post", "postID", false},
 

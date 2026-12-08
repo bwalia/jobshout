@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/agentmodule"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/seo"
@@ -274,7 +275,30 @@ func (s *seoService) start(run *model.SEORun, sitemapPath string) {
 	s.mu.Lock()
 	s.cancels[run.ID] = ex
 	s.mu.Unlock()
-	go s.execute(runCtx, run, sitemapPath, ex)
+	go func() {
+		// Its task's heartbeat: if this process dies mid-run, the run is
+		// failed (AbandonRun) rather than left "running".
+		defer jobs.LiveRun(model.BuiltinSEOAnalyst, run.ID)()
+		s.execute(runCtx, run, sitemapPath, ex)
+	}()
+}
+
+// AbandonRun fails a run left executing by a server that went away. A
+// paused or finished run is left alone.
+func (s *seoService) AbandonRun(ctx context.Context, runID, orgID uuid.UUID, reason string) error {
+	run, err := s.GetRun(ctx, runID, orgID)
+	if err != nil {
+		return err
+	}
+	ok, err := s.repo.SetStatusIf(ctx, runID, []string{"queued", "running"}, "failed")
+	if err != nil || !ok {
+		return err
+	}
+	now := time.Now()
+	run.Status = "failed"
+	run.CompletedAt = &now
+	run.ErrorMessage = &reason
+	return s.repo.Update(ctx, run)
 }
 
 // execute analyses run.Pages one by one and builds the report. A resumed run

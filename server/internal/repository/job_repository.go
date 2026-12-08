@@ -424,5 +424,31 @@ func (r *JobRepository) Finished(ctx context.Context, s jobs.Scope, since time.T
 
 func (r *JobRepository) Stale(ctx context.Context, before time.Time, limit int) ([]jobs.Job, error) {
 	return r.list(ctx, `WHERE j.status IN ('pending','running') AND j.deleted_at IS NULL AND j.updated_at < $1
+		AND j.heartbeat_at IS NULL
 		ORDER BY j.updated_at ASC LIMIT $2`, before, limit)
+}
+
+// Beat does not touch updated_at: a heartbeat is not news to show.
+func (r *JobRepository) Beat(ctx context.Context, id uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE jobs SET heartbeat_at = NOW()
+		WHERE id = $1 AND status IN ('pending','running') AND deleted_at IS NULL`, id)
+	if err != nil {
+		return fmt.Errorf("job_repo: beat: %w", err)
+	}
+	return nil
+}
+
+func (r *JobRepository) BeatRun(ctx context.Context, kind string, runID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE jobs SET heartbeat_at = NOW()
+		WHERE run_kind = $1 AND run_id = $2 AND status IN ('pending','running') AND deleted_at IS NULL`, kind, runID)
+	if err != nil {
+		return fmt.Errorf("job_repo: beat run: %w", err)
+	}
+	return nil
+}
+
+func (r *JobRepository) Orphaned(ctx context.Context, before time.Time, limit int) ([]jobs.Job, error) {
+	return r.list(ctx, `WHERE j.status IN ('pending','running') AND j.deleted_at IS NULL
+		AND j.heartbeat_at IS NOT NULL AND j.heartbeat_at < $1
+		ORDER BY j.heartbeat_at ASC LIMIT $2`, before, limit)
 }

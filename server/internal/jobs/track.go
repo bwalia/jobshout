@@ -82,10 +82,13 @@ func (t *Tracker) Track(ctx context.Context, s Spec) (context.Context, uuid.UUID
 
 	done := make(chan struct{})
 	go t.watch(wctx, id, cancel, done)
+	// Work that dies with this process is failed by the reconciler.
+	endLive := t.Live(id)
 
 	var once sync.Once
 	finish := func(err error, result any) {
 		once.Do(func() {
+			endLive()
 			close(done)
 			localMu.Lock()
 			delete(localWork, id)

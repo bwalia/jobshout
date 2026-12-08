@@ -17,8 +17,19 @@ type Reconciler struct {
 	// StaleAfter: a running or pending job with no update for this long is
 	// failed as timed out. Zero turns the sweep off.
 	StaleAfter time.Duration
-	now        func() time.Time
+	// OrphanAfter: a running or pending job whose heartbeat (Live) is older
+	// than this was left behind by a server that went away, and is failed.
+	// Zero turns the sweep off.
+	OrphanAfter time.Duration
+	now         func() time.Time
+	lastOrphans time.Time
 }
+
+// DefaultOrphanAfter is four missed heartbeats.
+const DefaultOrphanAfter = 2 * time.Minute
+
+// orphanSweepEvery spaces the orphan sweeps: heartbeats are 30s apart.
+const orphanSweepEvery = 20 * time.Second
 
 // NewReconciler returns a Reconciler that ticks every interval.
 func NewReconciler(store Store, logger *zap.Logger, interval, staleAfter time.Duration) *Reconciler {
@@ -28,7 +39,7 @@ func NewReconciler(store Store, logger *zap.Logger, interval, staleAfter time.Du
 	if interval <= 0 {
 		interval = 4 * time.Second
 	}
-	return &Reconciler{store: store, logger: logger, interval: interval, StaleAfter: staleAfter, now: time.Now}
+	return &Reconciler{store: store, logger: logger, interval: interval, StaleAfter: staleAfter, OrphanAfter: DefaultOrphanAfter, now: time.Now}
 }
 
 // Run ticks until ctx ends.
@@ -56,6 +67,45 @@ func (r *Reconciler) Tick(ctx context.Context) {
 		}
 	}
 	r.sweepStale(ctx)
+	if now := r.now(); now.Sub(r.lastOrphans) >= orphanSweepEvery {
+		r.lastOrphans = now
+		r.SweepOrphans(ctx)
+	}
+}
+
+// SweepOrphans fails the jobs whose work was left behind by a server that
+// went away: their heartbeat stopped. The run's own row is marked too, when
+// its driver can (Abandon), so the feature's page agrees with Tasks.
+func (r *Reconciler) SweepOrphans(ctx context.Context) {
+	if r.OrphanAfter <= 0 {
+		return
+	}
+	js, err := r.store.Orphaned(ctx, r.now().Add(-r.OrphanAfter), 100)
+	if err != nil {
+		r.logger.Debug("jobs: orphan list failed", zap.Error(err))
+		return
+	}
+	for i := range js {
+		j := &js[i]
+		if d, ok := LookupDriver(j.RunKind); ok && d.Abandon != nil && j.RunID != nil {
+			actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			if err := d.Abandon(actx, j, OrphanMessage); err != nil {
+				// The job is failed regardless: a run row that can't be
+				// written now must not keep the task "running" for ever.
+				r.logger.Warn("jobs: abandon run failed", zap.String("job_id", j.ID.String()),
+					zap.String("run_kind", j.RunKind), zap.Error(err))
+			}
+			cancel()
+		}
+		ok, err := r.store.SetStatus(ctx, j.ID, Change{
+			To: StatusFailed, From: []string{StatusRunning, StatusPending},
+			Error: OrphanMessage, Message: OrphanMessage,
+		})
+		if err == nil && ok {
+			r.logger.Info("jobs: failed a task left behind by a stopped server",
+				zap.String("job_id", j.ID.String()), zap.String("run_kind", j.RunKind))
+		}
+	}
 }
 
 func (r *Reconciler) sync(ctx context.Context, j *Job) {

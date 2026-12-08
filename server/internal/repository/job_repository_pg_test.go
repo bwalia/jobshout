@@ -30,6 +30,15 @@ func TestJobsPG(t *testing.T) {
 			t.Fatalf("migration 088 (pass %d): %v", i+1, err)
 		}
 	}
+	hb, err := os.ReadFile("../../migrations/000091_jobs_heartbeat.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := pool.Exec(ctx, string(hb)); err != nil {
+			t.Fatalf("migration 091 (pass %d): %v", i+1, err)
+		}
+	}
 
 	repo := NewJobRepository(pool)
 	org, user, task, agent := ids["org"], ids["user"], ids["task"], ids["agent"]
@@ -167,6 +176,50 @@ func TestJobsPG(t *testing.T) {
 		t.Fatalf("active linked: %+v", active)
 	}
 
+	// Heartbeats: a beaten job is judged by its heartbeat, not by the
+	// stale sweep; one whose heartbeat stopped is orphaned.
+	beaten := start(jobs.Spec{Title: "rolling servers"})
+	beatRun := uuid.New()
+	tr.Link(beaten, "linux_patch", &beatRun)
+	tr.Flush()
+	if err := repo.BeatRun(ctx, "linux_patch", beatRun); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET updated_at = NOW() - interval '3 hours' WHERE id = $1`, beaten); err != nil {
+		t.Fatal(err)
+	}
+	for _, sj := range must(repo.Stale(ctx, time.Now().Add(-time.Hour), 10)) {
+		if sj.ID == beaten {
+			t.Fatal("a job with a heartbeat is not judged by the stale sweep")
+		}
+	}
+	if orph, _ := repo.Orphaned(ctx, time.Now().Add(-time.Minute), 10); len(orph) != 0 {
+		t.Fatalf("a fresh heartbeat is not orphaned: %+v", orph)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET heartbeat_at = NOW() - interval '5 minutes' WHERE id = $1`, beaten); err != nil {
+		t.Fatal(err)
+	}
+	if orph, _ := repo.Orphaned(ctx, time.Now().Add(-2*time.Minute), 10); len(orph) != 1 || orph[0].ID != beaten {
+		t.Fatalf("orphaned: %+v", orph)
+	}
+	if err := repo.Beat(ctx, beaten); err != nil {
+		t.Fatal(err)
+	}
+	if orph, _ := repo.Orphaned(ctx, time.Now().Add(-2*time.Minute), 10); len(orph) != 0 {
+		t.Fatalf("beat again, not orphaned: %+v", orph)
+	}
+	tr.Complete(beaten, nil)
+	tr.Flush()
+	if err := repo.Beat(ctx, beaten); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET heartbeat_at = NOW() - interval '5 minutes' WHERE id = $1`, beaten); err != nil {
+		t.Fatal(err)
+	}
+	if orph, _ := repo.Orphaned(ctx, time.Now().Add(-2*time.Minute), 10); len(orph) != 0 {
+		t.Fatalf("a finished job is never orphaned: %+v", orph)
+	}
+
 	// Constraints.
 	if _, err := pool.Exec(ctx, `UPDATE jobs SET status = 'bogus' WHERE id = $1`, done); err == nil {
 		t.Fatal("status check allowed bogus")
@@ -174,4 +227,11 @@ func TestJobsPG(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE jobs SET progress = 101 WHERE id = $1`, done); err == nil {
 		t.Fatal("progress check allowed 101")
 	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

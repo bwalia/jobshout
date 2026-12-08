@@ -84,6 +84,8 @@ const (
 	TypeReport          = "report"
 	TypeScraping        = "scraping"
 	TypeScheduled       = "scheduled_run"
+	// TypeAction is a quick one-off action (publish, clone, sync).
+	TypeAction = "action"
 )
 
 // Job is one piece of work.
