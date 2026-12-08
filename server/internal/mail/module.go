@@ -25,6 +25,7 @@ type Launcher interface {
 // All specialists are wired this way: own package, then one Register call.
 func Module(svc Launcher) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:          costSteps,
 		Builtin:        model.BuiltinMail,
 		Label:          "Mail Agent",
 		Icon:           "mail",

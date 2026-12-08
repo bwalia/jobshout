@@ -23,6 +23,7 @@ type Runner interface {
 // All specialists are wired this way: own package, then one Register call.
 func Module(run Runner) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:   costSteps,
 		Builtin: model.BuiltinResearcher,
 		Label:   "Research Agent",
 		Icon:    "search",

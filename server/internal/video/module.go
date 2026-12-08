@@ -45,6 +45,7 @@ const defaultVoice = "af_heart"
 // All specialists are wired this way: own package, then one Register call.
 func Module(run Runner) agentmodule.Module {
 	m := agentmodule.Module{
+		Steps:    costSteps,
 		Builtin:  model.BuiltinVideoProducer,
 		Label:    model.AgentNameVideo,
 		Icon:     "clapperboard",

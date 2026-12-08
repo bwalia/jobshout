@@ -192,6 +192,7 @@ def capabilities() -> dict:
         "motion": motion,
         "motion_model": config.VIDEO_LTX_MODEL if motion else "",
         "keyframe_model": config.VIDEO_KEYFRAME_MODEL,
+        "tts_model": config.VIDEO_TTS_MODEL if _exe(config.VIDEO_TTS_BIN) else "",
         "voices": VOICES,
         "default_voice": config.VIDEO_DEFAULT_VOICE,
         "max_shots": config.VIDEO_MAX_SHOTS,

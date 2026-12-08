@@ -23,6 +23,7 @@ type Writer interface {
 // All specialists are wired this way: own package, then one Register call.
 func Module(w Writer) agentmodule.Module {
 	m := agentmodule.Module{
+		Steps:    CostSteps,
 		Builtin:  model.BuiltinArticleWriter,
 		Label:    "Article Writer",
 		Icon:     "newspaper",

@@ -23,6 +23,7 @@ type Generator interface {
 // All specialists are wired this way: own package, then one Register call.
 func Module(gen Generator) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:    costSteps,
 		Builtin:  model.BuiltinImages,
 		Label:    "Image Generator",
 		Icon:     "image",

@@ -442,3 +442,21 @@ func firstNonEmptyString(vals ...string) string {
 	}
 	return ""
 }
+
+// ModelFor names the provider and model an image for source would be made
+// with now: the org's route for source while its provider is configured,
+// else the platform default.
+func (s *ImageService) ModelFor(ctx context.Context, orgID uuid.UUID, source string) (string, string) {
+	if !s.Enabled() {
+		return "", ""
+	}
+	provider, model := "", ""
+	if s.repo != nil && source != "" {
+		if routes, err := s.repo.Routes(ctx, orgID); err == nil {
+			if rt, ok := routes[source]; ok && s.HasProvider(rt.Provider) {
+				provider, model = rt.Provider, rt.Model
+			}
+		}
+	}
+	return s.router.Planned(provider, model)
+}

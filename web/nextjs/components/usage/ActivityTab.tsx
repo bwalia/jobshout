@@ -39,14 +39,17 @@ export function ActivityTab({
   showCost,
   features,
   emptyAction,
+  initialAgent,
 }: {
   query: UsageQuery;
   currency: Currency;
   showCost: boolean;
   features: string[];
   emptyAction: { href: string; label: string };
+  /** Opened from an agent's page: start filtered to that agent. */
+  initialAgent?: string;
 }) {
-  const [filters, setFilters] = useState<UsageEventFilters>({});
+  const [filters, setFilters] = useState<UsageEventFilters>(() => (initialAgent ? { agent: initialAgent } : {}));
   const [searchText, setSearchText] = useState("");
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -74,10 +77,12 @@ export function ActivityTab({
         .sort((a, b) => a.label.localeCompare(b.label)),
     [models.data]
   );
-  const agentOptions = useMemo(
-    () => (models.data?.by_agent ?? []).map((a) => ({ value: a.agent, label: a.agent })).sort((a, b) => a.label.localeCompare(b.label)),
-    [models.data]
-  );
+  const agentOptions = useMemo(() => {
+    const opts = (models.data?.by_agent ?? []).map((a) => ({ value: a.agent, label: a.agent }));
+    // An agent linked from its page may have no AI cost yet: still offer it.
+    if (filters.agent && !opts.some((o) => o.value === filters.agent)) opts.push({ value: filters.agent, label: filters.agent });
+    return opts.sort((a, b) => a.label.localeCompare(b.label));
+  }, [models.data, filters.agent]);
   const featureOptions = useMemo(() => features.map((f) => ({ value: f, label: f })), [features]);
 
   const set = (k: keyof UsageEventFilters) => (v: string) => {

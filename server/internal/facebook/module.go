@@ -30,6 +30,7 @@ type Runner interface {
 // Module is the Facebook Page Manager specialist.
 func Module(run Runner) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   Builtin,
 		Label:     AgentName,
 		Icon:      "megaphone",

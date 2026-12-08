@@ -48,6 +48,7 @@ type Runner interface {
 // Module is the LinkedIn Poster specialist.
 func Module(run Runner) agentmodule.Module {
 	return agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinLinkedIn,
 		Label:     model.AgentNameLinkedIn,
 		Icon:      "newspaper",

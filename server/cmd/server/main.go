@@ -19,6 +19,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/abtest"
+	"github.com/jobshout/server/internal/agentcost"
 	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/agentmodules"
 	"github.com/jobshout/server/internal/agentschema"
@@ -1411,6 +1412,16 @@ func main() {
 	pricingHandler := handler.NewPricingHandler(pricingRepo)
 	usageHandler := handler.NewUsageHandler(usageKit.repo, usageKit.book, usageKit.fx,
 		accessSvc.IsPlatformAdmin, cfg.UsageShowProviderCost, logger)
+	agentCostHandler := handler.NewAgentCostHandler(&agentcost.Service{
+		Store:      repository.NewAgentCostRepository(pool),
+		Book:       usageKit.book,
+		FX:         usageKit.fx,
+		Resolve:    agentCostResolver(cfg, imageSvc, videoSvc),
+		Catalog:    agentCostCatalog(llmRouter),
+		Tier:       modelerr.ParseTiers(cfg.ModelTiers).Name,
+		CreditGBP:  cfg.UsageCreditGBP,
+		ConfirmGBP: cfg.AgentCostConfirmGBP,
+	}, agentSvc.GetByID, usageHandler, logger)
 	leaderboardHandler := handler.NewLeaderboardHandler(leaderboardSvc)
 	blogHandler := handler.NewBlogHandler(blogSvc).WithInsightsSiteURL(cfg.JobshoutComSiteURL).
 		WithWebsiteDefaults(cfg.OpsAPIBaseURL, secretBox.Enabled())
@@ -1571,6 +1582,12 @@ func main() {
 					r.With(middleware.RequirePermission(rbacSvc, model.PermAgentsCreate)).Post("/clone", agentHandler.Clone)
 					r.With(middleware.RequirePermission(rbacSvc, model.PermAgentsRead)).Get("/export", agentPackHandler.Export)
 					r.With(middleware.RequireAnyPermission(rbacSvc, model.PermAgentsCreate, model.PermAgentsDelete)).Post("/import/undo", agentPackHandler.Undo)
+
+					// Which models the agent runs on and what its runs cost.
+					r.Get("/cost/models", agentCostHandler.Models)
+					r.Post("/estimate", agentCostHandler.Estimate)
+					r.Get("/usage", agentCostHandler.Usage)
+					r.Get("/cost/runs/{taskID}", agentCostHandler.Run)
 
 					// Agent LLM execution
 					r.Post("/execute", execHandler.Execute)

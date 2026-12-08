@@ -20,6 +20,7 @@ type Runner interface {
 // Module is the Linux Patch specialist.
 func Module(run Runner) agentmodule.Module {
 	m := agentmodule.Module{
+		Steps:     costSteps,
 		Builtin:   model.BuiltinLinuxPatch,
 		Label:     "Linux Patch",
 		Icon:      "server",

@@ -720,3 +720,25 @@ type keySourced struct {
 func (c *keySourced) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
 	return c.Client.Generate(llm.WithKeySource(ctx, c.source), req)
 }
+
+// Planned names the provider and model a request naming provider and model
+// would be drawn with now, before any fallback: what an agent's page shows
+// as its image model.
+func (r *Router) Planned(provider, model string) (string, string) {
+	if r == nil || len(r.clients) == 0 {
+		return "", ""
+	}
+	if r.preferGemini(provider, model) {
+		provider = ProviderGemini
+	}
+	c, err := r.For(provider)
+	if err != nil {
+		return "", ""
+	}
+	if model == "" {
+		if d, ok := c.(interface{ DefaultModel() string }); ok {
+			model = d.DefaultModel()
+		}
+	}
+	return c.Provider(), model
+}

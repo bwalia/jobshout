@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Clapperboard, X } from "lucide-react";
 import { ActivityTab } from "@/components/usage/ActivityTab";
 import { AdminSection } from "@/components/usage/AdminSection";
@@ -64,7 +65,10 @@ export function UsagePanel() {
   const [range, setRange] = useState<DateRange>(() => rangeFromPreset("30d"));
   const [scopeChoice, setScopeChoice] = useState<UsageScope | null>(null);
   const [user, setUser] = useState<{ id: string; name: string } | null>(null);
-  const [tab, setTab] = useState<Tab>("overview");
+  // An agent's page links here as ?tab=activity&agent=<name>.
+  const params = useSearchParams();
+  const linkedAgent = params?.get("agent") ?? "";
+  const [tab, setTab] = useState<Tab>(() => (params?.get("tab") === "activity" || linkedAgent ? "activity" : "overview"));
   const [currency, setCurrency] = useUsageCurrency();
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ overview: null, activity: null, models: null });
 
@@ -248,6 +252,7 @@ export function UsagePanel() {
               showCost={showCost}
               features={ctx.data?.features ?? []}
               emptyAction={emptyAction}
+              initialAgent={linkedAgent}
             />
           )}
           {tab === "models" && <ModelsTab query={query} currency={currency} showCost={showCost} />}

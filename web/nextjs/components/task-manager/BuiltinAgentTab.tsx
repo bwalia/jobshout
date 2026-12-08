@@ -6,6 +6,8 @@ import { Loader2, Rocket } from "lucide-react";
 import { toast } from "sonner";
 
 import { AgentInputFields } from "@/components/task-manager/AgentInputFields";
+import { EstimateLine, useCostConfirm } from "@/components/agent-cost/EstimateLine";
+import { useCostInputs, usePublishCostInputs } from "@/lib/hooks/useAgentCost";
 import {
   defaultValuesForSchema,
   schemaFromWire,
@@ -79,15 +81,24 @@ export function BuiltinAgentTab({
   }, [projectId, projects]);
 
   const mailReady = schema.prefill !== "mailbox" || mailboxLoad === "ready";
+  // The agent page's cost panel estimates the run this form describes.
+  usePublishCostInputs(ownsTab ? undefined : agent?.id, values);
+  const costConfirm = useCostConfirm(ownsTab ? undefined : agent?.id, values);
+  const setLaunched = useCostInputs((s) => s.setLaunched);
   // Invalid fields do not disable Run: clicking it is what shows the user
   // which fields need fixing (handleRun sets the field errors).
   const ready = Boolean(agent) && Boolean(projectId) && mailReady;
 
-  async function handleRun() {
+  function handleRun() {
     if (!agent || launching) return;
     const errs = validateSchemaValues(schema, values);
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0 || !projectId) return;
+    costConfirm.guard(() => void launch());
+  }
+
+  async function launch() {
+    if (!agent) return;
     setLaunching(true);
     try {
       const result = await launchAgent({
@@ -96,6 +107,7 @@ export function BuiltinAgentTab({
         values,
       });
       toast.success(result.message || "Agent run started");
+      if (result.task) setLaunched(agent.id, result.task.id);
       onLaunched(result);
     } catch (err) {
       toast.error(apiErrorMessage(err, "Failed to launch agent"));
@@ -106,6 +118,7 @@ export function BuiltinAgentTab({
 
   return (
     <div className="space-y-6">
+      {costConfirm.dialog}
       {ownsTab && Client ? (
         !agent ? (
           <p className="text-sm text-muted-foreground">
@@ -180,9 +193,10 @@ export function BuiltinAgentTab({
                     </select>
                   )}
                 </div>
+                <EstimateLine agentId={agent.id} values={values} className="basis-full sm:basis-auto sm:self-center" />
                 <button
                   type="button"
-                  onClick={() => void handleRun()}
+                  onClick={handleRun}
                   disabled={!ready || launching}
                   className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 >

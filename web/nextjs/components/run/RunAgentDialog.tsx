@@ -13,6 +13,8 @@ import {
   validateSchemaValues,
 } from "@/lib/agents/input-schemas";
 import { launchAgent } from "@/lib/agents/launch";
+import { EstimateLine, useCostConfirm } from "@/components/agent-cost/EstimateLine";
+import { useCostInputs, usePublishCostInputs } from "@/lib/hooks/useAgentCost";
 import { apiErrorMessage } from "@/lib/api/client";
 import { useAgents } from "@/lib/hooks/useAgents";
 import { useAgentSchemas } from "@/lib/hooks/useAgentSchemas";
@@ -177,8 +179,11 @@ function RunForm({
   }, [projectId, projects]);
 
   const [formError, setFormError] = useState<string | null>(null);
+  const costConfirm = useCostConfirm(agent.id, values);
+  const setLaunched = useCostInputs((s) => s.setLaunched);
+  usePublishCostInputs(agent.id, values);
 
-  async function run(e: React.FormEvent) {
+  function run(e: React.FormEvent) {
     e.preventDefault();
     if (launching) return;
     const errs = validateSchemaValues(schema, values);
@@ -197,11 +202,18 @@ function RunForm({
       return;
     }
     setFormError(null);
+    costConfirm.guard(() => void launch());
+  }
+
+  async function launch() {
     setLaunching(true);
     try {
       const result = await launchAgent({ agent, projectId, values });
       toast.success(result.message || `${agent.name} started`);
-      if (result.task) onLaunched(result.task.id, result.run_id ?? undefined);
+      if (result.task) {
+        setLaunched(agent.id, result.task.id);
+        onLaunched(result.task.id, result.run_id ?? undefined);
+      }
     } catch (err) {
       toast.error(apiErrorMessage(err, "Could not start the run"));
     } finally {
@@ -211,6 +223,7 @@ function RunForm({
 
   return (
     <form onSubmit={run} className="flex min-h-0 flex-1 flex-col">
+      {costConfirm.dialog}
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
         {schema.hint ? <p className="text-sm text-muted-foreground">{schema.hint}</p> : null}
         <AgentInputFields
@@ -248,7 +261,7 @@ function RunForm({
             {formError}
           </p>
         ) : (
-          <p className="text-xs text-muted-foreground">You&apos;ll see the run on its task as it works.</p>
+          <EstimateLine agentId={agent.id} values={values} />
         )}
         <button
           type="submit"

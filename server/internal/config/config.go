@@ -170,6 +170,12 @@ type Config struct {
 	UsageUSDGBPRate       float64
 	UsageFXURL            string
 	UsageShowProviderCost bool
+	// Agent pages. UsageCreditGBP (USAGE_CREDIT_GBP) is what one credit is
+	// worth in pounds; 0 (the default) means the app has no credits and
+	// costs are shown in money. AgentCostConfirmGBP (AGENT_COST_CONFIRM_GBP)
+	// asks the user to confirm a run estimated above it; 0 never asks.
+	UsageCreditGBP      float64
+	AgentCostConfirmGBP float64
 	// Tasks menu. JobsRecordInstant (JOBS_RECORD_INSTANT) records quick
 	// actions as completed tasks so the menu shows the full history;
 	// JobsStaleAfter (JOBS_STALE_AFTER) fails a running task that has
@@ -451,6 +457,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("MODEL_ACCESS_ENFORCE", "off")
 	viper.SetDefault("USAGE_USD_GBP_RATE", 0.77)
 	viper.SetDefault("USAGE_FX_URL", "https://api.frankfurter.dev/v1/latest?base=USD&symbols=GBP")
+	viper.SetDefault("AGENT_COST_CONFIRM_GBP", 1.0)
 	viper.SetDefault("USAGE_SHOW_PROVIDER_COST", true)
 	viper.SetDefault("JOBS_RECORD_INSTANT", true)
 	viper.SetDefault("JOBS_STALE_AFTER", "60m")
@@ -592,6 +599,8 @@ func Load() (*Config, error) {
 	cfg.UsageUSDGBPRate = viper.GetFloat64("USAGE_USD_GBP_RATE")
 	cfg.UsageFXURL = viper.GetString("USAGE_FX_URL")
 	cfg.UsageShowProviderCost = viper.GetBool("USAGE_SHOW_PROVIDER_COST")
+	cfg.UsageCreditGBP = viper.GetFloat64("USAGE_CREDIT_GBP")
+	cfg.AgentCostConfirmGBP = viper.GetFloat64("AGENT_COST_CONFIRM_GBP")
 	cfg.JobsRecordInstant = viper.GetBool("JOBS_RECORD_INSTANT")
 	cfg.JobsStaleAfter = viper.GetDuration("JOBS_STALE_AFTER")
 	cfg.JobsOrphanAfter = viper.GetDuration("JOBS_ORPHAN_AFTER")
