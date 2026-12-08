@@ -24,8 +24,14 @@ import {
  * breadcrumbs and the command palette all read this config.
  */
 
-/** A failure count the sidebar shows as a red badge on an item. */
-export type NavBadge = "failed-tasks" | "failed-agents";
+/**
+ * A count the sidebar shows on an item: failures in red, running tasks in
+ * blue.
+ */
+export type NavBadge = "failed-tasks" | "failed-agents" | "running-tasks";
+
+/** Badges that count work in progress rather than failures. */
+export const INFO_BADGES: ReadonlySet<NavBadge> = new Set<NavBadge>(["running-tasks"]);
 
 export interface NavItem {
   id: string;
@@ -68,15 +74,16 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/panel/projects",
         icon: FolderKanban,
         match: ["/panel/projects", "/projects"],
+        keywords: ["board", "kanban", "task board"],
       },
       {
         id: "tasks",
         label: "Tasks",
         href: "/panel/tasks",
         icon: Kanban,
-        match: ["/panel/tasks", "/panel/task-board", "/tasks"],
-        keywords: ["board", "kanban", "task board"],
-        badge: "failed-tasks",
+        match: ["/panel/tasks", "/tasks"],
+        keywords: ["jobs", "running", "progress", "pause", "stop", "activity"],
+        badge: "running-tasks",
       },
       {
         id: "runs",
@@ -244,4 +251,4 @@ export function sectionOf(itemId: string): NavSection | null {
 }
 
 /** Where the sidebar's "New task" button goes. */
-export const NEW_TASK_HREF = "/panel/tasks?new=1";
+export const NEW_TASK_HREF = "/panel/projects?board=1&new=1";

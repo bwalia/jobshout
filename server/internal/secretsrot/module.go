@@ -19,7 +19,7 @@ type Runner interface {
 
 // Module is the Secrets Rotation specialist (HC Vault + WSLVault).
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:   model.BuiltinSecretsRotation,
 		Label:     "Secrets Rotation",
 		Icon:      "key",
@@ -44,6 +44,8 @@ func Module(run Runner) agentmodule.Module {
 			}
 		},
 	}
+	attachRunControls(&m, run)
+	return m
 }
 
 func schema() agentschema.Schema {

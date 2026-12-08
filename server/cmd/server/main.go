@@ -70,6 +70,7 @@ import (
 	teamsAdapter "github.com/jobshout/server/internal/integration/adapters/teams"
 	telegramBot "github.com/jobshout/server/internal/integration/adapters/telegram"
 	"github.com/jobshout/server/internal/interviewprep"
+	"github.com/jobshout/server/internal/jobdrivers"
 	"github.com/jobshout/server/internal/langchain"
 	"github.com/jobshout/server/internal/langfuse"
 	"github.com/jobshout/server/internal/langgraph"
@@ -369,6 +370,7 @@ func main() {
 	// Usage tracking: the price list, USD→GBP rate and the usage-event
 	// tracker. Each recorded call is priced as it is written.
 	usageKit := setupUsage(ctx, pool, cfg, logger)
+	jobsKit := setupJobs(ctx, pool, cfg, logger)
 	llmBench := llmbench.New(llmBenchRepo, logger, llmbench.Options{Prices: usageKit.book, FX: usageKit.fx})
 	llmbench.SetDefault(llmBench)
 	llmRouter.WrapClients(llmBench.Wrap)
@@ -1350,6 +1352,10 @@ func main() {
 	taskHandler := handler.NewTaskHandler(taskSvc, launchSvc)
 	taskControlHandler := handler.NewTaskControlHandler(taskSvc, projectRepo, taskRunSvc, auditRepo, logger)
 	taskHandler.SetControls(taskControlHandler)
+	// Every specialist in the registry (filled above) and the generic agent
+	// run get a driver, so their jobs can be stopped, paused and retried.
+	jobdrivers.RegisterAgents(jobdrivers.Deps{Runs: taskRunSvc, Launcher: launchSvc, Board: taskSvc})
+	jobHandler := handler.NewJobHandler(jobsKit.svc, auditRepo, logger)
 	agentSchemaHandler := handler.NewAgentSchemaHandler()
 	taskRunHandler := handler.NewTaskRunHandler(taskRunSvc)
 	orgHandler := handler.NewOrganizationHandler(orgRepo)
@@ -1594,6 +1600,23 @@ func main() {
 						r.URL.RawQuery = q.Encode()
 						taskHandler.List(w, r)
 					})
+				})
+			})
+
+			// Tasks menu: every piece of work a user started (jobs).
+			r.Route("/jobs", func(r chi.Router) {
+				r.Get("/", jobHandler.List)
+				r.Get("/summary", jobHandler.Summary)
+				r.Post("/bulk", jobHandler.Bulk)
+				r.Post("/clear-completed", jobHandler.ClearCompleted)
+				r.Route("/{jobID}", func(r chi.Router) {
+					r.Get("/", jobHandler.Get)
+					r.Delete("/", jobHandler.Delete)
+					r.Get("/events", jobHandler.Events)
+					r.Post("/pause", jobHandler.Pause)
+					r.Post("/resume", jobHandler.Resume)
+					r.Post("/stop", jobHandler.Stop)
+					r.Post("/retry", jobHandler.Retry)
 				})
 			})
 
@@ -2375,6 +2398,7 @@ func main() {
 	if err := llmBench.Close(shutdownCtx); err != nil {
 		logger.Warn("llm benchmark flush failed", zap.Error(err))
 	}
+	jobsKit.tracker.Close()
 	if err := usageKit.tracker.Close(shutdownCtx); err != nil {
 		logger.Warn("usage events flush failed", zap.Error(err))
 	}

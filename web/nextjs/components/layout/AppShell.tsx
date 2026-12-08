@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, Play } from "lucide-react";
+import { JobToasts } from "@/components/jobs/JobToasts";
 import { RunAgentDialog } from "@/components/run/RunAgentDialog";
 import { BetaBanner } from "./BetaBanner";
 import { Breadcrumbs } from "./Breadcrumbs";
@@ -77,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <CommandPalette />
       <RunAgentDialog />
+      <JobToasts />
     </div>
   );
 }

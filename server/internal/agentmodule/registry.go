@@ -59,6 +59,61 @@ type Module struct {
 	// returned (the task's metadata run_id). It backs Stop on the Tasks page.
 	// Nil means the specialist's runs can't be stopped from there.
 	Cancel func(ctx context.Context, orgID, runID uuid.UUID) error
+
+	// Status reports on a run this specialist launched, for the Tasks menu
+	// (status, progress, a step message, a link to the result). Nil means
+	// the task follows its board card: done on the board is completed.
+	Status func(ctx context.Context, orgID, runID uuid.UUID) (*RunState, error)
+
+	// TaskType is the kind of work this specialist's runs are in the Tasks
+	// menu ("video_generation", "report"). Empty is "agent_run".
+	TaskType string
+}
+
+// RunState is a specialist's report on one of its runs.
+type RunState struct {
+	// Status is the run's own status word; RunStatus maps it.
+	Status string
+	// Progress 0–100, when the run knows it.
+	Progress *int
+	// Message is the current step in plain English ("Rendering scene 3 of 5").
+	Message string
+	Error   string
+	// ResultURL opens what the run made (the video, the article); ResultLabel
+	// names the button ("Open video").
+	ResultURL   string
+	ResultLabel string
+}
+
+// RunStatus maps a specialist run's status word onto a task status:
+// pending, running, paused, stopped, completed or failed. Unknown words are
+// running: the run is still going.
+func RunStatus(raw string) string {
+	switch raw {
+	case "queued", "pending", "scripting", "starting":
+		return "pending"
+	case "paused":
+		return "paused"
+	case "cancelled", "canceled", "stopped":
+		return "stopped"
+	case "completed", "complete", "done", "succeeded", "success", "published", "posted", "draft", "scheduled":
+		return "completed"
+	case "failed", "error", "budget_exceeded", "timed_out":
+		return "failed"
+	}
+	return "running"
+}
+
+// Percent is a helper for Status hooks: done of total as 0–100.
+func Percent(done, total int) *int {
+	if total <= 0 {
+		return nil
+	}
+	p := done * 100 / total
+	if p > 100 {
+		p = 100
+	}
+	return &p
 }
 
 // Requirement is a static dependency the specialist needs on the destination.

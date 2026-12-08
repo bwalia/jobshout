@@ -21,7 +21,7 @@ type Runner interface {
 
 // Module is the WAF Efficacy Lab specialist.
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:   model.BuiltinWAFLab,
 		Label:     "WAF Efficacy Lab",
 		Icon:      "shield",
@@ -61,6 +61,8 @@ func Module(run Runner) agentmodule.Module {
 			return nil
 		},
 	}
+	attachRunControls(&m, run)
+	return m
 }
 
 func schema() agentschema.Schema {

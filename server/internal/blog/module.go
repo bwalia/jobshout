@@ -47,6 +47,7 @@ func Module(w Writer) agentmodule.Module {
 			return err
 		}
 	}
+	m.Status = RunStatus(w)
 	return m
 }
 

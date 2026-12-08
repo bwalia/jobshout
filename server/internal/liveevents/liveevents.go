@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/usage"
@@ -220,14 +221,15 @@ func approvalPayload(ap *model.Approval) ApprovalPayload {
 	}
 }
 
-// trackTaskStatus records a task reaching done as a completed task and
-// closes the launch's usage event. Every way a task finishes moves it here,
+// trackTaskStatus records a task reaching done as a completed task, closes
+// the launch's usage event and completes its entry in the Tasks menu. Every way a task finishes moves it here,
 // whichever agent ran it.
 func trackTaskStatus(ctx context.Context, before *model.Task, status string, orgID uuid.UUID) {
 	if status != "done" || before.Status == "done" {
 		return
 	}
 	usage.EndTask(before.ID, usage.StatusSuccess, "")
+	jobs.BoardTaskDone(before.ID)
 	taskID := before.ID
 	usage.Track(context.WithoutCancel(ctx), usage.Event{
 		OrgID:        &orgID,

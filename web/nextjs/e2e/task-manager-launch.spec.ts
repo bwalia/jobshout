@@ -16,8 +16,8 @@ test.describe("New task launch fields", () => {
   test("Article Writer, Research Agent, Mail Agent, and Image Generator show their fields", async ({
     page,
   }) => {
-    await navigateTo(page, "/panel/tasks");
-    await expect(page.locator("h1")).toContainText("Tasks");
+    await navigateTo(page, "/panel/projects?board=1");
+    await expect(page.locator("h1")).toContainText("Task board");
 
     await page.getByRole("main").getByRole("button", { name: "New task" }).click();
     await expect(page.getByRole("heading", { name: /new task/i })).toBeVisible({
@@ -66,7 +66,7 @@ test.describe("New task launch fields", () => {
   test("Run on a created task reuses the saved topic instead of a blank form", async ({
     page,
   }) => {
-    await navigateTo(page, "/panel/tasks");
+    await navigateTo(page, "/panel/projects?board=1");
     await page.getByRole("main").getByRole("button", { name: "New task" }).click();
     const agentSelect = page.locator("#create-task-agent");
     const value = await agentSelect
@@ -117,7 +117,7 @@ test.describe("New task launch fields", () => {
       await route.fulfill({ status: 201, json: { id: crypto.randomUUID(), name: created?.name } });
     });
 
-    await navigateTo(page, "/panel/tasks");
+    await navigateTo(page, "/panel/projects?board=1");
     await page.getByRole("main").getByRole("button", { name: "New task" }).click();
     const agentSelect = page.locator("#create-task-agent");
     const value = await agentSelect

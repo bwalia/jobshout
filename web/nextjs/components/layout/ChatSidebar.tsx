@@ -26,6 +26,7 @@ import {
   NAV_BOTTOM,
   NAV_HOME,
   NAV_SECTIONS,
+  INFO_BADGES,
   NEW_TASK_HREF,
   activeNavItem,
   type NavItem,
@@ -64,6 +65,7 @@ function NavLink({
   onNavigate: (href: string) => void;
 }) {
   const Icon = item.icon;
+  const info = item.badge ? INFO_BADGES.has(item.badge) : false;
   return (
     <Link
       href={item.href}
@@ -77,10 +79,11 @@ function NavLink({
       {badge ? (
         <span
           className={cn(
-            "inline-flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-2xs font-bold text-destructive-foreground",
+            "inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-2xs font-bold",
+            info ? "bg-status-progress text-white" : "bg-destructive text-destructive-foreground",
             collapsed && "absolute -right-1 -top-1"
           )}
-          aria-label={`${badge} failed`}
+          aria-label={info ? `${badge} running` : `${badge} failed`}
         >
           {badge > 99 ? "99+" : badge}
         </span>

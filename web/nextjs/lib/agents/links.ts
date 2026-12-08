@@ -35,7 +35,7 @@ export function agentHref(id: string, tab?: AgentTab): string {
 
 /** New task with the agent preselected — where the profile's "New task" goes. */
 export function newTaskHref(agentId?: string): string {
-  return agentId ? `/panel/tasks?new=1&agent=${agentId}` : "/panel/tasks?new=1";
+  return agentId ? `/panel/projects?board=1&new=1&agent=${agentId}` : "/panel/projects?board=1&new=1";
 }
 
 /**

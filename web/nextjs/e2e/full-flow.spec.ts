@@ -56,7 +56,7 @@ test.describe("Full E2E Flow", () => {
     });
 
     // ── Step 4: Create a task ──
-    await page.goto("/panel/tasks");
+    await page.goto("/panel/projects?board=1");
     await page.getByRole("main").getByRole("button", { name: "New task" }).click();
     await expect(page.getByText(/new task|create task/i).first()).toBeVisible({
       timeout: 5_000,

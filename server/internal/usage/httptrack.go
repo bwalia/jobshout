@@ -78,6 +78,13 @@ var Routes = map[string]Route{
 	"POST /tasks/{taskID}/resume":         {FeatureTasks, "task_resumed", "task", "taskID", false},
 	"POST /tasks/{taskID}/stop":           {FeatureTasks, "task_stopped", "task", "taskID", false},
 	"DELETE /tasks/{taskID}":              {FeatureTasks, "task_deleted", "task", "taskID", false},
+	"POST /jobs/{jobID}/pause":            {FeatureTasks, "task_paused", "job", "jobID", false},
+	"POST /jobs/{jobID}/resume":           {FeatureTasks, "task_resumed", "job", "jobID", false},
+	"POST /jobs/{jobID}/stop":             {FeatureTasks, "task_stopped", "job", "jobID", false},
+	"POST /jobs/{jobID}/retry":            {FeatureTasks, "task_retried", "job", "jobID", false},
+	"DELETE /jobs/{jobID}":                {FeatureTasks, "task_deleted", "job", "jobID", false},
+	"POST /jobs/bulk":                     {Skip: true},
+	"POST /jobs/clear-completed":          {Skip: true},
 	"POST /approvals/{approvalID}/decide": {FeatureTasks, "approval_decided", "approval", "approvalID", false},
 	"POST /projects":                      {FeatureProjects, "project_created", "project", "", false},
 	"PUT /projects/{projectID}":           {FeatureProjects, "project_updated", "project", "projectID", false},
@@ -149,7 +156,7 @@ var Routes = map[string]Route{
 // segment.
 var featureBySegment = map[string]string{
 	"agents": FeatureAgents, "skills": FeatureAgents, "marketplace": FeatureAgents, "multi-agent": FeatureAgents,
-	"tasks": FeatureTasks, "approvals": FeatureTasks, "projects": FeatureProjects, "sprints": FeatureProjects,
+	"tasks": FeatureTasks, "jobs": FeatureTasks, "approvals": FeatureTasks, "projects": FeatureProjects, "sprints": FeatureProjects,
 	"chat": FeatureChat, "sessions": FeatureChat, "stream": FeatureChat,
 	"videos": FeatureVideo, "blogs": FeatureArticles, "images": FeatureImages,
 	"workflows": FeatureWorkflows, "scheduled-tasks": FeatureSchedules, "research": FeatureResearch,

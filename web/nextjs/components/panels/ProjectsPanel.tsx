@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { TasksView } from "@/components/tasks/TasksView";
+import { BOARD_HREF } from "@/lib/run-links";
 import { useBreadcrumbs } from "@/lib/store/breadcrumb-store";
 import { NewProjectDialog } from "@/components/task-manager/NewProjectDialog";
 import { formatDateOnly } from "@/lib/dates";
@@ -142,6 +144,12 @@ export function ProjectsPanel() {
   const searchParams = useSearchParams();
   const projectId = searchParams.get("project");
 
+  // The Kanban board of every project's tasks. Its own ?project= is a filter,
+  // so it wins over the project detail view.
+  if (searchParams.get("board")) {
+    return <AllTasksBoard />;
+  }
+
   if (projectId) {
     return (
       <ProjectDetail projectId={projectId} />
@@ -149,6 +157,31 @@ export function ProjectsPanel() {
   }
 
   return <ProjectListing />;
+}
+
+function AllTasksBoard() {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-end justify-between gap-2 px-6 pt-5">
+        <div>
+          <Link
+            href="/panel/projects"
+            className="mb-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Projects
+          </Link>
+          <h1 className="text-2xl">Task board</h1>
+          <p className="text-sm text-muted-foreground">
+            Every project&apos;s tasks on one board. Filter, group by status, agent or project, and switch between a
+            board and a list. Work you started, with its progress, is under Tasks.
+          </p>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1">
+        <TasksView />
+      </div>
+    </div>
+  );
 }
 
 function ProjectListing() {
@@ -262,13 +295,21 @@ function ProjectListing() {
             Your projects — open one to see its tasks
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" /> New Project
-        </button>
+        <div className="flex gap-2">
+          <Link
+            href={BOARD_HREF}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-sm font-medium hover:bg-secondary"
+          >
+            <LayoutGrid className="h-4 w-4" /> Task board
+          </Link>
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" /> New Project
+          </button>
+        </div>
       </div>
 
       {projects.length > 0 && (

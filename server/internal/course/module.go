@@ -19,7 +19,7 @@ type Runner interface {
 
 // Module is the Course Generator specialist.
 func Module(run Runner) agentmodule.Module {
-	return agentmodule.Module{
+	m := agentmodule.Module{
 		Builtin:   model.BuiltinCourseGenerator,
 		Label:     "Course Generator",
 		Icon:      "graduation-cap",
@@ -36,6 +36,8 @@ func Module(run Runner) agentmodule.Module {
 			}
 		},
 	}
+	attachRunControls(&m, run)
+	return m
 }
 
 func schema() agentschema.Schema {
