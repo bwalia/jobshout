@@ -499,6 +499,45 @@ func (f *fakeRuns) FailStaleScripting(context.Context, time.Time, string) (int, 
 	return 0, nil
 }
 
+func (f *fakeRuns) SetShare(_ context.Context, orgID, id uuid.UUID, shareID string, public bool) (*model.VideoRun, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.runs[id]
+	if !ok || r.OrgID != orgID {
+		return nil, repository.ErrVideoRunNotFound
+	}
+	if r.ShareID == "" {
+		r.ShareID = shareID
+	}
+	r.IsPublic = public
+	f.runs[id] = r
+	return &r, nil
+}
+
+func (f *fakeRuns) SetThumbnail(_ context.Context, id uuid.UUID, url string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.runs[id]
+	r.ThumbnailURL = url
+	f.runs[id] = r
+	return nil
+}
+
+func (f *fakeRuns) PublicByShareID(_ context.Context, shareID string, countView bool) (*model.VideoRun, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, r := range f.runs {
+		if r.ShareID == shareID && r.IsPublic && r.Status == model.VideoRunDone && r.VideoURL != "" {
+			if countView {
+				r.ShareViews++
+				f.runs[id] = r
+			}
+			return &r, nil
+		}
+	}
+	return nil, repository.ErrVideoRunNotFound
+}
+
 func (f *fakeRuns) get(id uuid.UUID) model.VideoRun {
 	f.mu.Lock()
 	defer f.mu.Unlock()

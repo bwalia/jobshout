@@ -1505,6 +1505,10 @@ func main() {
 		// that loads the cover with a plain <img> (no Authorization header).
 		r.Get("/images/file/*", imageHandler.Serve)
 
+		// A shared Video Producer video, for the public watch page /v/<id>.
+		// The random share slug is the capability; the owner can turn it off.
+		r.Get("/public/videos/{shareID}", videoHandler.PublicVideo)
+
 		// Stripe calls this; the signature is its authentication. It is the
 		// only way a paid subscription becomes active.
 		r.Post("/billing/stripe/webhook", modelAccessHandler.StripeWebhook)
@@ -1846,6 +1850,9 @@ func main() {
 				r.Get("/runs", videoHandler.ListRuns)
 				r.Get("/runs/{runID}", videoHandler.GetRun)
 				r.Post("/runs/{runID}/cancel", videoHandler.CancelRun)
+				r.Post("/runs/{runID}/share", videoHandler.ShareRun)
+				r.Post("/runs/{runID}/unshare", videoHandler.UnshareRun)
+				r.Get("/runs/{runID}/download", videoHandler.DownloadRun)
 			})
 
 			r.Route("/marketing-emails", func(r chi.Router) {

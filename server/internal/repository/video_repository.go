@@ -33,6 +33,15 @@ type VideoRunRepository interface {
 	// FailStaleScripting fails runs still writing their script since before
 	// cutoff: their writer died with its server. Returns how many.
 	FailStaleScripting(ctx context.Context, cutoff time.Time, msg string) (int, error)
+	// SetShare turns a run's public link on or off. The first call stores
+	// shareID; later calls keep the slug the run already has, so a link once
+	// given out never changes.
+	SetShare(ctx context.Context, orgID, id uuid.UUID, shareID string, public bool) (*model.VideoRun, error)
+	// SetThumbnail records a run's thumbnail.
+	SetThumbnail(ctx context.Context, id uuid.UUID, url string) error
+	// PublicByShareID returns a finished, public run by its share slug and
+	// counts one view. ErrVideoRunNotFound when there is none or it is off.
+	PublicByShareID(ctx context.Context, shareID string, countView bool) (*model.VideoRun, error)
 }
 
 type videoRunRepository struct {
@@ -46,6 +55,7 @@ func NewVideoRunRepository(pool *pgxpool.Pool) VideoRunRepository {
 
 const videoRunCols = `id, org_id, task_id, agent_id, requested_by, topic, brief, title, shots, status, stage,
 	progress, message, error_message, notes, video_url, duration_seconds, motion_model, estimate_minutes,
+	thumbnail_url, COALESCE(share_id, ''), is_public, share_views, shared_at,
 	created_at, started_at, finished_at, updated_at`
 
 func scanVideoRun(row pgx.Row) (*model.VideoRun, error) {
@@ -55,7 +65,9 @@ func scanVideoRun(row pgx.Row) (*model.VideoRun, error) {
 	)
 	if err := row.Scan(&r.ID, &r.OrgID, &r.TaskID, &r.AgentID, &r.RequestedBy, &r.Topic, &brief, &r.Title,
 		&shots, &r.Status, &r.Stage, &r.Progress, &r.Message, &r.Error, &notes, &r.VideoURL,
-		&r.DurationSeconds, &r.MotionModel, &r.EstimateMinutes, &r.CreatedAt, &r.StartedAt, &r.FinishedAt,
+		&r.DurationSeconds, &r.MotionModel, &r.EstimateMinutes,
+		&r.ThumbnailURL, &r.ShareID, &r.IsPublic, &r.ShareViews, &r.SharedAt,
+		&r.CreatedAt, &r.StartedAt, &r.FinishedAt,
 		&r.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrVideoRunNotFound
@@ -101,10 +113,12 @@ func (r *videoRunRepository) Save(ctx context.Context, run *model.VideoRun) erro
 	_, err = r.pool.Exec(ctx, `
 		UPDATE video_runs SET title = $2, shots = $3, status = $4, stage = $5, progress = $6, message = $7,
 			error_message = $8, notes = $9, video_url = $10, duration_seconds = $11, motion_model = $12,
-			estimate_minutes = $13, started_at = $14, finished_at = $15, updated_at = NOW()
+			estimate_minutes = $13, started_at = $14, finished_at = $15,
+			thumbnail_url = CASE WHEN $16::text = '' THEN thumbnail_url ELSE $16::text END, updated_at = NOW()
 		WHERE id = $1`,
 		run.ID, run.Title, shots, run.Status, run.Stage, run.Progress, run.Message, run.Error, notes,
-		run.VideoURL, run.DurationSeconds, run.MotionModel, run.EstimateMinutes, run.StartedAt, run.FinishedAt)
+		run.VideoURL, run.DurationSeconds, run.MotionModel, run.EstimateMinutes, run.StartedAt, run.FinishedAt,
+		run.ThumbnailURL)
 	if err != nil {
 		return fmt.Errorf("video_repo: save: %w", err)
 	}
@@ -161,4 +175,29 @@ func (r *videoRunRepository) FailStaleScripting(ctx context.Context, cutoff time
 		return 0, fmt.Errorf("video_repo: fail stale scripting: %w", err)
 	}
 	return int(tag.RowsAffected()), nil
+}
+
+func (r *videoRunRepository) SetShare(ctx context.Context, orgID, id uuid.UUID, shareID string, public bool) (*model.VideoRun, error) {
+	return scanVideoRun(r.pool.QueryRow(ctx, `
+		UPDATE video_runs SET share_id = COALESCE(share_id, NULLIF($3, '')), is_public = $4,
+			shared_at = COALESCE(shared_at, CASE WHEN $4 THEN NOW() END), updated_at = NOW()
+		WHERE org_id = $1 AND id = $2
+		RETURNING `+videoRunCols, orgID, id, shareID, public))
+}
+
+func (r *videoRunRepository) SetThumbnail(ctx context.Context, id uuid.UUID, url string) error {
+	if _, err := r.pool.Exec(ctx, `UPDATE video_runs SET thumbnail_url = $2 WHERE id = $1`, id, url); err != nil {
+		return fmt.Errorf("video_repo: set thumbnail: %w", err)
+	}
+	return nil
+}
+
+func (r *videoRunRepository) PublicByShareID(ctx context.Context, shareID string, countView bool) (*model.VideoRun, error) {
+	const where = `share_id = $1 AND is_public AND status = 'done' AND video_url <> ''`
+	if countView {
+		return scanVideoRun(r.pool.QueryRow(ctx, `
+			UPDATE video_runs SET share_views = share_views + 1 WHERE `+where+`
+			RETURNING `+videoRunCols, shareID))
+	}
+	return scanVideoRun(r.pool.QueryRow(ctx, `SELECT `+videoRunCols+` FROM video_runs WHERE `+where, shareID))
 }

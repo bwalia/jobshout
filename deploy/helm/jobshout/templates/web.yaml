@@ -32,6 +32,11 @@ spec:
               value: {{ .Values.web.publicApiURL | quote }}
             - name: NEXT_PUBLIC_WS_URL
               value: {{ .Values.web.publicWsURL | quote }}
+            # Server-side rendering (the public video page /v/<id>) calls the
+            # API inside the cluster; NEXT_PUBLIC_* is baked into the image at
+            # build time and points at the public host.
+            - name: API_INTERNAL_URL
+              value: {{ printf "http://jobshout-api:%v" .Values.api.port | quote }}
           resources:
             {{- toYaml .Values.web.resources | nindent 12 }}
           livenessProbe:

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { apiErrorMessage } from "@/lib/api/client";
-import { cancelVideoRun, listVideoRuns } from "@/lib/api/videos";
+import { cancelVideoRun, listVideoRuns, shareVideoRun, unshareVideoRun } from "@/lib/api/videos";
 import { isVideoRunActive, type VideoRun } from "@/lib/types/video";
 
 export const videoKeys = {
@@ -31,5 +31,28 @@ export function useCancelVideoRun() {
       void qc.invalidateQueries({ queryKey: videoKeys.runs() });
     },
     onError: (e) => toast.error(apiErrorMessage(e, "Could not cancel the video")),
+  });
+}
+
+/** Turn a video's public link on; the caller shows it. */
+export function useShareVideoRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: shareVideoRun,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: videoKeys.runs() }),
+    onError: (e) => toast.error(apiErrorMessage(e, "Could not create a share link")),
+  });
+}
+
+/** Turn a video's public link off. */
+export function useUnshareVideoRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: unshareVideoRun,
+    onSuccess: () => {
+      toast.success("Public link turned off");
+      void qc.invalidateQueries({ queryKey: videoKeys.runs() });
+    },
+    onError: (e) => toast.error(apiErrorMessage(e, "Could not turn the link off")),
   });
 }

@@ -465,6 +465,10 @@ func (s *Service) collect(ctx context.Context, run *model.VideoRun, job *Job) bo
 		url = strings.TrimRight(s.cfg.PublicBaseURL, "/") + url
 	}
 	run.VideoURL = url
+	// The thumbnail is for link previews; a video without one is still done.
+	if run.ThumbnailURL == "" {
+		run.ThumbnailURL = s.storeThumbnail(ctx, run.OrgID, data)
+	}
 	run.DurationSeconds = job.DurationSeconds
 	run.MotionModel = job.MotionModel
 	run.Notes = append([]string{}, job.Notes...)

@@ -55,7 +55,8 @@ RUN if [ "$TARGETARCH" = "amd64" ]; then uname -m | grep -qx x86_64; fi
 # out to `git clone/commit/push` against the target repo.
 # poppler-utils provides pdftotext for CV PDF uploads — many CVs use custom
 # font encodings that need ToUnicode maps the naive stream scrape cannot read.
-RUN apk add --no-cache ca-certificates tzdata git poppler-utils
+# ffmpeg makes Video Producer thumbnails (one frame, for link previews).
+RUN apk add --no-cache ca-certificates tzdata git poppler-utils ffmpeg
 
 WORKDIR /app
 
