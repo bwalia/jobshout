@@ -66,6 +66,27 @@ func specialistDriver(m agentmodule.Module, d Deps) jobs.Driver {
 			return nil
 		}
 	}
+	if m.Pause != nil && m.Resume != nil {
+		pause, resume, can := m.Pause, m.Resume, m.CanPause
+		drv.CanPause = func(ctx context.Context, j *jobs.Job) bool {
+			if j.RunID == nil {
+				return false
+			}
+			return can == nil || can(ctx, j.OrgID, *j.RunID)
+		}
+		drv.Pause = func(ctx context.Context, j *jobs.Job, _ *uuid.UUID) error {
+			if j.RunID == nil {
+				return &jobs.InvalidError{Reason: "This task hasn't started its run yet."}
+			}
+			return refused(pause(ctx, j.OrgID, *j.RunID))
+		}
+		drv.Resume = func(ctx context.Context, j *jobs.Job, _ *uuid.UUID) error {
+			if j.RunID == nil {
+				return &jobs.InvalidError{Reason: "This task has no run to resume."}
+			}
+			return refused(resume(ctx, j.OrgID, *j.RunID))
+		}
+	}
 	if m.Status != nil {
 		status := m.Status
 		drv.Status = func(ctx context.Context, j *jobs.Job) (*jobs.State, error) {
@@ -173,6 +194,15 @@ func taskRunState(run *model.TaskRun) *jobs.State {
 		st.Status = jobs.StatusRunning
 	}
 	return st
+}
+
+// refused turns a specialist's Refuse into a 409 with its reason.
+func refused(err error) error {
+	var r *agentmodule.RefusedError
+	if errors.As(err, &r) {
+		return &jobs.InvalidError{Reason: r.Reason}
+	}
+	return err
 }
 
 func asInvalid(err error) error {

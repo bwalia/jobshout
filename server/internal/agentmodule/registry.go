@@ -68,7 +68,28 @@ type Module struct {
 	// TaskType is the kind of work this specialist's runs are in the Tasks
 	// menu ("video_generation", "report"). Empty is "agent_run".
 	TaskType string
+
+	// Pause asks a run to stop at its next safe point (between pages,
+	// servers, chapters or articles) keeping what it has done, and to report
+	// "paused" through Status once it has. Resume continues a paused run from
+	// there. Both or neither: a specialist with only one is not offered
+	// Pause. Return Refuse(...) when the run can't do it now; the user sees
+	// the reason.
+	Pause  func(ctx context.Context, orgID, runID uuid.UUID) error
+	Resume func(ctx context.Context, orgID, runID uuid.UUID) error
+	// CanPause narrows Pause to the runs that honour it (an article run
+	// with one article has no point to pause at). Nil means every run.
+	CanPause func(ctx context.Context, orgID, runID uuid.UUID) bool
 }
+
+// RefusedError is an action a run can't take in its current state. Its
+// Reason is shown to the user as is.
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string { return e.Reason }
+
+// Refuse returns a RefusedError with reason.
+func Refuse(reason string) error { return &RefusedError{Reason: reason} }
 
 // RunState is a specialist's report on one of its runs.
 type RunState struct {

@@ -16,8 +16,25 @@ ALTER TABLE course_runs ADD COLUMN IF NOT EXISTS attempt INTEGER NOT NULL DEFAUL
 
 -- 'resuming': the server that was generating went away; a server will pick the
 -- run up from its saved state.
-ALTER TABLE course_runs DROP CONSTRAINT IF EXISTS course_runs_status_check;
-ALTER TABLE course_runs ADD CONSTRAINT course_runs_status_check
-    CHECK (status IN ('queued', 'running', 'resuming', 'completed', 'failed', 'cancelled'));
+-- Guarded, like 062: a later migration widens this list (089 adds 'paused'),
+-- and replaying an unguarded DROP/ADD here would put the narrower check back
+-- and fail on boot once a row used a newer status.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'course_runs'::regclass AND conname = 'course_runs_status_check'
+          AND pg_get_constraintdef(oid) NOT LIKE '%resuming%'
+    ) THEN
+        ALTER TABLE course_runs DROP CONSTRAINT course_runs_status_check;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'course_runs'::regclass AND conname = 'course_runs_status_check'
+    ) THEN
+        ALTER TABLE course_runs ADD CONSTRAINT course_runs_status_check
+            CHECK (status IN ('queued', 'running', 'resuming', 'completed', 'failed', 'cancelled'));
+    END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_course_runs_resuming ON course_runs(status) WHERE status = 'resuming';

@@ -6,9 +6,18 @@
 export type BlogRunStatus =
   | "pending"
   | "running"
+  /** Pause asked: the article in progress finishes, then the run pauses. */
+  | "pausing"
+  /** Paused between articles; resume it from Tasks. */
+  | "paused"
   | "completed"
   | "failed"
   | "cancelled";
+
+/** Still writing: pending, running, or finishing an article before it pauses. */
+export function isBlogRunWriting(status: BlogRunStatus | undefined): boolean {
+  return status === "pending" || status === "running" || status === "pausing";
+}
 
 /** Step keys, in the order the pipeline moves through them. */
 export type BlogStepKey =

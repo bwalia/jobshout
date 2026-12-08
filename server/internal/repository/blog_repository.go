@@ -39,6 +39,19 @@ type BlogRepository interface {
 	// attempt, and reports whether this caller won. It is a compare-and-set on
 	// attempt, so two replicas retrying the same run start one writer, not two.
 	BeginRetry(ctx context.Context, runID uuid.UUID, attempt int) (bool, error)
+	// RequestPause moves a running or pending run on attempt to pausing: its
+	// writer stops before the next article. Reports whether it moved.
+	RequestPause(ctx context.Context, runID uuid.UUID, attempt int) (bool, error)
+	// FinishPause moves a pausing run on attempt to paused, with its trace.
+	// Only from pausing, so it never writes over a cancel or a completion.
+	FinishPause(ctx context.Context, runID uuid.UUID, attempt int, steps []model.BlogStep) (bool, error)
+	// CancelPause takes back a pause not yet taken: pausing to running on the
+	// same attempt, so the writer that is still going simply carries on.
+	CancelPause(ctx context.Context, runID uuid.UUID, attempt int) (bool, error)
+	// BeginResume moves a paused run to running on its next attempt, and
+	// reports whether this caller won — BeginRetry's compare-and-set, from
+	// paused.
+	BeginResume(ctx context.Context, runID uuid.UUID, attempt int) (bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*model.BlogRun, error)
 	ListByOrg(ctx context.Context, orgID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.BlogRun], error)
 	// ListByAgent lists the runs attributed to agentID. includeUnowned adds
@@ -93,7 +106,8 @@ type BlogRepository interface {
 	// TouchHeartbeat records that this process is still writing the run, so the
 	// orphan reconciler does not fail a healthy long LLM call.
 	//
-	// It reports whether the run is still running on the given attempt. False
+	// It reports whether the run is still running (or pausing: finishing its
+	// article) on the given attempt. False
 	// means it was cancelled or retried — possibly from another replica — and
 	// the caller no longer owns it.
 	TouchHeartbeat(ctx context.Context, runID uuid.UUID, attempt int) (bool, error)
@@ -639,7 +653,7 @@ func (r *blogRepository) RecentTopics(ctx context.Context, orgID uuid.UUID, sinc
 func (r *blogRepository) TouchHeartbeat(ctx context.Context, runID uuid.UUID, attempt int) (bool, error) {
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE blog_runs SET heartbeat_at = NOW()
-		 WHERE id = $1 AND attempt = $2 AND status IN ('running', 'pending')`,
+		 WHERE id = $1 AND attempt = $2 AND status IN ('running', 'pending', 'pausing')`,
 		runID, attempt,
 	)
 	if err != nil {
@@ -666,10 +680,64 @@ func (r *blogRepository) BeginRetry(ctx context.Context, runID uuid.UUID, attemp
 	return tag.RowsAffected() == 1, nil
 }
 
+func (r *blogRepository) RequestPause(ctx context.Context, runID uuid.UUID, attempt int) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE blog_runs SET status = 'pausing'
+		 WHERE id = $1 AND attempt = $2 AND status IN ('running', 'pending')`,
+		runID, attempt,
+	)
+	if err != nil {
+		return false, fmt.Errorf("blog_repo: request pause: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *blogRepository) FinishPause(ctx context.Context, runID uuid.UUID, attempt int, steps []model.BlogStep) (bool, error) {
+	stepsJSON, _ := json.Marshal(steps)
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE blog_runs SET status = 'paused', steps = $3, heartbeat_at = NOW()
+		 WHERE id = $1 AND attempt = $2 AND status = 'pausing'`,
+		runID, attempt, stepsJSON,
+	)
+	if err != nil {
+		return false, fmt.Errorf("blog_repo: finish pause: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *blogRepository) CancelPause(ctx context.Context, runID uuid.UUID, attempt int) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE blog_runs SET status = 'running'
+		 WHERE id = $1 AND attempt = $2 AND status = 'pausing'`,
+		runID, attempt,
+	)
+	if err != nil {
+		return false, fmt.Errorf("blog_repo: cancel pause: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *blogRepository) BeginResume(ctx context.Context, runID uuid.UUID, attempt int) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE blog_runs SET
+		    attempt       = attempt + 1,
+		    status        = 'running',
+		    heartbeat_at  = NOW(),
+		    completed_at  = NULL,
+		    error_message = NULL
+		 WHERE id = $1 AND attempt = $2 AND status = 'paused'`,
+		runID, attempt,
+	)
+	if err != nil {
+		return false, fmt.Errorf("blog_repo: begin resume: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (r *blogRepository) ListStaleRunning(ctx context.Context, before time.Time) ([]*model.BlogRun, error) {
 	sql := `SELECT ` + blogRunColumns + `
 		FROM blog_runs
-		WHERE status IN ('running', 'pending')
+		WHERE status IN ('running', 'pending', 'pausing')
 		  AND COALESCE(heartbeat_at, started_at, created_at) < $1
 		ORDER BY created_at
 		LIMIT 50`

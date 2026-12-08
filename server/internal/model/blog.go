@@ -17,6 +17,13 @@ const (
 	BlogRunStatusCompleted = "completed"
 	BlogRunStatusFailed    = "failed"
 	BlogRunStatusCancelled = "cancelled"
+	// BlogRunStatusPausing is a pause asked for and not yet taken: the writer
+	// is finishing the article in progress and stops before the next one.
+	// The row is still owned by its attempt (heartbeat, articles) like running.
+	BlogRunStatusPausing = "pausing"
+	// BlogRunStatusPaused is a run stopped between articles keeping the ones
+	// it wrote. No writer holds it; Resume continues it, Cancel ends it.
+	BlogRunStatusPaused = "paused"
 )
 
 // Blog step keys. These name the phases of a run in order, and are what the
@@ -235,6 +242,23 @@ func (r *GenerateBlogRequest) RunOptions() BlogRunOptions {
 		Rules:         r.Rules,
 		Provider:      r.Provider,
 	}
+}
+
+// PlannedArticles is how many articles the run sets out to write: its briefs,
+// or for a trending run that has not chosen them yet the count it will
+// discover, capped by MaxArticles.
+func (r *BlogRun) PlannedArticles() int {
+	n := len(r.Briefs)
+	if n == 0 && r.Discovers() {
+		n = r.Options.TrendingCount
+		if n <= 0 {
+			n = DefaultTrendingCount
+		}
+	}
+	if r.Options.MaxArticles > 0 && n > r.Options.MaxArticles {
+		n = r.Options.MaxArticles
+	}
+	return n
 }
 
 // Discovers reports whether the run finds its own topics.

@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/api/client";
 
-export type SEORunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+/** "paused": stopped between pages on request; resume it from Tasks. */
+export type SEORunStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
 export type SEOMode = "analyze" | "improve" | "publish";
 export type SEOSource = "urls" | "github";
 

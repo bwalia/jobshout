@@ -27,7 +27,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { RunSteps } from "@/components/blog/RunSteps";
 import { ArticleViewer } from "@/components/blog/ArticleViewer";
 import { cn } from "@/lib/utils/cn";
-import { blogRunTitle } from "@/lib/types/blog";
+import { blogRunTitle, isBlogRunWriting } from "@/lib/types/blog";
 import { useAgent } from "@/lib/hooks/useAgents";
 import { agentHref } from "@/lib/agents/links";
 
@@ -51,7 +51,7 @@ export default function ArticleRunPage() {
   const { data: writer } = useAgent(run?.agent_id ?? "");
   const backHref = run?.agent_id ? agentHref(run.agent_id, "workspace") : "/panel/artifacts";
 
-  const writing = run?.status === "running" || run?.status === "pending";
+  const writing = isBlogRunWriting(run?.status);
   const articleCount = run?.articles?.length ?? 0;
   const {
     data: articles,
@@ -160,7 +160,7 @@ export default function ArticleRunPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-            {(run.status === "running" || run.status === "pending") && (
+            {(isBlogRunWriting(run.status) || run.status === "paused") && (
               <button
                 type="button"
                 disabled={cancel.isPending}
@@ -256,7 +256,7 @@ export default function ArticleRunPage() {
 
             {/* Deleting forgets the run here; a draft already in the CMS stays
                 put, since that is another system's content to manage. */}
-            {run.status !== "running" && run.status !== "pending" && (
+            {!isBlogRunWriting(run.status) && (
               <button
                 type="button"
                 disabled={remove.isPending}
@@ -299,6 +299,21 @@ export default function ArticleRunPage() {
             {run.articles.length === 1 ? "" : "s"}. Nothing is live until
             it&apos;s published in the CMS.
           </p>
+        )}
+
+        {(run.status === "paused" || run.status === "pausing") && (
+          <div className="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+            <p className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+              {run.status === "paused" ? "Paused" : "Pausing after this article"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Articles already written are kept.{" "}
+              <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+                Resume it from Tasks
+              </a>
+              .
+            </p>
+          </div>
         )}
 
         {run.status === "cancelled" && (
@@ -389,8 +404,10 @@ export default function ArticleRunPage() {
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <Newspaper className="h-10 w-10 text-muted-foreground/40" />
               <p className="mt-3 text-sm text-muted-foreground">
-                {run.status === "running" || run.status === "pending"
+                {isBlogRunWriting(run.status)
                   ? `${writer?.name ?? "The writer"} is still working. This updates automatically.`
+                  : run.status === "paused"
+                    ? "Paused before its first article. Resume it from Tasks."
                   : run.status === "cancelled"
                     ? articleCount === 0
                       ? "This run was stopped before producing an article."

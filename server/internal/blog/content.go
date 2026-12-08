@@ -112,6 +112,9 @@ func (r *Runner) writeArticles(
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
+		if req.Paused != nil && req.Paused() {
+			return out, errors.Join(append(errs, ErrPaused)...)
+		}
 		label := fmt.Sprintf("%d/%d — %s", i+1, len(briefs), brief.Topic)
 
 		article, err := r.writeOne(ctx, req, brief, label, progress)

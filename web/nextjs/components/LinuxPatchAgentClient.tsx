@@ -299,8 +299,16 @@ export function LinuxPatchAgentClient() {
                       {selected.mode} · {selected.workload} · {selected.status}
                     </p>
                     <p className="text-xs text-muted-foreground">{selected.hosts}</p>
+                    {selected.status === "paused" && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Paused between servers.{" "}
+                        <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+                          Resume it from Tasks
+                        </a>
+                      </p>
+                    )}
                   </div>
-                  {(selected.status === "queued" || selected.status === "running") && (
+                  {(selected.status === "queued" || selected.status === "running" || selected.status === "paused") && (
                     <button
                       type="button"
                       className="text-xs underline"

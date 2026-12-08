@@ -16,8 +16,8 @@ type CreateSEORunRequest struct {
 	AgentID          uuid.UUID  `json:"agent_id" validate:"required"`
 	TaskID           *uuid.UUID `json:"task_id"`
 	Source           string     `json:"source" validate:"omitempty,oneof=urls github"` // urls | github
-	URL              string     `json:"url"`                                          // single URL (legacy) or first of list
-	URLs             string     `json:"urls"`                                         // textarea: one URL per line
+	URL              string     `json:"url"`                                           // single URL (legacy) or first of list
+	URLs             string     `json:"urls"`                                          // textarea: one URL per line
 	Mode             string     `json:"mode" validate:"required,oneof=analyze improve publish"`
 	Platform         string     `json:"platform" validate:"omitempty,oneof=auto wordpress opsapi static"`
 	GitRepo          string     `json:"git_repo"`          // owner/repo (optional override of connection.repo)
@@ -36,7 +36,7 @@ type SEORun struct {
 	AgentID          uuid.UUID         `json:"agent_id"`
 	TaskID           *uuid.UUID        `json:"task_id"`
 	OrgID            uuid.UUID         `json:"org_id"`
-	Status           string            `json:"status"` // queued, running, completed, failed, cancelled
+	Status           string            `json:"status"` // queued, running, paused, completed, failed, cancelled
 	Mode             string            `json:"mode"`   // analyze | improve | publish
 	Source           string            `json:"source"` // urls | github
 	URL              string            `json:"url"`
@@ -67,7 +67,12 @@ type SEOProgress struct {
 	Total     int    `json:"total"`
 	Completed int    `json:"completed"`
 	Current   string `json:"current,omitempty"`
-	Phase     string `json:"phase,omitempty"` // listing | analysing | publishing | done
+	Phase     string `json:"phase,omitempty"` // listing | analysing | paused | publishing | done
+	// PauseRequested is set on the row by Pause and read by the page loop
+	// between pages, so a pause reaches the loop on whichever replica runs it.
+	PauseRequested bool `json:"pause_requested,omitempty"`
+	// SitemapPath keeps the launch's sitemap path across a pause.
+	SitemapPath string `json:"sitemap_path,omitempty"`
 }
 
 // SEOPageReport is one page in a multi-page run.

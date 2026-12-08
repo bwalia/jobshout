@@ -144,7 +144,17 @@ type GenerateRequest struct {
 	// optional cover) so the caller can persist it before the next brief
 	// starts. A later failure then cannot throw away work already done.
 	OnArticle func(GeneratedArticle) error
+
+	// Paused, when set, is asked before each brief starts. True stops the
+	// batch there: the articles already written are returned with ErrPaused
+	// joined into the error, and the remaining briefs are left for a later
+	// run. The article in progress always finishes first.
+	Paused func() bool
 }
+
+// ErrPaused is in Generate's error when Paused stopped the batch between
+// articles. It is not a failure: the briefs not yet written are still to do.
+var ErrPaused = errors.New("blog: paused between articles")
 
 // Researcher is the slice of service.ResearchService this package consumes.
 // Declared here, where it is used, so blog does not import service — and so a

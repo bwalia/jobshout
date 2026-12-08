@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/seo"
@@ -29,6 +30,13 @@ type SEOService interface {
 	GetRun(ctx context.Context, runID, orgID uuid.UUID) (*model.SEORun, error)
 	ListRuns(ctx context.Context, orgID uuid.UUID, pagination model.PaginationParams) (*model.PaginatedResponse[model.SEORun], error)
 	CancelRun(ctx context.Context, runID, orgID uuid.UUID) (*model.SEORun, error)
+	// PauseRun stops a queued/running run before its next page, keeping the
+	// pages already analysed; ResumeRun continues a paused run from there.
+	PauseRun(ctx context.Context, runID, orgID uuid.UUID) error
+	ResumeRun(ctx context.Context, runID, orgID uuid.UUID) error
+	// CanPause reports whether the run has more than one page to pause
+	// between (true while its pages are not yet known).
+	CanPause(ctx context.Context, runID, orgID uuid.UUID) bool
 
 	Status(ctx context.Context) map[string]any
 	ListConnections(ctx context.Context, orgID uuid.UUID) ([]seo.ConnectionPublic, error)
@@ -44,7 +52,13 @@ type seoService struct {
 	logger    *zap.Logger
 
 	mu      sync.Mutex
-	cancels map[uuid.UUID]context.CancelFunc
+	cancels map[uuid.UUID]*seoExec
+}
+
+// seoExec is one in-process page loop for a run. A resumed run gets a new
+// one, so the old loop's cleanup can't drop the new loop's handle.
+type seoExec struct {
+	cancel context.CancelFunc
 }
 
 // NewSEOService wires persistence and optional GitHub connection store.
@@ -67,7 +81,7 @@ func NewSEOServiceFull(repo repository.SEORunRepository, agentRepo repository.Ag
 		conns:     conns,
 		cfg:       cfg,
 		logger:    logger,
-		cancels:   make(map[uuid.UUID]context.CancelFunc),
+		cancels:   make(map[uuid.UUID]*seoExec),
 	}
 }
 
@@ -243,41 +257,85 @@ func (s *seoService) CreateRun(ctx context.Context, req model.CreateSEORunReques
 		return nil, err
 	}
 
-	runCtx, cancel := context.WithCancel(context.Background())
-	s.mu.Lock()
-	s.cancels[run.ID] = cancel
-	s.mu.Unlock()
-	go s.execute(runCtx, run, strings.TrimSpace(req.SiteMapPath))
+	// The loop works on its own copy so the caller's run is not mutated.
+	loopRun := *run
+	loopRun.Pages = append([]model.SEOPageReport(nil), run.Pages...)
+	progress := *run.Progress
+	loopRun.Progress = &progress
+	s.start(&loopRun, strings.TrimSpace(req.SiteMapPath))
 
 	return run, nil
 }
 
-func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath string) {
+// start runs execute in the background with a handle CancelRun can reach.
+func (s *seoService) start(run *model.SEORun, sitemapPath string) {
+	runCtx, cancel := context.WithCancel(context.Background())
+	ex := &seoExec{cancel: cancel}
+	s.mu.Lock()
+	s.cancels[run.ID] = ex
+	s.mu.Unlock()
+	go s.execute(runCtx, run, sitemapPath, ex)
+}
+
+// execute analyses run.Pages one by one and builds the report. A resumed run
+// (status already "running", some pages completed) skips the pages it has
+// and folds their stored results back in, so the report is the same as an
+// uninterrupted run's. Between pages it checks for Stop and Pause.
+func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath string, ex *seoExec) {
 	defer func() {
 		s.mu.Lock()
-		delete(s.cancels, run.ID)
+		if s.cancels[run.ID] == ex {
+			delete(s.cancels, run.ID)
+		}
 		s.mu.Unlock()
 	}()
 
+	if run.Status == "queued" {
+		// Pause or Stop may have taken a queued run before the loop began.
+		ok, err := s.repo.SetStatusIf(ctx, run.ID, []string{"queued"}, "running")
+		if err != nil {
+			s.fail(run, err.Error())
+			return
+		}
+		if !ok {
+			return
+		}
+	}
 	run.Status = "running"
-	run.Progress = &model.SEOProgress{Phase: "analysing", Total: len(run.Pages), Completed: 0}
+	run.Progress = &model.SEOProgress{Phase: "analysing", Total: len(run.Pages), Completed: pagesDone(run.Pages)}
 	_ = s.repo.Update(ctx, run)
 
 	keywords := seo.ParseKeywords(run.Keywords)
 	var gitToken string
 
 	if run.Source == "github" {
-		pages, repo, token, err := s.listGitHubPages(ctx, run)
-		if err != nil {
-			s.fail(run, err.Error())
+		if s.stopRequested(ctx, run, nil, sitemapPath) {
 			return
 		}
-		gitToken = token
-		if run.GitRepo == "" {
-			run.GitRepo = repo
+		if len(run.Pages) == 0 {
+			pages, repo, token, err := s.listGitHubPages(ctx, run)
+			if err != nil {
+				s.fail(run, err.Error())
+				return
+			}
+			gitToken = token
+			if run.GitRepo == "" {
+				run.GitRepo = repo
+			}
+			run.Pages = pages
+		} else {
+			// Resumed: the pages were listed before the pause.
+			repo, token, err := s.githubAccess(ctx, run)
+			if err != nil {
+				s.fail(run, err.Error())
+				return
+			}
+			gitToken = token
+			if run.GitRepo == "" {
+				run.GitRepo = repo
+			}
 		}
-		run.Pages = pages
-		run.Progress = &model.SEOProgress{Phase: "analysing", Total: len(pages), Completed: 0}
+		run.Progress = &model.SEOProgress{Phase: "analysing", Total: len(run.Pages), Completed: pagesDone(run.Pages)}
 		_ = s.repo.Update(ctx, run)
 	}
 
@@ -286,20 +344,25 @@ func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath
 		return
 	}
 
-	var allIssues []model.SEOIssue
-	var allSuggestions []model.SEOSuggestion
-	var metaPatch map[string]string
-	var first *seo.ReportBundle
-	filePatches := map[string]string{}
-	scoreSum := 0
-	scoreN := 0
+	acc := &seoRollup{filePatches: map[string]string{}}
+	if run.Report != nil && pagesDone(run.Pages) > 0 {
+		// Saved at pause: the first analysed page's site-level findings.
+		acc.seed = run.Report
+	}
 
 	for i := range run.Pages {
-		if ctx.Err() != nil {
-			s.cancel(run)
+		page := &run.Pages[i]
+		switch page.Status {
+		case "completed":
+			// Analysed before a pause.
+			acc.add(run, page, nil)
+			continue
+		case "failed":
+			continue
+		}
+		if s.stopRequested(ctx, run, acc, sitemapPath) {
 			return
 		}
-		page := &run.Pages[i]
 		page.Status = "running"
 		run.Progress.Current = page.Path
 		run.Progress.Completed = i
@@ -330,36 +393,26 @@ func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath
 		for _, sg := range bundle.Suggestions {
 			if sg.Proposed != "" && (sg.ID == "frontmatter" || sg.ID == "html_meta") {
 				page.ProposedDiff = sg.Proposed
-				if run.Source == "github" && run.Mode != "analyze" {
-					// Never overwrite source with a partial snippet — drop proposals under seo-patches/.
-					safe := strings.ReplaceAll(page.Path, "/", "__")
-					filePatches["seo-patches/"+safe+".md"] = "# Proposed SEO patch for `" + page.Path + "`\n\n```\n" + sg.Proposed + "\n```\n"
-				}
 			}
 		}
-		allIssues = append(allIssues, page.Issues...)
-		allSuggestions = append(allSuggestions, page.Suggestions...)
-		scoreSum += bundle.Score.Overall
-		scoreN++
-		if first == nil {
-			first = bundle
-			metaPatch = bundle.MetaPatch
-			run.DetectedCMS = bundle.DetectedCMS
-		}
+		acc.add(run, page, bundle)
 		run.Progress.Completed = i + 1
 		_ = s.repo.Update(ctx, run)
 	}
 
-	if first == nil {
+	if acc.seed == nil {
 		s.fail(run, "all pages failed to analyse")
 		return
 	}
+	first := acc.seed
+	allIssues := acc.issues
+	filePatches := acc.filePatches
 
-	avg := scoreSum
-	if scoreN > 0 {
-		avg = scoreSum / scoreN
+	avg := acc.scoreSum
+	if acc.scoreN > 0 {
+		avg = acc.scoreSum / acc.scoreN
 	}
-	rollup := mapScore(first.Score)
+	rollup := *acc.firstScore
 	rollup.Overall = avg
 	rollup.IssueCount = len(allIssues)
 	critical := 0
@@ -387,8 +440,8 @@ func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath
 		MetaDescription: first.MetaDescription, Canonical: first.Canonical,
 		H1: first.H1, H2: first.H2, KeywordsFound: foundList,
 		RobotsTxt: first.RobotsTxt, SitemapURL: first.SitemapURL, SitemapFound: first.SitemapFound,
-		OpenGraph: first.OpenGraph, Issues: allIssues, Suggestions: dedupeSuggestions(allSuggestions),
-		ProposedSlug: first.ProposedSlug, SitemapXML: first.SitemapXML, MetaPatch: metaPatch,
+		OpenGraph: first.OpenGraph, Issues: allIssues, Suggestions: dedupeSuggestions(acc.suggestions),
+		ProposedSlug: first.ProposedSlug, SitemapXML: first.SitemapXML, MetaPatch: first.MetaPatch,
 		PageCount: len(run.Pages), Keywords: keywords,
 		RollupSummary: fmt.Sprintf("Analysed %d page(s); average score %d; %d issue(s).", len(run.Pages), avg, len(allIssues)),
 	}
@@ -426,7 +479,7 @@ func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath
 
 	platform := run.Platform
 	if platform == "auto" {
-		platform = first.DetectedCMS
+		platform = run.DetectedCMS
 	}
 	var structure *seo.SiteStructure
 	if report.SiteStructure != nil {
@@ -440,7 +493,7 @@ func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath
 		sitemapPath = "sitemap.xml"
 	}
 	pub := seo.Publish(ctx, seo.PublishInput{
-		SiteURL: report.FinalURL, Platform: platform, DetectedCMS: first.DetectedCMS,
+		SiteURL: report.FinalURL, Platform: platform, DetectedCMS: run.DetectedCMS,
 		GitRepo: run.GitRepo, GitBranch: run.GitBranch, GitToken: gitToken,
 		SitemapPath: sitemapPath, SitemapXML: report.SitemapXML, MetaPatch: report.MetaPatch,
 		ProposedSlug: report.ProposedSlug, Keywords: keywords, FilePatches: filePatches, Structure: structure,
@@ -457,26 +510,157 @@ func (s *seoService) execute(ctx context.Context, run *model.SEORun, sitemapPath
 	s.complete(run)
 }
 
-func (s *seoService) listGitHubPages(ctx context.Context, run *model.SEORun) ([]model.SEOPageReport, string, string, error) {
+// seoRollup is what the page loop accumulates across pages. Everything in it
+// is rebuilt from the stored page reports (plus the seed saved at pause), so
+// a resumed run rolls up exactly as an uninterrupted one.
+type seoRollup struct {
+	seed        *model.SEOReport // site-level findings of the first analysed page
+	firstScore  *model.SEOScore
+	issues      []model.SEOIssue
+	suggestions []model.SEOSuggestion
+	filePatches map[string]string
+	scoreSum    int
+	scoreN      int
+}
+
+// add folds one completed page in. bundle is the fresh analysis, or nil for
+// a page analysed before a pause.
+func (a *seoRollup) add(run *model.SEORun, page *model.SEOPageReport, bundle *seo.ReportBundle) {
+	if page.ProposedDiff != "" && run.Source == "github" && run.Mode != "analyze" {
+		// Never overwrite source with a partial snippet — drop proposals under seo-patches/.
+		safe := strings.ReplaceAll(page.Path, "/", "__")
+		a.filePatches["seo-patches/"+safe+".md"] = "# Proposed SEO patch for `" + page.Path + "`\n\n```\n" + page.ProposedDiff + "\n```\n"
+	}
+	a.issues = append(a.issues, page.Issues...)
+	a.suggestions = append(a.suggestions, page.Suggestions...)
+	if page.Score != nil {
+		a.scoreSum += page.Score.Overall
+	}
+	a.scoreN++
+	if a.firstScore == nil && page.Score != nil {
+		sc := *page.Score
+		a.firstScore = &sc
+	}
+	if a.seed == nil {
+		if bundle != nil {
+			a.seed = seedReport(bundle)
+			run.DetectedCMS = bundle.DetectedCMS
+		} else {
+			// No seed was saved (shouldn't happen): use what the page kept.
+			a.seed = &model.SEOReport{
+				Title: page.Title, MetaDescription: page.MetaDescription, H1: page.H1,
+				MetaPatch: page.MetaPatch, FinalURL: page.SourceURL,
+			}
+		}
+	}
+	if a.firstScore == nil {
+		a.firstScore = &model.SEOScore{}
+	}
+}
+
+// seedReport keeps the site-level findings of the first analysed page, which
+// the final report is built on.
+func seedReport(b *seo.ReportBundle) *model.SEOReport {
+	return &model.SEOReport{
+		FinalURL: b.FinalURL, StatusCode: b.StatusCode, Title: b.Title,
+		MetaDescription: b.MetaDescription, Canonical: b.Canonical, H1: b.H1, H2: b.H2,
+		RobotsTxt: b.RobotsTxt, SitemapURL: b.SitemapURL, SitemapFound: b.SitemapFound,
+		OpenGraph: b.OpenGraph, ProposedSlug: b.ProposedSlug, SitemapXML: b.SitemapXML,
+		MetaPatch: b.MetaPatch,
+	}
+}
+
+// pagesDone counts pages already analysed (or given up on).
+func pagesDone(pages []model.SEOPageReport) int {
+	n := 0
+	for _, p := range pages {
+		if p.Status == "completed" || p.Status == "failed" {
+			n++
+		}
+	}
+	return n
+}
+
+// stopRequested is the loop's check between pages. Stop on this replica
+// cancels ctx; Stop or Pause on another replica is read from the row.
+// It reports whether the loop must return (the run is cancelled or paused).
+func (s *seoService) stopRequested(ctx context.Context, run *model.SEORun, acc *seoRollup, sitemapPath string) bool {
+	if ctx.Err() != nil {
+		s.cancel(run)
+		return true
+	}
+	cur, err := s.repo.GetByID(ctx, run.ID)
+	if err != nil || cur == nil {
+		s.logger.Warn("seo run: pause/stop check failed", zap.String("run_id", run.ID.String()), zap.Error(err))
+		return false
+	}
+	if cur.Status == "cancelled" {
+		s.cancel(run)
+		return true
+	}
+	if cur.Progress != nil && cur.Progress.PauseRequested {
+		s.pause(run, acc, sitemapPath)
+		return true
+	}
+	return false
+}
+
+// pause persists the run as paused with every page done so far. The report
+// holds the first page's site-level findings (which a resume builds on) and
+// the issues found so far.
+func (s *seoService) pause(run *model.SEORun, acc *seoRollup, sitemapPath string) {
+	run.Status = "paused"
+	done := pagesDone(run.Pages)
+	if run.Progress == nil {
+		run.Progress = &model.SEOProgress{Total: len(run.Pages)}
+	}
+	run.Progress.Phase = "paused"
+	run.Progress.Current = ""
+	run.Progress.Completed = done
+	run.Progress.PauseRequested = false
+	run.Progress.SitemapPath = sitemapPath
+	if acc != nil && acc.seed != nil {
+		partial := *acc.seed
+		partial.Issues = append([]model.SEOIssue(nil), acc.issues...)
+		partial.Suggestions = dedupeSuggestions(acc.suggestions)
+		partial.PageCount = len(run.Pages)
+		partial.RollupSummary = seo.PausedMessage(done, len(run.Pages))
+		run.Report = &partial
+	}
+	if err := s.repo.Update(context.Background(), run); err != nil {
+		s.logger.Error("seo run pause update failed", zap.Error(err))
+	}
+}
+
+// githubAccess opens the run's named connection: the repo to read and a token.
+func (s *seoService) githubAccess(ctx context.Context, run *model.SEORun) (string, string, error) {
 	if s.conns == nil {
-		return nil, "", "", fmt.Errorf("github connections not configured")
+		return "", "", fmt.Errorf("github connections not configured")
 	}
 	conn, err := s.conns.GetByName(ctx, run.OrgID, run.GitHubConnection)
 	if err != nil {
-		return nil, "", "", err
+		return "", "", err
 	}
 	token, err := seo.OpenToken(s.cfg.TokenKey, conn.AccessTokenEnc)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("unseal token: %w", err)
+		return "", "", fmt.Errorf("unseal token: %w", err)
 	}
 	repo := run.GitRepo
 	if repo == "" {
 		repo = conn.Repo
 	}
-	branch := run.GitBranch
-	if branch == "" {
-		branch = conn.DefaultBranch
+	if run.GitBranch == "" {
+		run.GitBranch = conn.DefaultBranch
 	}
+	return repo, token, nil
+}
+
+func (s *seoService) listGitHubPages(ctx context.Context, run *model.SEORun) ([]model.SEOPageReport, string, string, error) {
+	repo, token, err := s.githubAccess(ctx, run)
+	if err != nil {
+		return nil, "", "", err
+	}
+	branch := run.GitBranch
 	owner, name, err := parseOwnerRepo(repo)
 	if err != nil {
 		return nil, "", "", err
@@ -636,8 +820,8 @@ func (s *seoService) CancelRun(ctx context.Context, runID, orgID uuid.UUID) (*mo
 		return nil, ErrSEONotCancellable
 	}
 	s.mu.Lock()
-	if cancel, ok := s.cancels[runID]; ok {
-		cancel()
+	if ex, ok := s.cancels[runID]; ok {
+		ex.cancel()
 	}
 	s.mu.Unlock()
 	now := time.Now()
@@ -649,4 +833,111 @@ func (s *seoService) CancelRun(ctx context.Context, runID, orgID uuid.UUID) (*mo
 		return nil, err
 	}
 	return run, nil
+}
+
+// PauseRun asks the run to stop before its next page. A queued run that has
+// not started is paused at once; a running one is marked on the row and its
+// page loop (on whichever replica) pauses between pages, keeping its work.
+func (s *seoService) PauseRun(ctx context.Context, runID, orgID uuid.UUID) error {
+	run, err := s.GetRun(ctx, runID, orgID)
+	if err != nil {
+		return err
+	}
+	switch run.Status {
+	case "paused":
+		return nil
+	case "queued", "running":
+	default:
+		return agentmodule.Refuse("This SEO run has already " + seoEnded(run.Status) + ".")
+	}
+	if len(run.Pages) == 1 {
+		return agentmodule.Refuse("This SEO run analyses a single page, so there is no point between pages to pause at.")
+	}
+	if run.Status == "queued" {
+		ok, err := s.repo.SetStatusIf(ctx, runID, []string{"queued"}, "paused")
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+	}
+	ok, err := s.repo.RequestPause(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+	// It moved on meanwhile: already paused is fine, finished is refused.
+	cur, err := s.GetRun(ctx, runID, orgID)
+	if err != nil {
+		return err
+	}
+	if cur.Status == "paused" {
+		return nil
+	}
+	return agentmodule.Refuse("This SEO run has already " + seoEnded(cur.Status) + ".")
+}
+
+// ResumeRun continues a paused run from the first page it has not analysed.
+// On a running run it withdraws a pause that has not taken effect yet.
+func (s *seoService) ResumeRun(ctx context.Context, runID, orgID uuid.UUID) error {
+	run, err := s.GetRun(ctx, runID, orgID)
+	if err != nil {
+		return err
+	}
+	switch run.Status {
+	case "queued", "running":
+		if run.Progress != nil && run.Progress.PauseRequested {
+			return s.repo.ClearPauseRequest(ctx, runID)
+		}
+		return nil
+	case "paused":
+	default:
+		return agentmodule.Refuse("This SEO run has already " + seoEnded(run.Status) + ".")
+	}
+	ok, err := s.repo.SetStatusIf(ctx, runID, []string{"paused"}, "running")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		cur, err := s.GetRun(ctx, runID, orgID)
+		if err != nil {
+			return err
+		}
+		if cur.Status == "running" || cur.Status == "queued" {
+			return nil // resumed by someone else
+		}
+		return agentmodule.Refuse("This SEO run has already " + seoEnded(cur.Status) + ".")
+	}
+	run.Status = "running"
+	sitemapPath := ""
+	if run.Progress != nil {
+		sitemapPath = run.Progress.SitemapPath
+		run.Progress.PauseRequested = false
+	}
+	run.ErrorMessage = nil
+	s.start(run, sitemapPath)
+	return nil
+}
+
+// CanPause is true for runs with more than one page, or whose pages are not
+// listed yet (GitHub runs before listing).
+func (s *seoService) CanPause(ctx context.Context, runID, orgID uuid.UUID) bool {
+	run, err := s.GetRun(ctx, runID, orgID)
+	if err != nil || run == nil {
+		return false
+	}
+	return len(run.Pages) != 1
+}
+
+func seoEnded(status string) string {
+	switch status {
+	case "cancelled":
+		return "been stopped"
+	case "failed":
+		return "failed"
+	}
+	return "finished"
 }

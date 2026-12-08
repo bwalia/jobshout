@@ -25,6 +25,8 @@ var ErrCourseRunLost = errors.New("course run is no longer owned by this attempt
 type CourseRunRef struct {
 	ID      uuid.UUID
 	Attempt int
+	// Pauses is how many of the attempts were resumes after a pause.
+	Pauses int
 }
 
 // CourseRepository persists Course Generator runs and their chapters.
@@ -61,6 +63,13 @@ type CourseRepository interface {
 	// Claim starts the next attempt of a run last seen on ref.Attempt. It
 	// returns nil when another server claimed it first or the run has ended.
 	Claim(ctx context.Context, ref CourseRunRef) (*model.CourseRun, error)
+	// Pause moves a queued, running or resuming run to paused. The attempt
+	// generating it then fails its next owned write and stops, writing
+	// nothing more. False when the run was not in one of those states.
+	Pause(ctx context.Context, id uuid.UUID) (bool, error)
+	// ResumePaused starts the next attempt of a paused run, as Claim does.
+	// Nil when the run is not paused (already resumed, or cancelled).
+	ResumePaused(ctx context.Context, id uuid.UUID) (*model.CourseRun, error)
 
 	UpsertChapter(ctx context.Context, ch *model.CourseChapter) error
 	ListChapters(ctx context.Context, runID uuid.UUID) ([]model.CourseChapter, error)
@@ -76,7 +85,7 @@ func NewCourseRepository(pool *pgxpool.Pool) CourseRepository {
 const courseRunColumns = `
 	id, agent_id, task_id, org_id, status, brief, outline, steps, cover_url,
 	sources, warnings, error_message, requested_by, heartbeat_at, started_at,
-	completed_at, created_at, updated_at, attempt, COALESCE(research_notes, ''), progress`
+	completed_at, created_at, updated_at, attempt, COALESCE(research_notes, ''), progress, pauses`
 
 func scanCourseRun(row pgx.Row) (*model.CourseRun, error) {
 	run := &model.CourseRun{}
@@ -85,7 +94,7 @@ func scanCourseRun(row pgx.Row) (*model.CourseRun, error) {
 		&run.ID, &run.AgentID, &run.TaskID, &run.OrgID, &run.Status, &brief, &outline,
 		&steps, &run.CoverURL, &sources, &warnings, &run.ErrorMessage, &run.RequestedBy,
 		&run.HeartbeatAt, &run.StartedAt, &run.CompletedAt, &run.CreatedAt, &run.UpdatedAt,
-		&run.Attempt, &run.ResearchNotes, &progress,
+		&run.Attempt, &run.ResearchNotes, &progress, &run.Pauses,
 	); err != nil {
 		return nil, err
 	}
@@ -308,7 +317,7 @@ func (r *courseRepository) Release(ctx context.Context, id uuid.UUID, attempt in
 
 func (r *courseRepository) ListResumable(ctx context.Context, staleBefore time.Time) ([]CourseRunRef, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, attempt FROM course_runs
+		SELECT id, attempt, pauses FROM course_runs
 		WHERE status = 'resuming'
 		   OR (status IN ('queued','running') AND COALESCE(heartbeat_at, started_at, created_at) < $1)
 		ORDER BY created_at`, staleBefore)
@@ -319,7 +328,7 @@ func (r *courseRepository) ListResumable(ctx context.Context, staleBefore time.T
 	var refs []CourseRunRef
 	for rows.Next() {
 		var ref CourseRunRef
-		if err := rows.Scan(&ref.ID, &ref.Attempt); err != nil {
+		if err := rows.Scan(&ref.ID, &ref.Attempt, &ref.Pauses); err != nil {
 			return nil, err
 		}
 		refs = append(refs, ref)
@@ -336,6 +345,29 @@ func (r *courseRepository) Claim(ctx context.Context, ref CourseRunRef) (*model.
 			error_message=NULL, updated_at=NOW()
 		WHERE id=$1 AND attempt=$2 AND status IN ('queued','running','resuming')
 		RETURNING `+courseRunColumns, ref.ID, ref.Attempt))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return run, err
+}
+
+func (r *courseRepository) Pause(ctx context.Context, id uuid.UUID) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE course_runs SET status='paused', pauses=pauses+1, updated_at=NOW()
+		WHERE id=$1 AND status IN ('queued','running','resuming')`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *courseRepository) ResumePaused(ctx context.Context, id uuid.UUID) (*model.CourseRun, error) {
+	run, err := scanCourseRun(r.pool.QueryRow(ctx, `
+		UPDATE course_runs SET
+			status='running', attempt=attempt+1, heartbeat_at=NOW(),
+			error_message=NULL, updated_at=NOW()
+		WHERE id=$1 AND status='paused'
+		RETURNING `+courseRunColumns, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

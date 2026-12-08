@@ -2,6 +2,7 @@ package linuxpatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -28,6 +29,51 @@ type RunOptions struct {
 	VaultPath     string
 	VaultKeyField string
 	VaultCfg      secretsrot.Config // used when VaultPath set
+
+	// BeforeHost is asked before each server of a rolling patch, never
+	// during one: done of total servers are finished. Return ErrPaused to
+	// stop here keeping the results so far, any other error to stop the
+	// roll (a cancel), nil to go on.
+	BeforeHost func(done, total int) error
+	// Resume continues a paused roll: the plan and finished servers are
+	// carried in, and only the remaining servers are patched.
+	Resume *ResumeState
+	// PatchHost replaces the SSH step for one server (tests). Nil is the
+	// real upgrade/reboot over SSH.
+	PatchHost func(ctx context.Context, h HostTarget, idx, total int) model.LinuxPatchHostResult
+}
+
+// ResumeState is what a paused roll kept.
+type ResumeState struct {
+	Phases []model.LinuxPatchPhase
+	Plan   *model.LinuxPatchPlan
+	// Done are the servers already patched, in roll order.
+	Done []model.LinuxPatchHostResult
+}
+
+// ErrPaused is returned by Execute when BeforeHost asked the roll to pause.
+// The outcome holds the phases, plan and servers finished so far.
+var ErrPaused = errors.New("linux patch run paused")
+
+// PauseRefusal says why a run has no safe point to pause at, or "" when it
+// can be paused between servers.
+func PauseRefusal(mode, hostsRaw string) string {
+	if strings.TrimSpace(mode) != "patch" {
+		return "Only a rolling patch can be paused; plan and verify runs are read-only and finish on their own."
+	}
+	if len(ParseHosts(hostsRaw, "")) < 2 {
+		return "This run patches a single server, so there is no point between servers to pause at. Stop it instead, or let it finish."
+	}
+	return ""
+}
+
+// PausedMessage is the status line of a roll paused with done of total
+// servers finished.
+func PausedMessage(done, total int) string {
+	if done == 0 {
+		return fmt.Sprintf("Paused before server 1 of %d", total)
+	}
+	return fmt.Sprintf("Paused after server %d of %d", done, total)
 }
 
 // RunOutcome is returned to the service layer.
@@ -67,6 +113,22 @@ func Execute(ctx context.Context, cfg Config, llmClient llm.Client, opt RunOptio
 		{Key: "execute", Label: "Execute rolling patch", Status: "pending"},
 		{Key: "verify", Label: "Verify services", Status: "pending"},
 	}
+	resume := opt.Resume
+	if resume != nil && (resume.Plan == nil || opt.Mode != "patch") {
+		// Nothing usable was kept: start over.
+		resume = nil
+	}
+	if resume != nil {
+		// Keep the earlier phases' timings and messages.
+		for _, p := range resume.Phases {
+			for i := range phases {
+				if phases[i].Key == p.Key {
+					phases[i] = p
+				}
+			}
+		}
+	}
+	out.Phases = append([]model.LinuxPatchPhase(nil), phases...)
 	setPhase := func(key, status, msg string) {
 		now := time.Now()
 		for i := range phases {
@@ -107,6 +169,12 @@ func Execute(ctx context.Context, cfg Config, llmClient llm.Client, opt RunOptio
 		setPhase("vault", "skipped", "No vault_path — using LINUX_PATCH_SSH_* env")
 	}
 	cfg = runCfg
+
+	if resume != nil {
+		// Inventory and planning ran before the pause; patching the rest
+		// follows the same plan so the roll order can't change.
+		return out, roll(ctx, cfg, opt, *resume.Plan, hosts, profile, services, resume.Done, out, setPhase)
+	}
 
 	// Inventory
 	setPhase("inventory", "active", fmt.Sprintf("Probing %d host(s)", len(hosts)))
@@ -166,26 +234,69 @@ func Execute(ctx context.Context, cfg Config, llmClient llm.Client, opt RunOptio
 		return out, nil
 	}
 
-	// patch
-	setPhase("execute", "active", fmt.Sprintf("Rolling patch dry_run=%v", opt.DryRun))
-	results := make([]model.LinuxPatchHostResult, 0, len(ordered))
+	return out, roll(ctx, cfg, opt, plan, hosts, profile, services, nil, out, setPhase)
+}
+
+// roll patches hosts one at a time in plan order, skipping those in done
+// (already patched before a pause). It checks BeforeHost only between
+// servers: an upgrade or reboot in progress always finishes.
+func roll(ctx context.Context, cfg Config, opt RunOptions, plan model.LinuxPatchPlan, hosts []HostTarget,
+	profile WorkloadProfile, services []string, done []model.LinuxPatchHostResult,
+	out *RunOutcome, setPhase func(key, status, msg string)) error {
+	ordered := orderHosts(hosts, plan.Order)
+	out.Plan = plan
+	finished := map[string]model.LinuxPatchHostResult{}
+	for _, hr := range done {
+		finished[hr.Host] = hr
+	}
+	patch := opt.PatchHost
+	if patch == nil {
+		patch = func(ctx context.Context, h HostTarget, idx, total int) model.LinuxPatchHostResult {
+			return patchOne(ctx, cfg, h, idx, total, opt, profile, services)
+		}
+	}
+
+	total := len(ordered)
+	results := make([]model.LinuxPatchHostResult, 0, total)
+	msg := fmt.Sprintf("Rolling patch dry_run=%v", opt.DryRun)
+	if len(finished) > 0 {
+		msg = fmt.Sprintf("Resumed rolling patch dry_run=%v", opt.DryRun)
+	}
+	setPhase("execute", "active", msg)
 	for i, h := range ordered {
+		if hr, ok := finished[h.Raw]; ok {
+			results = append(results, hr)
+			out.HostResults = results
+			continue
+		}
 		if ctx.Err() != nil {
 			setPhase("execute", "failed", "cancelled")
-			return out, ctx.Err()
+			return ctx.Err()
 		}
-		hr := patchOne(ctx, cfg, h, i, len(ordered), opt, profile, services)
+		if opt.BeforeHost != nil {
+			if err := opt.BeforeHost(len(results), total); err != nil {
+				if errors.Is(err, ErrPaused) {
+					// Only finished servers: a resume skips exactly these.
+					out.HostResults = results
+					setPhase("execute", "paused", PausedMessage(len(results), total))
+				} else {
+					setPhase("execute", "failed", "cancelled")
+				}
+				return err
+			}
+		}
+		hr := patch(ctx, h, i, total)
 		results = append(results, hr)
 		out.HostResults = results
 		if hr.Status == "failed" && profile.ZeroDowntime {
 			setPhase("execute", "failed", "Stopped roll after failure on "+h.Raw+" (HA safety)")
 			setPhase("verify", "skipped", "aborted")
-			return out, fmt.Errorf("host %s failed: %s", h.Raw, hr.Error)
+			return fmt.Errorf("host %s failed: %s", h.Raw, hr.Error)
 		}
 	}
 	setPhase("execute", "completed", fmt.Sprintf("%d host(s) processed", len(results)))
 	setPhase("verify", "completed", "Post-roll checks embedded per host")
-	return out, nil
+	return nil
 }
 
 func orderHosts(hosts []HostTarget, order []string) []HostTarget {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,8 +61,23 @@ func coursePG(t *testing.T) (*pgxpool.Pool, uuid.UUID, uuid.UUID) {
 		}
 		exec(string(b))
 	}
+	// 089 also alters the SEO and Linux Patch tables, which this schema
+	// doesn't have: take its course_runs statements.
+	migrateCourse := func(name string) {
+		t.Helper()
+		b, err := os.ReadFile("../../migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stmt := range strings.Split(string(b), "\n\n") {
+			if strings.Contains(stmt, "course_runs") {
+				exec(stmt)
+			}
+		}
+	}
 	migrate("000053_course_generator.up.sql")
 	migrate("000059_course_run_resume.up.sql")
+	migrateCourse("000089_pause_runs.up.sql")
 
 	var org, agent uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT org_id, id FROM agents LIMIT 1`).Scan(&org, &agent); err != nil {
@@ -71,6 +87,8 @@ func coursePG(t *testing.T) (*pgxpool.Pool, uuid.UUID, uuid.UUID) {
 	exec(`INSERT INTO course_runs (agent_id, org_id, status) VALUES ('` + agent.String() + `','` + org.String() + `','resuming')`)
 	migrate("000053_course_generator.up.sql")
 	migrate("000059_course_run_resume.up.sql")
+	exec(`UPDATE course_runs SET status='paused'`)
+	migrateCourse("000089_pause_runs.up.sql")
 	exec(`DELETE FROM course_runs`)
 	return pool, org, agent
 }
@@ -241,5 +259,60 @@ func TestCoursePG_TransitionAndCompletion(t *testing.T) {
 		if ok, err := repo.Transition(ctx, ref.ID, model.CourseRunFailed, &msg); err != nil || !ok {
 			t.Fatalf("Transition of a step-less run = %v, %v", ok, err)
 		}
+	}
+}
+
+func TestCoursePG_PauseAndResume(t *testing.T) {
+	pool, org, agent := coursePG(t)
+	repo := NewCourseRepository(pool)
+	ctx := context.Background()
+	now := time.Now()
+	run := &model.CourseRun{
+		ID: uuid.New(), AgentID: agent, OrgID: org, Status: model.CourseRunRunning,
+		Brief: model.CourseBrief{Topic: "Go", ChapterCount: 2, Locale: "en"}, HeartbeatAt: &now, StartedAt: &now,
+		Steps: []model.CourseRunStep{{Key: "writing", Status: "running"}},
+	}
+	if err := repo.CreateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+
+	// Paused: the attempt's owned writes now fail, so it stops.
+	if ok, err := repo.Pause(ctx, run.ID); err != nil || !ok {
+		t.Fatalf("pause: %v %v", ok, err)
+	}
+	if err := repo.SaveProgress(ctx, run.ID, 1, &model.CourseProgress{CoverDone: true}); !errors.Is(err, ErrCourseRunLost) {
+		t.Fatalf("an attempt writing to a paused run = %v, want lost", err)
+	}
+	if ended, _ := repo.Finish(ctx, run.ID, 1, model.CourseRunCompleted, nil); ended {
+		t.Fatal("a paused run was finished by its old attempt")
+	}
+	// Not resumable by the restart resumer, however stale.
+	refs, err := repo.ListResumable(ctx, time.Now().Add(time.Hour))
+	if err != nil || len(refs) != 0 {
+		t.Fatalf("paused run listed as resumable: %v %v", refs, err)
+	}
+
+	got, err := repo.ResumePaused(ctx, run.ID)
+	if err != nil || got == nil || got.Status != model.CourseRunRunning || got.Attempt != 2 || got.Pauses != 1 {
+		t.Fatalf("resume: %+v %v", got, err)
+	}
+	if again, err := repo.ResumePaused(ctx, run.ID); err != nil || again != nil {
+		t.Fatalf("second resume should get nothing: %+v %v", again, err)
+	}
+	// The next restart counts its attempts net of pauses.
+	refs, _ = repo.ListResumable(ctx, time.Now().Add(time.Hour))
+	if len(refs) != 1 || refs[0].Pauses != 1 {
+		t.Fatalf("refs = %+v", refs)
+	}
+
+	// Stop from paused is terminal.
+	if ok, _ := repo.Pause(ctx, run.ID); !ok {
+		t.Fatal("pause again")
+	}
+	if ok, err := repo.Transition(ctx, run.ID, model.CourseRunCancelled, nil); err != nil || !ok {
+		t.Fatalf("cancel paused: %v %v", ok, err)
+	}
+	if ok, _ := repo.Pause(ctx, run.ID); ok {
+		t.Fatal("a cancelled run was paused")
 	}
 }

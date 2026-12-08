@@ -568,7 +568,9 @@ export function SeoAgentClient() {
                 run={selected}
                 detailError={detailError}
                 onCancel={
-                  selected.status === "queued" || selected.status === "running" ? onCancel : undefined
+                  selected.status === "queued" || selected.status === "running" || selected.status === "paused"
+                    ? onCancel
+                    : undefined
                 }
               />
             )}
@@ -663,6 +665,15 @@ function RunDetail({
 
       {detailError && <p className="text-sm text-destructive">{detailError}</p>}
       {run.error_message && <p className="text-sm text-destructive">{run.error_message}</p>}
+      {run.status === "paused" && (
+        <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+          Paused between pages; pages already analysed are kept.{" "}
+          <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+            Resume it from Tasks
+          </a>
+          .
+        </p>
+      )}
 
       {pages.length > 0 && (
         <section className="space-y-2">

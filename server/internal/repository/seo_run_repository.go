@@ -18,6 +18,15 @@ type SEORunRepository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*model.SEORun, error)
 	Update(ctx context.Context, run *model.SEORun) error
 	ListByOrg(ctx context.Context, orgID uuid.UUID, pagination model.PaginationParams) (*model.PaginatedResponse[model.SEORun], error)
+	// SetStatusIf moves a run to status `to` only while its status is one of
+	// from, and drops any pause request. It reports whether it moved.
+	SetStatusIf(ctx context.Context, id uuid.UUID, from []string, to string) (bool, error)
+	// RequestPause marks a running run's progress with pause_requested; the
+	// page loop pauses at its next page. Update keeps the mark while the run
+	// stays queued/running. It reports whether the run was running.
+	RequestPause(ctx context.Context, id uuid.UUID) (bool, error)
+	// ClearPauseRequest withdraws a pause request that has not been acted on.
+	ClearPauseRequest(ctx context.Context, id uuid.UUID) error
 }
 
 type seoRunRepository struct{ pool *pgxpool.Pool }
@@ -119,18 +128,58 @@ func (r *seoRunRepository) Update(ctx context.Context, run *model.SEORun) error 
 	if err != nil {
 		return err
 	}
+	// A cancelled run stays cancelled (Stop may land on another replica while
+	// the page loop is still writing progress), and a pause request set by
+	// RequestPause survives the loop's progress writes until it acts on it.
 	return r.pool.QueryRow(ctx, `
 		UPDATE seo_runs SET
-			status=$2, mode=$3, source=$4, url=$5, platform=$6, detected_cms=$7, git_repo=$8, git_branch=$9,
+			status = CASE WHEN seo_runs.status = 'cancelled' THEN 'cancelled' ELSE $2::text END,
+			mode=$3, source=$4, url=$5, platform=$6, detected_cms=$7, git_repo=$8, git_branch=$9,
 			github_connection=$10, path_glob=$11, max_pages=$12,
-			keywords=$13, instruction=$14, score=$15, report=$16, pages=$17, progress=$18, publish=$19,
-			error_message=$20, started_at=$21, completed_at=$22, updated_at=NOW()
+			keywords=$13, instruction=$14, score=$15, report=$16, pages=$17,
+			progress = CASE
+				WHEN seo_runs.status IN ('queued', 'running') AND $2::text IN ('queued', 'running')
+					AND seo_runs.progress->>'pause_requested' = 'true'
+				THEN jsonb_set(COALESCE($18::jsonb, '{}'::jsonb), '{pause_requested}', 'true'::jsonb)
+				ELSE $18::jsonb END,
+			publish=$19,
+			error_message = CASE WHEN seo_runs.status = 'cancelled' THEN seo_runs.error_message ELSE $20 END,
+			started_at=$21,
+			completed_at = CASE WHEN seo_runs.status = 'cancelled' THEN seo_runs.completed_at ELSE $22 END,
+			updated_at=NOW()
 		WHERE id=$1 RETURNING created_at, updated_at`,
 		run.ID, run.Status, run.Mode, run.Source, run.URL, run.Platform, run.DetectedCMS, run.GitRepo,
 		run.GitBranch, run.GitHubConnection, run.PathGlob, run.MaxPages,
 		run.Keywords, run.Instruction, score, report, pages, progress, publish,
 		run.ErrorMessage, run.StartedAt, run.CompletedAt,
 	).Scan(&run.CreatedAt, &run.UpdatedAt)
+}
+
+func (r *seoRunRepository) SetStatusIf(ctx context.Context, id uuid.UUID, from []string, to string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE seo_runs SET status=$2, progress = progress - 'pause_requested', updated_at=NOW()
+		WHERE id=$1 AND status = ANY($3)`, id, to, from)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *seoRunRepository) RequestPause(ctx context.Context, id uuid.UUID) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE seo_runs
+		SET progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{pause_requested}', 'true'::jsonb), updated_at=NOW()
+		WHERE id=$1 AND status = 'running'`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *seoRunRepository) ClearPauseRequest(ctx context.Context, id uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE seo_runs SET progress = progress - 'pause_requested', updated_at=NOW() WHERE id=$1`, id)
+	return err
 }
 
 func (r *seoRunRepository) ListByOrg(ctx context.Context, orgID uuid.UUID, pagination model.PaginationParams) (*model.PaginatedResponse[model.SEORun], error) {

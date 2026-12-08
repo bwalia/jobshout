@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/course"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmtrace"
@@ -40,6 +41,10 @@ type CourseService interface {
 	ListRuns(ctx context.Context, orgID uuid.UUID, pagination model.PaginationParams) (*model.PaginatedResponse[model.CourseRun], error)
 	ListChapters(ctx context.Context, runID, orgID uuid.UUID) ([]model.CourseChapter, error)
 	CancelRun(ctx context.Context, runID, orgID uuid.UUID) (*model.CourseRun, error)
+	// PauseRun stops a run at its last saved stage, keeping the research,
+	// outline and finished chapters. ResumeRun continues it from there.
+	PauseRun(ctx context.Context, runID, orgID uuid.UUID) (*model.CourseRun, error)
+	ResumeRun(ctx context.Context, runID, orgID uuid.UUID) (*model.CourseRun, error)
 	BindTasks(tasks TaskService)
 	// ResumeInterrupted picks up runs whose server went away — handed back at
 	// shutdown, or left with a stale heartbeat by a killed pod — and carries
@@ -85,6 +90,7 @@ var (
 	errCourseInterrupted = errors.New("interrupted: the server is restarting; the course will resume")
 	// errCourseLost stops a goroutine whose run is no longer its attempt's.
 	errCourseLost     = errors.New("course run was taken over by another attempt")
+	errCoursePaused   = errors.New("paused by user")
 	errCourseTimedOut = errors.New("timed out: the run exceeded its runtime budget (COURSE_MAX_RUNTIME per chapter)")
 	errCourseGaveUp   = errors.New("interrupted too many times: the server restarted during generation on every attempt (COURSE_MAX_RESUMES); launch the course again")
 )
@@ -280,7 +286,8 @@ func (s *courseService) execute(ctx context.Context, cancel context.CancelCauseF
 	if err != nil {
 		cause := context.Cause(ctx)
 		switch {
-		case errors.Is(cause, errCourseLost):
+		case errors.Is(cause, errCourseLost), errors.Is(cause, errCoursePaused):
+			// Paused: PauseRun recorded it; what is saved is what resume uses.
 			// Resumed elsewhere, or ended from another replica. Not ours to record.
 			log.Info("course: attempt stopped, the run is no longer this attempt's")
 			return
@@ -425,7 +432,7 @@ func (s *courseService) CancelRun(ctx context.Context, runID, orgID uuid.UUID) (
 		return nil, err
 	}
 	switch run.Status {
-	case model.CourseRunQueued, model.CourseRunRunning, model.CourseRunResuming:
+	case model.CourseRunQueued, model.CourseRunRunning, model.CourseRunResuming, model.CourseRunPaused:
 	default:
 		return nil, ErrCourseNotCancellable
 	}
@@ -451,6 +458,83 @@ func (s *courseService) CancelRun(ctx context.Context, runID, orgID uuid.UUID) (
 	}
 	run.Status = model.CourseRunCancelled
 	return run, nil
+}
+
+// PauseRun moves the run to paused and stops its attempt. Everything the
+// run has saved stays: research, the outline, finished chapters and their
+// draft stages. The attempt stops at once; on resume only the stage it was
+// in is done again.
+func (s *courseService) PauseRun(ctx context.Context, runID, orgID uuid.UUID) (*model.CourseRun, error) {
+	run, err := s.owned(ctx, runID, orgID)
+	if err != nil {
+		return nil, err
+	}
+	switch run.Status {
+	case model.CourseRunQueued, model.CourseRunRunning, model.CourseRunResuming:
+	case model.CourseRunPaused:
+		return run, nil
+	default:
+		return nil, agentmodule.Refuse("This course has already finished, so it can't be paused.")
+	}
+	ok, err := s.repo.Pause(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, agentmodule.Refuse("This course finished before it could be paused.")
+	}
+	// The attempt on another replica notices at its next write or heartbeat;
+	// one here stops now.
+	s.mu.Lock()
+	l, live := s.live[runID]
+	s.mu.Unlock()
+	if live {
+		l.cancel(errCoursePaused)
+	}
+	if err := s.repo.AppendWarning(context.Background(), runID, "paused"); err != nil {
+		s.logger.Warn("course: persist warning", zap.String("course_run_id", runID.String()), zap.Error(err))
+	}
+	run.Status = model.CourseRunPaused
+	run.Pauses++
+	return run, nil
+}
+
+// ResumeRun continues a paused run from what it saved.
+func (s *courseService) ResumeRun(ctx context.Context, runID, orgID uuid.UUID) (*model.CourseRun, error) {
+	run, err := s.owned(ctx, runID, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if run.Status != model.CourseRunPaused {
+		return nil, agentmodule.Refuse("Only a paused course can be resumed.")
+	}
+	if s.gen == nil {
+		return nil, agentmodule.Refuse("Course generation isn't available on this server right now.")
+	}
+	if err := s.gen.Ready(); err != nil {
+		return nil, agentmodule.Refuse("Course generation isn't ready: " + err.Error())
+	}
+	claimed, err := s.repo.ResumePaused(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	if claimed == nil {
+		// A second click, or Stop, got there first.
+		return nil, agentmodule.Refuse("This course is no longer paused.")
+	}
+	state, err := s.savedState(ctx, claimed)
+	if err != nil {
+		// Hand it to the resumer rather than leave it running with no worker.
+		_, _ = s.repo.Release(context.Background(), claimed.ID, claimed.Attempt)
+		return nil, err
+	}
+	s.logger.Info("course: resuming paused run",
+		zap.String("course_run_id", claimed.ID.String()),
+		zap.Int("attempt", claimed.Attempt),
+		zap.Int("chapters_saved", len(state.Done)))
+	// launch hands the run back to the resumer if the server is stopping.
+	s.launch(claimed, state)
+	return claimed, nil
 }
 
 func (s *courseService) ResumeInterrupted(ctx context.Context) (int, error) {
@@ -482,7 +566,8 @@ func (s *courseService) ResumeInterrupted(ctx context.Context) (int, error) {
 		}
 		log := s.logger.With(zap.String("course_run_id", ref.ID.String()))
 		// Attempt 1 is the launch, so ref.Attempt-1 resumes have been used.
-		if ref.Attempt-1 >= s.cfg.MaxResumes {
+		// Resumes after a pause are attempts too, but not restarts.
+		if ref.Attempt-1-ref.Pauses >= s.cfg.MaxResumes {
 			msg := errCourseGaveUp.Error()
 			if ok, err := s.repo.Transition(ctx, ref.ID, model.CourseRunFailed, &msg); err != nil {
 				log.Warn("course: fail run out of resumes", zap.Error(err))

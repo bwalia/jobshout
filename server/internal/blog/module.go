@@ -48,6 +48,7 @@ func Module(w Writer) agentmodule.Module {
 		}
 	}
 	m.Status = RunStatus(w)
+	WirePause(&m, w)
 	return m
 }
 

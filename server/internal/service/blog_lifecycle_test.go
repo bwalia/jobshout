@@ -74,8 +74,7 @@ func (s *runStore) TouchHeartbeat(_ context.Context, _ uuid.UUID, attempt int) (
 	if s.run == nil {
 		return true, nil
 	}
-	live := s.run.Status == model.BlogRunStatusRunning || s.run.Status == model.BlogRunStatusPending
-	return live && s.run.Attempt == attempt, nil
+	return inFlight(s.run.Status) && s.run.Attempt == attempt, nil
 }
 func (s *runStore) BeginRetry(_ context.Context, _ uuid.UUID, attempt int) (bool, error) {
 	s.mu.Lock()
