@@ -28,6 +28,9 @@ type Config struct {
 	MaxRuntime time.Duration
 	// PollInterval is how often a render's progress is checked.
 	PollInterval time.Duration
+	// FFmpeg makes video thumbnails (VIDEO_FFMPEG, default "ffmpeg" on PATH).
+	// Without it videos still render and share, just with no preview image.
+	FFmpeg string
 }
 
 // LoadConfig reads VIDEO_* variables with safe defaults.
@@ -36,6 +39,7 @@ func LoadConfig() Config {
 		Model:        strings.TrimSpace(os.Getenv("VIDEO_MODEL")),
 		MaxRuntime:   durationEnv("VIDEO_MAX_RUNTIME", 4*time.Hour),
 		PollInterval: durationEnv("VIDEO_POLL_INTERVAL", 20*time.Second),
+		FFmpeg:       strings.TrimSpace(os.Getenv("VIDEO_FFMPEG")),
 	}
 }
 

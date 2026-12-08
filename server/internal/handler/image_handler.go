@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -296,6 +297,12 @@ func (h *ImageHandler) Serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", contentTypeForKey(key))
+	// ?download=<name> saves the file instead of playing it (the Download
+	// buttons). The name is reduced to safe characters and keeps the key's
+	// extension, so it cannot smuggle in a header or a different file type.
+	if name := downloadFilename(r.URL.Query().Get("download"), key); name != "" {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	}
 	// Generated images never change: the key contains a UUID, so a new image is
 	// a new key. Caching hard is safe and keeps an article's cover off the
 	// storage backend on every page view.
@@ -376,6 +383,34 @@ func contentTypeForKey(key string) string {
 	default:
 		return "image/png"
 	}
+}
+
+// downloadFilename makes a requested download name safe for a
+// Content-Disposition header: letters, digits, dot, dash and underscore only,
+// ending in the stored file's own extension. "" when none was asked for.
+func downloadFilename(requested, key string) string {
+	if strings.TrimSpace(requested) == "" {
+		return ""
+	}
+	ext := path.Ext(key)
+	base := strings.TrimSuffix(requested, path.Ext(requested))
+	var b strings.Builder
+	for _, c := range base {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+			b.WriteRune(c)
+		case c == ' ':
+			b.WriteRune('-')
+		}
+		if b.Len() >= 120 {
+			break
+		}
+	}
+	name := strings.Trim(b.String(), ".-")
+	if name == "" {
+		name = "jobshout-file"
+	}
+	return name + ext
 }
 
 // orgFromRequest resolves the calling organization, answering the request with

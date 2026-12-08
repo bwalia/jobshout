@@ -78,10 +78,33 @@ type VideoRun struct {
 	DurationSeconds float64     `json:"duration_seconds"`
 	MotionModel     string      `json:"motion_model,omitempty"`
 	EstimateMinutes int         `json:"estimate_minutes"`
-	CreatedAt       time.Time   `json:"created_at"`
-	StartedAt       *time.Time  `json:"started_at,omitempty"`
-	FinishedAt      *time.Time  `json:"finished_at,omitempty"`
-	UpdatedAt       time.Time   `json:"updated_at"`
+	// ThumbnailURL is a frame of the finished video (link previews, the share
+	// dialog). Empty until made: at collection, or on first Share for older runs.
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+	// ShareID is the public link's slug (/v/<share_id>), made on first Share.
+	// IsPublic turns that link off without changing it.
+	ShareID    string     `json:"share_id,omitempty"`
+	IsPublic   bool       `json:"is_public"`
+	ShareViews int        `json:"share_views"`
+	SharedAt   *time.Time `json:"shared_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// PublicVideo is what the public watch page (/v/<share_id>) may show: nothing
+// about the org, the task or the brief.
+type PublicVideo struct {
+	ShareID         string    `json:"share_id"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	VideoURL        string    `json:"video_url"`
+	ThumbnailURL    string    `json:"thumbnail_url,omitempty"`
+	DurationSeconds float64   `json:"duration_seconds"`
+	Portrait        bool      `json:"portrait"`
+	Views           int       `json:"views"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // Unfinished reports whether the run can still change.

@@ -22,16 +22,116 @@ type VideoRuns interface {
 	Cancel(ctx context.Context, orgID, id uuid.UUID) (*model.VideoRun, error)
 }
 
+// VideoSharing is the public-link and download side of finished videos.
+// Satisfied by *video.Service.
+type VideoSharing interface {
+	Share(ctx context.Context, orgID, id uuid.UUID) (*model.VideoRun, error)
+	Unshare(ctx context.Context, orgID, id uuid.UUID) (*model.VideoRun, error)
+	Download(ctx context.Context, orgID, id uuid.UUID) (string, error)
+	Public(ctx context.Context, shareID string, countView bool) (*model.PublicVideo, error)
+	ShareURL(run *model.VideoRun) string
+}
+
 // VideoHandler serves the Video Producer's tab: every run and where it has got
-// to. Videos start through POST /tasks/launch like any other agent. Every
-// route is scoped to the caller's org.
+// to, plus sharing and downloading a finished video. Videos start through
+// POST /tasks/launch like any other agent. Every route except PublicVideo is
+// scoped to the caller's org.
 type VideoHandler struct {
-	runs VideoRuns
+	runs  VideoRuns
+	share VideoSharing
 }
 
 // NewVideoHandler constructs the handler.
 func NewVideoHandler(runs VideoRuns) *VideoHandler {
-	return &VideoHandler{runs: runs}
+	h := &VideoHandler{runs: runs}
+	if s, ok := runs.(VideoSharing); ok {
+		h.share = s
+	}
+	return h
+}
+
+// videoShareResponse is a run with its public link spelled out.
+type videoShareResponse struct {
+	*model.VideoRun
+	ShareURL string `json:"share_url"`
+}
+
+// ShareRun POST /api/v1/videos/runs/{runID}/share — turn the public link on
+// (making it the first time) and return it.
+func (h *VideoHandler) ShareRun(w http.ResponseWriter, r *http.Request) {
+	orgID, id, ok := videoRun(w, r)
+	if !ok || !h.sharing(w) {
+		return
+	}
+	run, err := h.share.Share(r.Context(), orgID, id)
+	if err != nil {
+		videoError(w, err)
+		return
+	}
+	RespondJSON(w, http.StatusOK, videoShareResponse{VideoRun: run, ShareURL: h.share.ShareURL(run)})
+}
+
+// UnshareRun POST /api/v1/videos/runs/{runID}/unshare — turn the public link
+// off. The link is kept, so sharing again brings the same one back.
+func (h *VideoHandler) UnshareRun(w http.ResponseWriter, r *http.Request) {
+	orgID, id, ok := videoRun(w, r)
+	if !ok || !h.sharing(w) {
+		return
+	}
+	run, err := h.share.Unshare(r.Context(), orgID, id)
+	if err != nil {
+		videoError(w, err)
+		return
+	}
+	RespondJSON(w, http.StatusOK, videoShareResponse{VideoRun: run, ShareURL: h.share.ShareURL(run)})
+}
+
+// DownloadRun GET /api/v1/videos/runs/{runID}/download — redirect to the file
+// served as an attachment named jobshout-video-<title>-<date>.mp4.
+func (h *VideoHandler) DownloadRun(w http.ResponseWriter, r *http.Request) {
+	orgID, id, ok := videoRun(w, r)
+	if !ok || !h.sharing(w) {
+		return
+	}
+	u, err := h.share.Download(r.Context(), orgID, id)
+	if err != nil {
+		videoError(w, err)
+		return
+	}
+	http.Redirect(w, r, u, http.StatusFound)
+}
+
+// PublicVideo GET /api/v1/public/videos/{shareID} — a shared video for the
+// public watch page. No auth: the slug is the capability. ?view=1 counts a
+// view (the page sends it once per render; link-preview fetches do not).
+func (h *VideoHandler) PublicVideo(w http.ResponseWriter, r *http.Request) {
+	if !h.sharing(w) {
+		return
+	}
+	shareID := chi.URLParam(r, "shareID")
+	if !video.ValidShareID(shareID) {
+		RespondError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	pv, err := h.share.Public(r.Context(), shareID, r.URL.Query().Get("view") == "1")
+	if err != nil {
+		if errors.Is(err, repository.ErrVideoRunNotFound) {
+			RespondError(w, http.StatusNotFound, "video not found")
+			return
+		}
+		videoError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	RespondJSON(w, http.StatusOK, pv)
+}
+
+func (h *VideoHandler) sharing(w http.ResponseWriter) bool {
+	if h.share == nil {
+		RespondError(w, http.StatusServiceUnavailable, "video sharing is not available")
+		return false
+	}
+	return true
 }
 
 // videoRunsLimit is how much history the tab shows.
@@ -105,6 +205,8 @@ func videoError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrVideoRunNotFound):
 		RespondError(w, http.StatusNotFound, "video run not found")
+	case errors.Is(err, video.ErrNotShareable):
+		RespondError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, video.ErrNoRuns):
 		RespondError(w, http.StatusServiceUnavailable, err.Error())
 	default:

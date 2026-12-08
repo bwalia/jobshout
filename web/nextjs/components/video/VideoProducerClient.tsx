@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clapperboard,
-  Download,
   FileText,
   Film,
   Hourglass,
@@ -23,6 +22,7 @@ import {
 import { newTaskHref } from "@/lib/agents/links";
 import { useCancelVideoRun, useVideoRuns } from "@/lib/hooks/useVideoRuns";
 import { isVideoRunActive, type VideoRun, type VideoRunStatus } from "@/lib/types/video";
+import { VideoShareActions } from "@/components/video/VideoShareActions";
 import { cn } from "@/lib/utils/cn";
 
 const STATUS_META: Record<VideoRunStatus, { label: string; className: string }> = {
@@ -248,24 +248,20 @@ function RunDetail({ run }: { run: VideoRun }) {
             controls
             preload="metadata"
             src={run.video_url}
+            poster={run.thumbnail_url || undefined}
             className={cn(
               "w-full rounded-lg border border-border bg-black",
               portrait ? "mx-auto max-h-[70vh] max-w-sm" : "max-h-[70vh]"
             )}
           />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>
-              {formatClock(run.duration_seconds)} · {run.shots.length} shots ·{" "}
-              {run.motion_model ? `animated with ${run.motion_model}` : "still pictures with camera moves"}
-            </span>
-            <a
-              href={run.video_url}
-              download
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-            >
-              <Download className="h-3.5 w-3.5" /> Download MP4
-            </a>
-          </div>
+          <VideoShareActions run={run} />
+          <p className="text-xs text-muted-foreground">
+            {formatClock(run.duration_seconds)} · {run.shots.length} shots ·{" "}
+            {run.motion_model ? `animated with ${run.motion_model}` : "still pictures with camera moves"}
+            {run.share_id && run.is_public && (
+              <> · shared, {run.share_views === 1 ? "1 view" : `${run.share_views} views`}</>
+            )}
+          </p>
         </section>
       )}
 
@@ -427,6 +423,11 @@ export function VideoProducerClient() {
                 {isVideoRunActive(r.status) && r.message ? r.message : new Date(r.created_at).toLocaleString()}
               </span>
             </button>
+            {r.status === "done" && r.video_url && (
+              <div className="px-3 pb-2 pt-1">
+                <VideoShareActions run={r} compact />
+              </div>
+            )}
           </li>
         ))}
       </ul>
