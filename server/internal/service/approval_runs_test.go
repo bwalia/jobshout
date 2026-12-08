@@ -272,7 +272,7 @@ func TestTaskRunExecute_PausedRun(t *testing.T) {
 	s := &taskRunService{runRepo: runs, taskRepo: board, execSvc: &pausingExecSvc{exec: exec}, logger: zap.NewNop()}
 
 	run := &model.TaskRun{ID: uuid.New(), TaskID: uuid.New(), OrgID: uuid.New(), Status: model.TaskRunStatusQueued}
-	s.execute(context.Background(), run, uuid.New())
+	s.execute(context.Background(), run, uuid.New(), nil)
 
 	last := runs.updates[len(runs.updates)-1]
 	if last.Status != model.TaskRunStatusAwaitingApproval {

@@ -27,10 +27,18 @@ type Task struct {
 	CompletedAt     *time.Time `json:"completed_at"`
 	// Last-run fields are filled from the newest task_runs row on list/get.
 	// They are not stored on tasks.
-	LastRunID     *uuid.UUID     `json:"last_run_id,omitempty"`
-	LastRunStatus *string        `json:"last_run_status,omitempty"`
-	LastRunAt     *time.Time     `json:"last_run_at,omitempty"`
-	Metadata      map[string]any `json:"metadata,omitempty"`
+	LastRunID     *uuid.UUID `json:"last_run_id,omitempty"`
+	LastRunStatus *string    `json:"last_run_status,omitempty"`
+	LastRunAt     *time.Time `json:"last_run_at,omitempty"`
+	// LastRunControl is a pause or stop asked for but not yet acted on by the
+	// running loop ("pause" shows as Pausing…).
+	LastRunControl     *string    `json:"last_run_control,omitempty"`
+	LastRunRequestedBy *uuid.UUID `json:"-"`
+	// Controls are the actions the caller may take on the task right now
+	// (pause, resume, stop, delete), worked out by the server so the web never
+	// re-derives the state machine. Filled on list/get; empty elsewhere.
+	Controls []string       `json:"controls,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
 type CreateTaskRequest struct {

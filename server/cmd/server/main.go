@@ -1341,6 +1341,8 @@ func main() {
 	agentPackHandler := handler.NewAgentPackHandler(agentPackSvc, rbacSvc)
 	projectHandler := handler.NewProjectHandler(projectSvc)
 	taskHandler := handler.NewTaskHandler(taskSvc, launchSvc)
+	taskControlHandler := handler.NewTaskControlHandler(taskSvc, projectRepo, taskRunSvc, auditRepo, logger)
+	taskHandler.SetControls(taskControlHandler)
 	agentSchemaHandler := handler.NewAgentSchemaHandler()
 	taskRunHandler := handler.NewTaskRunHandler(taskRunSvc)
 	orgHandler := handler.NewOrganizationHandler(orgRepo)
@@ -1589,7 +1591,11 @@ func main() {
 				r.Route("/{taskID}", func(r chi.Router) {
 					r.Get("/", taskHandler.GetByID)
 					r.Put("/", taskHandler.Update)
-					r.Delete("/", taskHandler.Delete)
+					// Stops an active run first, org- and owner-checked.
+					r.Delete("/", taskControlHandler.Delete)
+					r.Post("/pause", taskControlHandler.Pause)
+					r.Post("/resume", taskControlHandler.Resume)
+					r.Post("/stop", taskControlHandler.Stop)
 					r.Patch("/transition", taskHandler.Transition)
 					r.Put("/position", taskHandler.Reorder)
 					r.Get("/comments", taskHandler.ListComments)

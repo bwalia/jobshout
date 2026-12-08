@@ -102,6 +102,7 @@ func approvalPG(t *testing.T) (*pgxpool.Pool, map[string]uuid.UUID) {
 		ids["decidedApproval"], ids["org"], ids["decidedExec"], ids["agent"])
 
 	migrate("000062_approval_pause_status.up.sql")
+	migrate("000085_task_run_controls.up.sql")
 	// Replays on every boot must be harmless.
 	for i := 0; i < 2; i++ {
 		migrate("000018_approvals.up.sql")
