@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -251,6 +252,28 @@ type ollamaChatResponse struct {
 }
 
 func (c *OllamaClient) Generate(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
+	out, err := c.generateOnce(ctx, req)
+	if err == nil || !errors.Is(err, ErrOnlyThinking) || req.MaxTokens <= 0 {
+		return out, err
+	}
+	// Some models reason whatever think says. muse-glimmer has no "thinking"
+	// capability, so it is sent think:false, and it still reasons first: the
+	// scheduled Workstation Blog Writer failed every run on int with its whole
+	// 4000-token draft budget spent thinking. Asking again with the same
+	// budget would fail the same way; double it once, so there is room for
+	// the reasoning and the answer. Nothing was streamed: a thinking-only
+	// reply sends no content tokens.
+	retry := req
+	retry.MaxTokens = req.MaxTokens * thinkingRetryFactor
+	noteRetry(ctx)
+	return c.generateOnce(ctx, retry)
+}
+
+// thinkingRetryFactor is how much a request's token budget grows for its one
+// retry after a reply that was only reasoning.
+const thinkingRetryFactor = 2
+
+func (c *OllamaClient) generateOnce(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
 	model := req.Model
 	if model == "" {
 		model = c.DefaultModel
