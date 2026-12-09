@@ -161,5 +161,109 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(video.public(job)["shots"], 2)
 
 
+FAKE_KEY = "-".join(["test", "omni", "key"])  # built at runtime: not a credential
+
+
+def omni_request_dict(job_id: str, shots: int = 2) -> dict:
+    req = request(job_id, shots)
+    req.update(motion=True, motion_engine="omni", omni_model="gemini-omni-test")
+    return req
+
+
+class OmniTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_clip_length_is_the_shot_within_the_models_limits(self) -> None:
+        self.assertEqual(video.omni_seconds(2.0), 3)
+        self.assertEqual(video.omni_seconds(6.2), 7)
+        self.assertEqual(video.omni_seconds(40.0), 15)
+
+    def test_request_animates_the_still_as_the_first_frame(self) -> None:
+        body = video.omni_request("m", "AAAA", "p", portrait=True, seconds=7)
+        self.assertEqual(body["model"], "m")
+        self.assertEqual(body["input"][0], {"type": "image", "data": "AAAA", "mime_type": "image/png"})
+        self.assertEqual(body["input"][1], {"type": "text", "text": "p"})
+        fmt = body["response_format"]
+        self.assertEqual((fmt["type"], fmt["aspect_ratio"], fmt["duration"], fmt["resolution"]),
+                         ("video", "9:16", "7s", "720p"))
+        self.assertEqual(body["generation_config"]["video_config"]["task"], "image_to_video")
+        self.assertFalse(body["store"])
+        self.assertEqual(video.omni_request("m", "A", "p", False, 3)["response_format"]["aspect_ratio"], "16:9")
+
+    def test_response_inline_video_uri_and_refusal(self) -> None:
+        mp4 = b"\x00\x00\x00\x20ftypisom"
+        resp = {"status": "completed", "steps": [
+            {"type": "thought", "content": [{"type": "thought", "text": "…"}]},
+            {"type": "model_output", "content": [
+                {"type": "video", "mime_type": "video/mp4", "data": video.base64.b64encode(mp4).decode()}]},
+        ]}
+        self.assertEqual(video.omni_video(resp), (mp4, ""))
+        uri = {"steps": [{"type": "model_output", "content": [{"type": "video", "uri": "https://x/files/1"}]}]}
+        self.assertEqual(video.omni_video(uri), (None, "https://x/files/1"))
+        with self.assertRaisesRegex(video.RenderError, "no video"):
+            video.omni_video({"status": "completed", "steps": [{"type": "model_output", "content": []}]})
+        with self.assertRaisesRegex(video.RenderError, "failed"):
+            video.omni_video({"status": "failed"})
+
+    def test_the_key_is_never_written_or_returned(self) -> None:
+        r = video.VideoRenderer(self.root)
+        req = omni_request_dict("job-omni0001")
+        req["omni_api_key"] = FAKE_KEY  # even if a caller leaves it in
+        job, _ = r.submit(req, omni_api_key=FAKE_KEY)
+        on_disk = (self.root / "job-omni0001" / "job.json").read_text()
+        self.assertNotIn(FAKE_KEY, on_disk)
+        self.assertNotIn(FAKE_KEY, json.dumps(video.public(job)))
+        self.assertEqual(r._secrets["job-omni0001"], FAKE_KEY)
+        r.cancel("job-omni0001")
+        self.assertNotIn("job-omni0001", r._secrets, "a cancelled job drops its key")
+
+    def test_engine_choice_and_fallback_when_the_key_is_gone(self) -> None:
+        job = {"id": "job-omni0002", "request": omni_request_dict("job-omni0002")}
+        render = video._Render(job, self.root, lambda **kw: None, omni_api_key=FAKE_KEY)
+        self.assertEqual((render.engine, render.motion_model), ("omni", "gemini-omni-test"))
+
+        resumed = video._Render(job, self.root, lambda **kw: None)
+        self.assertNotEqual(resumed.engine, "omni")
+        self.assertIn("key is gone after a service restart", resumed.notes[0])
+
+        job["request"]["motion"] = False
+        stills = video._Render(job, self.root, lambda **kw: None, omni_api_key=FAKE_KEY)
+        self.assertEqual((stills.engine, stills.motion), ("", False))
+
+    def test_every_shot_is_animated_and_a_failure_keeps_its_still(self) -> None:
+        job = {"id": "job-omni0003", "request": omni_request_dict("job-omni0003", shots=4)}
+        render = video._Render(job, self.root, lambda **kw: None, omni_api_key=FAKE_KEY)
+        for i in range(4):
+            (self.root / f"still_{i:02d}.png").write_bytes(b"png")
+        render.product_shots = {3}
+        calls = []
+
+        def fake_generate(key: str, body: dict) -> bytes:
+            calls.append(body["response_format"]["duration"])
+            self.assertEqual(key, FAKE_KEY)
+            if "scene 1" in body["input"][1]["text"]:
+                raise video.RenderError("Omni returned 400: blocked")
+            return b"mp4"
+
+        original = video.omni_generate
+        video.omni_generate = fake_generate
+        try:
+            clips = render.animate([4.0, 4.0, 9.6, 4.0])
+        finally:
+            video.omni_generate = original
+        self.assertEqual(len(calls), 3, "the product shot keeps its photo; a 400 is not retried")
+        self.assertIsNotNone(clips[0])
+        self.assertIsNone(clips[1])
+        self.assertIsNotNone(clips[2])
+        self.assertIsNone(clips[3])
+        self.assertEqual(render.billed_seconds, 5 + 11)
+        self.assertTrue(any("shot 2: Gemini Omni Flash failed" in n for n in render.notes))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,8 @@ export interface VideoBrief {
   voice: string;
   style?: string;
   motion: boolean;
+  /** "omni" when Gemini Omni Flash animates the shots; absent for the workstation. */
+  motion_engine?: string;
   captions: boolean;
   notes?: string;
 }

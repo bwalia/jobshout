@@ -48,6 +48,12 @@ type SubmitRequest struct {
 	Style    string `json:"style,omitempty"`
 	Motion   bool   `json:"motion"`
 	Captions bool   `json:"captions"`
+	// MotionEngine "omni" has Gemini Omni Flash animate the shots, with
+	// OmniModel and the platform's key. The workstation keeps the key in
+	// memory only. Never log a SubmitRequest.
+	MotionEngine string `json:"motion_engine,omitempty"`
+	OmniModel    string `json:"omni_model,omitempty"`
+	OmniAPIKey   string `json:"omni_api_key,omitempty"`
 	// ProductName and ProductImage drive a product video. ProductImage is the
 	// photo's raw bytes, base64-encoded: the workstation gateway is not on the
 	// platform's network, so a stored-image URL would not resolve there.
@@ -58,18 +64,22 @@ type SubmitRequest struct {
 
 // Job is a render as the workstation reports it.
 type Job struct {
-	ID              string            `json:"id"`
-	Title           string            `json:"title"`
-	Status          string            `json:"status"`
-	Stage           string            `json:"stage"`
-	Progress        float64           `json:"progress"`
-	Message         string            `json:"message"`
-	Error           string            `json:"error"`
-	Notes           []string          `json:"notes"`
-	Shots           int               `json:"shots"`
-	DurationSeconds float64           `json:"duration_seconds"`
-	MotionModel     string            `json:"motion_model"`
-	Ref             map[string]string `json:"ref"`
+	ID              string   `json:"id"`
+	Title           string   `json:"title"`
+	Status          string   `json:"status"`
+	Stage           string   `json:"stage"`
+	Progress        float64  `json:"progress"`
+	Message         string   `json:"message"`
+	Error           string   `json:"error"`
+	Notes           []string `json:"notes"`
+	Shots           int      `json:"shots"`
+	DurationSeconds float64  `json:"duration_seconds"`
+	MotionModel     string   `json:"motion_model"`
+	// MotionProvider is who animated: "workstation", "gemini" or "" (stills).
+	// BilledSeconds are the hosted seconds asked for (what Google bills).
+	MotionProvider string            `json:"motion_provider"`
+	BilledSeconds  float64           `json:"billed_seconds"`
+	Ref            map[string]string `json:"ref"`
 }
 
 // Capabilities is what the workstation can do right now.
@@ -78,6 +88,8 @@ type Capabilities struct {
 	Narration   bool   `json:"narration"`
 	Motion      bool   `json:"motion"`
 	MotionModel string `json:"motion_model"`
+	// Omni: this workstation build can animate with Gemini Omni Flash.
+	Omni bool `json:"omni"`
 	// KeyframeModel draws each shot's still; TTSModel reads the narration.
 	KeyframeModel string   `json:"keyframe_model"`
 	TTSModel      string   `json:"tts_model"`

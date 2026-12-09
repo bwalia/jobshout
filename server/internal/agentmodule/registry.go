@@ -108,6 +108,9 @@ const (
 	ModelImage = "image"
 	// ModelVideo is the video render model (the workstation's).
 	ModelVideo = "video"
+	// ModelVideoHosted is the hosted video model a launch can pick instead
+	// (Gemini Omni Flash), named by the agent's own configuration.
+	ModelVideoHosted = "video_hosted"
 	// ModelSpeech is the voice-over model (the workstation's).
 	ModelSpeech = "speech"
 	// ModelKeyframes is the workstation's still-image model for video shots.

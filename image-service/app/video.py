@@ -7,7 +7,8 @@ workstation GPU, one stage at a time:
              shot's length, so pictures follow the voice rather than the voice
              being squeezed into pictures.
   keyframes  the image model this service already serves, one still per shot.
-  motion     LTX-2 (ltx-2-mlx) animates each still. Optional, and never fatal:
+  motion     LTX-2 (ltx-2-mlx) animates each still, or Gemini Omni Flash does
+             when the job asks for the hosted engine. Optional, and never fatal:
              a shot whose animation fails, or a job that asks for none, gets a
              slow camera move over the still instead. Motion can only make a
              video better; it cannot fail one.
@@ -38,7 +39,10 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from app import config, models
@@ -103,6 +107,103 @@ def clip_frames(seconds: float) -> int:
 
 def shot_seconds(narration_seconds: float) -> float:
     return max(MIN_SHOT, AUDIO_LEAD + narration_seconds + SHOT_TAIL)
+
+
+# ─── Gemini Omni Flash (hosted motion) ───────────────────────────────────────
+# One Interactions API call per shot: the shot's still as the first frame, its
+# picture description as the prompt. Clips come back as 720p MP4 with Omni's
+# own soundtrack, which assembly drops for the narration like any other clip.
+
+OMNI_MIN_SECONDS, OMNI_MAX_SECONDS = 3, 15
+
+
+def omni_seconds(shot_length: float) -> int:
+    """Whole seconds to ask Omni for: the shot, within what the model accepts.
+
+    Billed per second, so never more than the shot needs; a shot longer than
+    the model's limit holds the clip's last frame (assembly does that).
+    """
+    return max(OMNI_MIN_SECONDS, min(OMNI_MAX_SECONDS, math.ceil(shot_length)))
+
+
+def omni_prompt(visual: str) -> str:
+    # The still is already the shot: ask for movement within it, not a new
+    # film. Omni otherwise cuts between several shots and adds speech or text.
+    return (f"Animate this picture as its first frame, in one continuous shot: {visual}. "
+            "Natural, subtle motion; steady cinematic camera. "
+            "No scene cuts. No on-screen text. No dialogue or narration.")
+
+
+def omni_request(model: str, still_png_b64: str, prompt: str, portrait: bool, seconds: int) -> dict:
+    """The interactions.create body for one shot."""
+    return {
+        "model": model,
+        "input": [
+            {"type": "image", "data": still_png_b64, "mime_type": "image/png"},
+            {"type": "text", "text": prompt},
+        ],
+        "response_format": {
+            "type": "video",
+            "aspect_ratio": "9:16" if portrait else "16:9",
+            "duration": f"{seconds}s",
+            # The output frame is 1280x720 (or 720x1280); 720p is also the
+            # price the platform's cost estimate uses.
+            "resolution": "720p",
+            "delivery": "inline",
+        },
+        "generation_config": {"video_config": {"task": "image_to_video"}},
+        # Nothing to continue later, and nothing of the customer's kept on
+        # Google's side longer than the call.
+        "store": False,
+        "background": False,
+    }
+
+
+def omni_video(response: dict) -> tuple[bytes | None, str]:
+    """The clip in an interaction response: (inline bytes, or None and its uri)."""
+    if response.get("status") not in (None, "completed"):
+        raise RenderError(f"Omni ended {response.get('status')!r}")
+    for step in response.get("steps") or []:
+        if step.get("type") != "model_output":
+            continue
+        for part in step.get("content") or []:
+            if part.get("type") != "video":
+                continue
+            if part.get("data"):
+                return base64.b64decode(part["data"]), ""
+            if part.get("uri"):
+                return None, part["uri"]
+    raise RenderError("Omni returned no video (the prompt or picture may have been blocked by its safety filter)")
+
+
+def _omni_http(req: urllib.request.Request, timeout: float) -> bytes:
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")
+        detail = body
+        try:
+            detail = json.loads(body).get("error", {}).get("message") or body
+        except (ValueError, AttributeError):
+            pass
+        raise RenderError(f"Omni returned {exc.code}: {' '.join(str(detail).split())[:300]}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RenderError(f"could not reach Omni: {exc}") from exc
+
+
+def omni_generate(api_key: str, body: dict) -> bytes:
+    """Make one clip with Omni and return its MP4 bytes."""
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    req = urllib.request.Request(f"{config.VIDEO_OMNI_BASE_URL}/v1beta/interactions",
+                                 data=json.dumps(body).encode(), headers=headers, method="POST")
+    data, uri = omni_video(json.loads(_omni_http(req, config.VIDEO_OMNI_TIMEOUT)))
+    if data is None:
+        data = _omni_http(urllib.request.Request(uri, headers={"x-goog-api-key": api_key}),
+                          config.VIDEO_OMNI_TIMEOUT)
+    if not data:
+        raise RenderError("Omni returned an empty video")
+    return data
 
 
 def caption_cues(text: str, start: float, duration: float, max_words: int = 7) -> list[tuple[float, float, str]]:
@@ -191,6 +292,9 @@ def capabilities() -> dict:
         "narration": _exe(config.VIDEO_TTS_BIN),
         "motion": motion,
         "motion_model": config.VIDEO_LTX_MODEL if motion else "",
+        # This build can animate with Gemini Omni Flash when a job brings the
+        # model and key; the platform reads this to know it may ask.
+        "omni": True,
         "keyframe_model": config.VIDEO_KEYFRAME_MODEL,
         "tts_model": config.VIDEO_TTS_MODEL if _exe(config.VIDEO_TTS_BIN) else "",
         "voices": VOICES,
@@ -249,7 +353,7 @@ def probe_seconds(path: Path) -> float:
 class _Render:
     """One job's pipeline. Files live in the job's directory; nothing is shared."""
 
-    def __init__(self, job: dict, workdir: Path, report) -> None:
+    def __init__(self, job: dict, workdir: Path, report, omni_api_key: str = "") -> None:
         req = job["request"]
         self.job = job
         self.dir = workdir
@@ -258,18 +362,45 @@ class _Render:
         self.style = req.get("style", "").strip()
         self.voice = req.get("voice") or config.VIDEO_DEFAULT_VOICE
         self.captions = req.get("captions", True)
-        self.motion = req.get("motion", True) and _exe(config.VIDEO_LTX_BIN)
         self.portrait = req.get("format") == "portrait"
         self.mw, self.mh, self.ow, self.oh = FORMATS["portrait" if self.portrait else "landscape"]
         seed = req.get("seed", -1)
         self.seed = seed if seed >= 0 else int(uuid.uuid4().int % (2**31 - 1))
         self.notes: list[str] = []
+        self._choose_motion(req, omni_api_key)
+        # Seconds of hosted video asked for and delivered: what Google bills.
+        self.billed_seconds = 0
         self.kind = req.get("kind", "")
         self.product_name = (req.get("product_name") or "").strip()
         self.product_image_b64 = req.get("product_image") or ""
         self._product_still_path: Path | None = None
         # Shots that used the real product photo, so motion leaves them alone.
         self.product_shots: set[int] = set()
+
+    def _choose_motion(self, req: dict, omni_api_key: str) -> None:
+        """Pick who animates: Omni (hosted), LTX (this GPU), or nobody (stills)."""
+        ltx = _exe(config.VIDEO_LTX_BIN)
+        self.engine, self.omni_key, self.omni_model = "", "", ""
+        if not req.get("motion", True):
+            pass
+        elif req.get("motion_engine") == "omni":
+            model = (req.get("omni_model") or "").strip()
+            if model and omni_api_key:
+                self.engine, self.omni_key, self.omni_model = "omni", omni_api_key, model
+            else:
+                # The key is held in memory only, so a job resumed after a
+                # service restart no longer has it.
+                why = "no model was named" if not model else "its key is gone after a service restart"
+                fallback = "LTX on the workstation" if ltx else "still pictures"
+                self.notes.append(f"Gemini Omni Flash could not be used ({why}); animated with {fallback} instead")
+                self.engine = "ltx" if ltx else ""
+        elif ltx:
+            self.engine = "ltx"
+        self.motion = bool(self.engine)
+
+    @property
+    def motion_model(self) -> str:
+        return {"omni": self.omni_model, "ltx": config.VIDEO_LTX_MODEL}.get(self.engine, "")
 
     def _progress(self, start: float, end: float, i: int, stage: str, message: str) -> None:
         # Every step of every stage reports progress first, so this is also
@@ -384,6 +515,65 @@ class _Render:
             dest.write_bytes(base64.b64decode(result.image_base64))
 
     def animate(self, seconds: list[float]) -> list[Path | None]:
+        if self.engine == "omni":
+            return self.animate_omni(seconds)
+        return self.animate_ltx(seconds)
+
+    def animate_omni(self, seconds: list[float]) -> list[Path | None]:
+        """Animate every shot with Gemini Omni Flash, a few at a time.
+
+        Hosted, so the GPU lock is not taken: a cover image need not wait. A
+        shot that fails keeps its still, as with LTX.
+        """
+        clips: list[Path | None] = [None] * len(self.shots)
+        todo = [i for i in range(len(self.shots)) if i not in self.product_shots]
+        done = len(self.shots) - len(todo)
+        self._progress(0.35, 0.90, done, "motion", f"Animating {len(todo)} shots with Gemini Omni Flash")
+        pool = ThreadPoolExecutor(max_workers=config.VIDEO_OMNI_CONCURRENCY, thread_name_prefix="omni")
+        try:
+            pending = {pool.submit(self._omni_clip, i, seconds[i]): i for i in todo}
+            while pending:
+                finished, _ = wait(pending, timeout=5, return_when=FIRST_COMPLETED)
+                for fut in finished:
+                    i = pending.pop(fut)
+                    try:
+                        clips[i], billed = fut.result()
+                        self.billed_seconds += billed
+                    except RenderError as exc:
+                        logger.warning("video %s: shot %d Omni failed, using a still: %s", self.job["id"], i + 1, exc)
+                        self.notes.append(f"shot {i + 1}: Gemini Omni Flash failed, used a still ({str(exc)[:160]})")
+                    done += 1
+                # Raises Cancelled when the job was cancelled meanwhile.
+                self._progress(0.35, 0.90, done, "motion", f"Animated {done} of {len(self.shots)} shots with Gemini Omni Flash")
+        finally:
+            # On cancel, drop the clips not yet asked for; ones in flight end
+            # on their own and are ignored.
+            pool.shutdown(wait=False, cancel_futures=True)
+        return clips
+
+    def _omni_clip(self, i: int, narration_seconds: float) -> tuple[Path, int]:
+        still = base64.b64encode((self.dir / f"still_{i:02d}.png").read_bytes()).decode()
+        secs = omni_seconds(shot_seconds(narration_seconds))
+        body = omni_request(self.omni_model, still, omni_prompt(self._visual(self.shots[i])), self.portrait, secs)
+        last: RenderError | None = None
+        for attempt in range(2):
+            if self.job.get("cancel_requested"):
+                raise RenderError("cancelled")
+            try:
+                data = omni_generate(self.omni_key, body)
+                clip = self.dir / f"clip_{i:02d}.mp4"
+                clip.write_bytes(data)
+                return clip, secs
+            except RenderError as exc:
+                last = exc
+                # A refusal or a bad request will not change on a retry; a
+                # busy or flaky service may.
+                if not re.search(r"returned (429|5\d\d)|could not reach", str(exc)) or attempt:
+                    break
+                time.sleep(10)
+        raise last if last else RenderError("Omni failed")
+
+    def animate_ltx(self, seconds: list[float]) -> list[Path | None]:
         clips: list[Path | None] = []
         for i, shot in enumerate(self.shots):
             self._progress(0.35, 0.90, i, "motion", f"Animating shot {i + 1} of {len(self.shots)}")
@@ -482,6 +672,9 @@ class VideoRenderer:
         self._lock = threading.Lock()
         self._queue: queue.Queue[str] = queue.Queue()
         self._thread: threading.Thread | None = None
+        # Per-job hosted-motion keys, by job id. Memory only, dropped when the
+        # job ends: a restart forgets them and those jobs animate locally.
+        self._secrets: dict[str, str] = {}
 
     def start(self) -> None:
         if self._thread is not None:
@@ -522,13 +715,20 @@ class VideoRenderer:
             job.update(fields)
             self._save(job)
 
-    def submit(self, request: dict) -> tuple[dict, bool]:
-        """Queue a render. A repeated id returns the existing job (created=False)."""
+    def submit(self, request: dict, omni_api_key: str = "") -> tuple[dict, bool]:
+        """Queue a render. A repeated id returns the existing job (created=False).
+
+        omni_api_key is held in memory for this job only: never in the job,
+        which is written to disk and returned on every read.
+        """
         self.prune()
+        request = {k: v for k, v in request.items() if k != "omni_api_key"}
         job_id = request.get("id") or str(uuid.uuid4())
         with self._lock:
             if (existing := self._jobs.get(job_id)) is not None:
                 return existing, False
+            if omni_api_key:
+                self._secrets[job_id] = omni_api_key
             waiting = sum(1 for j in self._jobs.values() if j["status"] in (QUEUED, RUNNING))
             if waiting > config.VIDEO_MAX_QUEUE:
                 raise QueueFull(f"{waiting} videos are already queued or rendering — try again later")
@@ -586,6 +786,7 @@ class VideoRenderer:
             if job["status"] == QUEUED:
                 job.update(status=CANCELLED, stage="cancelled", error="cancelled", finished_at=time.time())
                 self._save(job)
+                self._secrets.pop(job_id, None)
             elif job["status"] == RUNNING:
                 job["cancel_requested"] = True
                 self._save(job)
@@ -624,12 +825,18 @@ class VideoRenderer:
                          attempts=job.get("attempts", 0) + 1, error="")
             render = None
             try:
-                render = _Render(job, self.root / job_id, lambda j=job, **kw: self._update(j, **kw))
+                with self._lock:
+                    key = self._secrets.pop(job_id, "")
+                render = _Render(job, self.root / job_id, lambda j=job, **kw: self._update(j, **kw),
+                                 omni_api_key=key)
+                del key
                 final = render.run()
                 self._update(job, status=DONE, stage="done", progress=1.0, message="ready",
                              finished_at=time.time(), duration_seconds=round(probe_seconds(final), 2),
-                             notes=render.notes,
-                             motion_model=config.VIDEO_LTX_MODEL if render.motion else "")
+                             notes=render.notes, motion_model=render.motion_model,
+                             motion_provider="gemini" if render.engine == "omni" else
+                             ("workstation" if render.engine else ""),
+                             billed_seconds=render.billed_seconds)
                 logger.info("video %s done in %.0fs", job_id, time.time() - job["started_at"])
             except Exception as exc:  # noqa: BLE001 — every failure ends the job, never the worker
                 if job.get("cancel_requested"):

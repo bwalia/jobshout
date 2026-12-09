@@ -21,4 +21,9 @@ var costSteps = []agentmodule.CostStep{
 	{Key: "video_render", Label: "Video", Does: "Animates the pictures and puts the video together",
 		Kind: usage.TypeVideo, Model: agentmodule.ModelVideo, Optional: "motion=animated",
 		Units: 1, UnitType: "second", ScaleBy: "length", Default: 60, Max: 180},
+	// Billed per second asked for: each shot rounds up to a whole second,
+	// at least three, so a little over the video's length.
+	{Key: "video_render_omni", Label: "Video", Does: "Animates each picture with Gemini Omni Flash and puts the video together",
+		Kind: usage.TypeVideo, Model: agentmodule.ModelVideoHosted, Optional: "motion=" + MotionOmni,
+		Units: 1.1, UnitType: "second", ScaleBy: "length", Default: 60, Max: 180},
 }

@@ -68,6 +68,8 @@ data:
   # default model.
   GEMINI_DEFAULT_MODEL: {{ .Values.ai.geminiModel | default "gemini-flash-latest" | quote }}
   GEMINI_MODELS: {{ .Values.ai.geminiModels | default "" | quote }}
+  # Video Producer's hosted motion (Gemini Omni Flash). Empty: LTX only.
+  VIDEO_OMNI_MODEL: {{ .Values.ai.videoOmniModel | default "" | quote }}
   # xAI Grok. Without GROK_API_KEY (Vault) its models are offered to orgs
   # that use their own xAI key only.
   GROK_DEFAULT_MODEL: {{ .Values.ai.grokModel | default "" | quote }}

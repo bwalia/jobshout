@@ -1018,6 +1018,8 @@ func main() {
 	videoCfg.BaseURL = cfg.ImageBaseURL
 	videoCfg.JWTSecret = cfg.ImageJWTSecret
 	videoCfg.PublicBaseURL = cfg.FrontendBaseURL
+	// Gemini Omni Flash, when a launch picks it, bills this key.
+	videoCfg.OmniAPIKey = cfg.GeminiAPIKey
 	var videoWriter *video.Writer
 	if _, err := llmRouter.For(videoProvider); err == nil {
 		videoWriter = &video.Writer{LLM: llmRouter.Routed(videoProvider), Model: videoCfg.Model}

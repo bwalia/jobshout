@@ -106,6 +106,7 @@ func schema() agentschema.Schema {
 			{Key: "motion", Label: "Pictures", Type: "select", Default: "animated",
 				Options: []model.ClarifyOption{
 					{Label: "Animated (slow: ~12 min per shot, a 1-minute video ≈ 2 h)", Value: "animated"},
+					{Label: "Animated with Gemini Omni Flash (fast: minutes; paid, about $0.07 per second of video)", Value: MotionOmni},
 					{Label: "Still images with camera moves (fast: a 1-minute video ≈ 15 min)", Value: "stills"},
 				}},
 			{Key: "voice", Label: "Narrator voice", Type: "select", Default: defaultVoice, Options: voices},
@@ -167,6 +168,11 @@ func BriefFromValues(v map[string]string) Brief {
 	default:
 		kind = model.VideoKindExplainer
 	}
+	motion := strings.TrimSpace(v["motion"])
+	engine := ""
+	if motion == MotionOmni {
+		engine = MotionOmni
+	}
 	style := truncate(v["style"], maxStyle)
 	if style == "" {
 		style = DefaultStyle(kind)
@@ -178,7 +184,8 @@ func BriefFromValues(v map[string]string) Brief {
 		Format:       format,
 		Voice:        voice,
 		Style:        style,
-		Motion:       strings.TrimSpace(v["motion"]) != "stills",
+		Motion:       motion != "stills",
+		MotionEngine: engine,
 		Captions:     strings.TrimSpace(v["captions"]) != "no",
 		Notes:        strings.TrimSpace(v["notes"]),
 		ProductName:  truncate(v["product_name"], 200),

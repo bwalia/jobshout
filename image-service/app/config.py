@@ -135,6 +135,17 @@ VIDEO_MAX_QUEUE = int(os.getenv("VIDEO_MAX_QUEUE", "4"))
 VIDEO_MAX_ATTEMPTS = int(os.getenv("VIDEO_MAX_ATTEMPTS", "2"))
 VIDEO_KEEP_DAYS = float(os.getenv("VIDEO_KEEP_DAYS", "7"))
 
+# Hosted motion: Gemini Omni Flash animates each still instead of LTX when a job
+# asks for it (motion_engine "omni"). The model id and the API key come with the
+# job from the platform, which holds the key in Vault; the key is kept in memory
+# for that job only, never written to disk. Nothing to set here for it to work.
+VIDEO_OMNI_BASE_URL = os.getenv("VIDEO_OMNI_BASE_URL", "https://generativelanguage.googleapis.com").rstrip("/")
+# Clips requested at once. They run on Google's servers, not this GPU, so a few
+# in flight cut a ten-shot video from ten waits to three or four.
+VIDEO_OMNI_CONCURRENCY = max(1, int(os.getenv("VIDEO_OMNI_CONCURRENCY", "3")))
+# One clip's request, generation included (about a minute is usual).
+VIDEO_OMNI_TIMEOUT = int(os.getenv("VIDEO_OMNI_TIMEOUT", "600"))
+
 HOST = os.getenv("IMAGE_HOST", "0.0.0.0")
 
 # 11435 sits one above Ollama's 11434 — deliberately adjacent, so the two

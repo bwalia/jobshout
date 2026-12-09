@@ -264,3 +264,6 @@ and keeps finished ones for `VIDEO_KEEP_DAYS`.
 | `VIDEO_TOOLS_DIR` | `~/.jobshout/media-tools` | Where the installer puts the tools. |
 | `VIDEO_MAX_SHOTS` / `VIDEO_MAX_QUEUE` | `30` / `4` | Per-video and queue ceilings. |
 | `VIDEO_KEEP_DAYS` | `7` | How long finished renders stay on disk. |
+| `VIDEO_OMNI_CONCURRENCY` | `3` | Gemini Omni Flash clips requested at once (hosted; no GPU). |
+| `VIDEO_OMNI_TIMEOUT` | `600` | Seconds one Omni clip may take. |
+| `VIDEO_OMNI_BASE_URL` | `https://generativelanguage.googleapis.com` | Gemini API host. The model and key come with each job from the platform; the key is kept in memory only. |

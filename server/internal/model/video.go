@@ -48,6 +48,7 @@ type VideoBrief struct {
 	Voice        string `json:"voice"`
 	Style        string `json:"style,omitempty"`
 	Motion       bool   `json:"motion"`
+	MotionEngine string `json:"motion_engine,omitempty"` // "" (LTX on the workstation) or "omni"
 	Captions     bool   `json:"captions"`
 	Notes        string `json:"notes,omitempty"`
 	ProductName  string `json:"product_name,omitempty"`
@@ -77,7 +78,11 @@ type VideoRun struct {
 	VideoURL        string      `json:"video_url,omitempty"`
 	DurationSeconds float64     `json:"duration_seconds"`
 	MotionModel     string      `json:"motion_model,omitempty"`
-	EstimateMinutes int         `json:"estimate_minutes"`
+	// MotionProvider ("workstation" or "gemini") and BilledSeconds (hosted
+	// seconds asked for) come from the finished render for usage; not stored.
+	MotionProvider  string  `json:"-"`
+	BilledSeconds   float64 `json:"-"`
+	EstimateMinutes int     `json:"estimate_minutes"`
 	// ThumbnailURL is a frame of the finished video (link previews, the share
 	// dialog). Empty until made: at collection, or on first Share for older runs.
 	ThumbnailURL string `json:"thumbnail_url,omitempty"`
