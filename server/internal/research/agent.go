@@ -117,7 +117,11 @@ type AgentConfig struct {
 	// their latencies together. Zero or less means defaultExtractConcurrency.
 	ExtractConcurrency int
 	// MinFindings is the floor below which the brief is reported unusable.
+	// A money topic wants at least moneyMinFindings.
 	MinFindings int
+	// MinSources is the fewest distinct sources the verified findings should
+	// come from: fewer, and research reads more before it settles.
+	MinSources int
 	// DefaultModel is the model used when a request names none. It lets an
 	// operator repoint the Research Agent from the environment without a code
 	// change; a caller that embeds research (blog, course) still overrides it
@@ -133,7 +137,36 @@ func DefaultAgentConfig() AgentConfig {
 		FetchConcurrency:   3,
 		ExtractConcurrency: defaultExtractConcurrency,
 		MinFindings:        3,
+		MinSources:         3,
 	}
+}
+
+// moneyMinFindings is the findings floor for a money topic, where a reader
+// acts on the figures.
+const moneyMinFindings = 5
+
+// moneyTopic marks a subject about money, tax or property. It reads the topic
+// only: the reader's description in a request's context mentions costs for
+// every subject.
+var moneyTopic = regexp.MustCompile(`(?i)\b(mortgages?|remortgag\w*|loans?|borrow\w*|lend\w*|interest rates?|` +
+	`tax\w*|vat|stamp duty|pensions?|invest\w*|savings?|isas?|prices?|costs?|fees?|salar\w*|wages?|insurance|` +
+	`rents?|rental|yields?|budget\w*|financ\w*|credit|debts?|money|buy-to-let|landlords?|dividends?|inflation)\b`)
+
+// minFindings is the findings floor for a request.
+func (a *Agent) minFindings(req Request) int {
+	if moneyTopic.MatchString(req.Topic) {
+		return max(a.cfg.MinFindings, moneyMinFindings)
+	}
+	return a.cfg.MinFindings
+}
+
+// distinctSources is how many documents the findings come from.
+func distinctSources(findings []Finding) int {
+	seen := map[string]bool{}
+	for _, f := range findings {
+		seen[f.SourceURL] = true
+	}
+	return len(seen)
 }
 
 // defaultExtractConcurrency is a small bound on purpose: extraction calls hit
@@ -292,7 +325,10 @@ func (a *Agent) Research(ctx context.Context, req Request, progress ProgressFunc
 	// handful of claims, the mechanical quote check drops half of them, and
 	// stopping there throws away a usable brief. Read unread candidates and
 	// try again before deciding the research failed.
-	if len(verified) < a.cfg.MinFindings {
+	// Too few findings, or all from one or two pages, is read further too:
+	// a figure is better for a second source.
+	minFindings := a.minFindings(req)
+	if len(verified) < minFindings || distinctSources(verified) < a.cfg.MinSources {
 		pool := dedupeSources(append(append([]Source{}, candidates...), searched...))
 		verified, docs, findings = a.recoverFindings(ctx, req, pool, docs, findings, verified, brief, progress, tried)
 	}
@@ -306,15 +342,21 @@ func (a *Agent) Research(ctx context.Context, req Request, progress ProgressFunc
 	// citations are enough to write from (see Brief.IsUsable); failing the
 	// whole article over a missing third produces the recurring
 	// "only 2 of 4 claims" error while discarding grounded material.
-	if len(verified) < a.cfg.MinFindings {
+	if len(verified) < minFindings {
 		msg := fmt.Sprintf(
 			"only %d of %d claims about %q could be verified (wanted %d); proceeding with what verified",
-			len(verified), len(findings), topic, a.cfg.MinFindings)
+			len(verified), len(findings), topic, minFindings)
 		brief.Warnings = append(brief.Warnings, msg)
 		a.logger.Warn("research: thin brief accepted",
 			zap.Int("verified", len(verified)),
-			zap.Int("wanted", a.cfg.MinFindings),
+			zap.Int("wanted", minFindings),
 			zap.String("topic", topic))
+	}
+	if n := distinctSources(verified); n < a.cfg.MinSources {
+		brief.Warnings = append(brief.Warnings, fmt.Sprintf(
+			"the verified claims about %q come from %d source(s) (wanted at least %d); proceeding with what verified",
+			topic, n, a.cfg.MinSources))
+		a.logger.Warn("research: few sources accepted", zap.Int("sources", n), zap.String("topic", topic))
 	}
 	brief.Findings = verified
 	brief.Sources = citedSources(verified, docs)
@@ -477,7 +519,7 @@ func (a *Agent) planQueries(ctx context.Context, req Request) ([]string, error) 
 		guidance = "(none given)"
 	}
 
-	prompt := fmt.Sprintf(`You are planning research for a technical article.
+	prompt := fmt.Sprintf(`You are planning research for an article.
 
 TOPIC:
 %s
@@ -489,10 +531,13 @@ Produce up to %d web search queries that would find current, factual, citable
 material on this topic.
 
 Write them as SEARCH KEYWORDS, not as questions or sentences. Two to four words
-each, using the terms practitioners actually use. A long query matches nothing.
+each, using the terms people in that field actually use. A long query matches
+nothing. Where figures matter (rates, prices, thresholds, dates), include one query
+for the official or primary source.
 
-Good:  "gateway api ga", "ingress2gateway migration", "envoy gateway benchmark"
-Bad:   "Kubernetes Gateway API ingress replacement production implementation"
+Good:  "gateway api ga", "stamp duty thresholds 2026", "btl mortgage stress rate"
+Bad:   "Kubernetes Gateway API ingress replacement production implementation",
+       "what are the current stamp duty rules for first time buyers in England"
 
 Respond with JSON only, in exactly this shape:
 {"queries": ["first query", "second query"]}`,
