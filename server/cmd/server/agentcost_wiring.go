@@ -31,6 +31,9 @@ func agentCostResolver(cfg *config.Config, images *service.ImageService, videos 
 			}
 			p, m := images.ModelFor(ctx, a.OrgID, st.ImageSource)
 			return agentcost.Model{Provider: p, Model: m}, p != ""
+		case agentmodule.ModelVideoHosted:
+			p, m := videos.HostedMotion()
+			return agentcost.Model{Provider: p, Model: m}, p != ""
 		case agentmodule.ModelVideo, agentmodule.ModelSpeech, agentmodule.ModelKeyframes:
 			caps, ok := videos.Models(ctx)
 			if !ok {

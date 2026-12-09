@@ -15,13 +15,16 @@ import (
 
 // Brief is a launch's values, resolved.
 type Brief struct {
-	Topic        string
-	Kind         string // explainer | anime | product
-	Seconds      int
-	Format       string // landscape | portrait
-	Voice        string
-	Style        string
-	Motion       bool
+	Topic   string
+	Kind    string // explainer | anime | product
+	Seconds int
+	Format  string // landscape | portrait
+	Voice   string
+	Style   string
+	Motion  bool
+	// MotionEngine is who animates: "" (the workstation's LTX) or
+	// MotionOmni (Gemini Omni Flash, hosted and paid).
+	MotionEngine string
 	Captions     bool
 	Notes        string
 	ProductName  string
@@ -417,5 +420,5 @@ func truncate(s string, n int) string {
 // model is the brief as a run records it.
 func (b Brief) model() model.VideoBrief {
 	return model.VideoBrief{Kind: b.Kind, Seconds: b.Seconds, Format: b.Format, Voice: b.Voice, Style: b.Style,
-		Motion: b.Motion, Captions: b.Captions, Notes: b.Notes, ProductName: b.ProductName, ProductImage: b.ProductImage}
+		Motion: b.Motion, MotionEngine: b.MotionEngine, Captions: b.Captions, Notes: b.Notes, ProductName: b.ProductName, ProductImage: b.ProductImage}
 }

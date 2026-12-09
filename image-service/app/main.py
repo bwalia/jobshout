@@ -295,6 +295,12 @@ class VideoRequest(BaseModel):
     voice: str = ""
     style: str = Field(default="", max_length=500)
     motion: bool = True
+    # "ltx" animates on this GPU; "omni" asks Gemini Omni Flash (hosted). An
+    # omni job carries the model id and the platform's key; the key is taken
+    # out before the job is stored (submit_video) and lives in memory only.
+    motion_engine: Literal["ltx", "omni"] = "ltx"
+    omni_model: str = Field(default="", max_length=100)
+    omni_api_key: str = Field(default="", max_length=500, repr=False)
     captions: bool = True
     product_name: str = Field(default="", max_length=200)
     # The product photo's bytes, base64-encoded (the platform's stored-image
@@ -332,7 +338,10 @@ async def submit_video(req: VideoRequest, response: Response, caller: str = Depe
     if len(req.shots) > config.VIDEO_MAX_SHOTS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"at most {config.VIDEO_MAX_SHOTS} shots per video")
     try:
-        job, created = video.renderer.submit(req.model_dump())
+        # The key never enters the job: job.json is on disk and the job is
+        # returned on every read.
+        job, created = video.renderer.submit(req.model_dump(exclude={"omni_api_key"}),
+                                             omni_api_key=req.omni_api_key)
     except video.QueueFull as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc), headers={"Retry-After": "300"})
     if not created:

@@ -221,7 +221,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (uuid.UUID, error
 
 	s.cancelSuperseded(ctx, req.TaskID)
 
-	animated := req.Brief.Motion && caps.Motion
+	plan := s.planMotion(req.Brief, caps)
 	userID := req.UserID
 	run := &model.VideoRun{
 		ID:              uuid.New(),
@@ -233,7 +233,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (uuid.UUID, error
 		Status:          model.VideoRunScripting,
 		Stage:           "script",
 		Message:         "Writing the script",
-		EstimateMinutes: estimateMinutes(ShotCount(req.Brief.Seconds), animated),
+		EstimateMinutes: plan.minutes(ShotCount(req.Brief.Seconds)),
 		Shots:           []model.VideoShot{},
 		Notes:           []string{},
 	}
@@ -247,7 +247,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (uuid.UUID, error
 		}
 	}
 	s.claim(run.ID.String())
-	go s.run(run, req, caps.Motion)
+	go s.run(run, req, plan)
 	return run.ID, nil
 }
 
@@ -288,9 +288,9 @@ func (s *Service) cancelSuperseded(ctx context.Context, taskID *uuid.UUID) {
 	}
 }
 
-func (s *Service) run(run *model.VideoRun, req StartRequest, motionInstalled bool) {
+func (s *Service) run(run *model.VideoRun, req StartRequest, plan motionPlan) {
 	defer s.release(run.ID.String())
-	animated := req.Brief.Motion && motionInstalled
+	animated := plan.animated
 	ctx, cancel := context.WithTimeout(context.Background(), maxFollow)
 	defer cancel()
 	trace := llmtrace.TraceInfo{
@@ -323,9 +323,9 @@ func (s *Service) run(run *model.VideoRun, req StartRequest, motionInstalled boo
 	run.Status = model.VideoRunQueued
 	run.Stage = "queued"
 	run.Message = "Script written; sending it to the workstation"
-	run.EstimateMinutes = estimateMinutes(len(script.Shots), animated)
+	run.EstimateMinutes = plan.minutes(len(script.Shots))
 	s.save(run)
-	s.note(req.TaskID, scriptNote(script, animated, req.Brief.Motion && !motionInstalled), "")
+	s.note(req.TaskID, scriptNote(script, plan), "")
 
 	ref := map[string]string{"org_id": req.OrgID.String()}
 	if req.TaskID != nil {
@@ -343,6 +343,9 @@ func (s *Service) run(run *model.VideoRun, req StartRequest, motionInstalled boo
 		Captions:    req.Brief.Captions,
 		ProductName: req.Brief.ProductName,
 		Ref:         ref,
+	}
+	if plan.omni {
+		sub.MotionEngine, sub.OmniModel, sub.OmniAPIKey = MotionOmni, s.cfg.OmniModel, s.cfg.OmniAPIKey
 	}
 	if req.Brief.ProductImage != "" {
 		if data, perr := s.productImage(ctx, req.OrgID, req.Brief.ProductImage); perr != nil {
@@ -366,7 +369,7 @@ func (s *Service) run(run *model.VideoRun, req StartRequest, motionInstalled boo
 		s.fail(run, "The workstation did not accept the render: "+err.Error())
 		return
 	}
-	log.Info("video: rendering", zap.Int("shots", len(script.Shots)), zap.Bool("animated", animated))
+	log.Info("video: rendering", zap.Int("shots", len(script.Shots)), zap.Bool("animated", animated), zap.Bool("omni", plan.omni))
 	s.follow(ctx, run, s.budget(len(script.Shots), animated))
 }
 
@@ -505,6 +508,7 @@ func (s *Service) collect(ctx context.Context, run *model.VideoRun, job *Job) bo
 	}
 	run.DurationSeconds = job.DurationSeconds
 	run.MotionModel = job.MotionModel
+	run.MotionProvider, run.BilledSeconds = job.MotionProvider, job.BilledSeconds
 	run.Notes = append([]string{}, job.Notes...)
 	if run.Title == "" {
 		run.Title = job.Title
@@ -534,8 +538,8 @@ func (s *Service) finish(run *model.VideoRun, status, message, errMsg string) {
 }
 
 // trackFinish records the finished video for the Usage dashboard: the video
-// itself, and its render on the workstation as a self-hosted model call
-// measured in seconds of video.
+// itself, and its render as a model call measured in seconds of video — on
+// the workstation (self-hosted), or the seconds Gemini Omni Flash made (paid).
 func trackFinish(run *model.VideoRun, status, errMsg string) {
 	ctx := llmtrace.WithTrace(context.Background(), llmtrace.TraceInfo{
 		OrgID: run.OrgID.String(), TaskID: idString(run.TaskID), TraceName: "go-video-run", SessionID: run.ID.String(),
@@ -566,9 +570,13 @@ func trackFinish(run *model.VideoRun, status, errMsg string) {
 		if run.FinishedAt != nil {
 			end = *run.FinishedAt
 		}
-		llmbench.RecordCall(ctx, llmbench.Call{Provider: "workstation", Model: firstNonEmpty(run.MotionModel, "video"),
+		call := llmbench.Call{Provider: "workstation", Model: firstNonEmpty(run.MotionModel, "video"),
 			ModelType: usage.TypeVideo, Units: run.DurationSeconds, UnitType: "second", Stage: "video_render",
-			KeySource: "platform", Start: start, End: end})
+			KeySource: "platform", Start: start, End: end}
+		if run.MotionProvider == "gemini" {
+			call.Provider, call.Units, call.Stage = "gemini", run.BilledSeconds, "video_render_omni"
+		}
+		llmbench.RecordCall(ctx, call)
 	case model.VideoRunFailed:
 		ev.Action, ev.Status, ev.Error = "video_failed", usage.StatusFailed, errMsg
 		if run.TaskID != nil {
@@ -778,9 +786,11 @@ func (s *Service) budget(shots int, animated bool) time.Duration {
 
 // Minutes of workstation time per shot, measured on the M4 Max: a keyframe is
 // about 1.5 min; animating it (LTX-2.3 distilled, 5 s at 1024x576) about 10 more.
+// Gemini Omni Flash takes about a minute a clip, three at a time.
 const (
 	minutesPerStill    = 1.5
 	minutesPerAnimated = 10.0
+	minutesPerOmni     = 0.5
 )
 
 // estimateMinutes is the expected workstation time for a render.
@@ -792,16 +802,61 @@ func estimateMinutes(shots int, animated bool) int {
 	return int(math.Ceil(per * float64(shots)))
 }
 
-func scriptNote(script *Script, animated, motionMissing bool) string {
-	how := "still pictures with slow camera moves"
-	if animated {
-		how = "animated shots"
+// motionPlan is who animates a launch's shots, given what is set up.
+type motionPlan struct {
+	animated bool // the shots move at all
+	omni     bool // Gemini Omni Flash moves them (else LTX on the workstation)
+	// fallback says why the launch didn't get the motion it asked for.
+	fallback string
+}
+
+func (p motionPlan) minutes(shots int) int {
+	if p.omni {
+		return int(math.Ceil((minutesPerStill + minutesPerOmni) * float64(shots)))
+	}
+	return estimateMinutes(shots, p.animated)
+}
+
+// planMotion decides who animates: Omni when asked for and ready, else LTX
+// when the workstation has it, else stills. Motion only ever degrades.
+func (s *Service) planMotion(b Brief, caps *Capabilities) motionPlan {
+	if !b.Motion {
+		return motionPlan{}
+	}
+	ltxOr := func(why string) motionPlan {
+		if caps.Motion {
+			return motionPlan{animated: true, fallback: why + "; animating with LTX on the workstation instead."}
+		}
+		return motionPlan{fallback: why + "; using still pictures instead."}
+	}
+	if b.MotionEngine == MotionOmni {
+		switch {
+		case !s.cfg.OmniReady():
+			return ltxOr("Gemini Omni Flash is not set up on this server (VIDEO_OMNI_MODEL and GEMINI_API_KEY)")
+		case !caps.Omni:
+			return ltxOr("The workstation's image service predates Gemini Omni Flash — deploy image-service from this release there")
+		}
+		return motionPlan{animated: true, omni: true}
+	}
+	if !caps.Motion {
+		return motionPlan{fallback: "Animation is not installed on the workstation, so stills are used."}
+	}
+	return motionPlan{animated: true}
+}
+
+func scriptNote(script *Script, plan motionPlan) string {
+	how := "still pictures with slow camera moves on the workstation"
+	switch {
+	case plan.omni:
+		how = "shots animated with Gemini Omni Flash"
+	case plan.animated:
+		how = "animated shots on the workstation"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Script written: %q, %d shots. Rendering %s on the workstation — about %d minutes. Follow it on the Video Producer's Workspace tab.",
-		script.Title, len(script.Shots), how, estimateMinutes(len(script.Shots), animated))
-	if motionMissing {
-		b.WriteString(" (Animation is not installed on the workstation, so stills are used.)")
+	fmt.Fprintf(&b, "Script written: %q, %d shots. Rendering %s — about %d minutes. Follow it on the Video Producer's Workspace tab.",
+		script.Title, len(script.Shots), how, plan.minutes(len(script.Shots)))
+	if plan.fallback != "" {
+		b.WriteString(" (" + plan.fallback + ")")
 	}
 	b.WriteString("\n")
 	for i, shot := range script.Shots {

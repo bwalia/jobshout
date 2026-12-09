@@ -337,7 +337,14 @@ function RunDetail({ run }: { run: VideoRun }) {
           {[
             ["Length", run.brief?.seconds ? `${run.brief.seconds} s` : "—"],
             ["Format", run.brief?.format === "portrait" ? "Portrait 9:16" : "Landscape 16:9"],
-            ["Pictures", run.brief?.motion ? "Animated" : "Stills with camera moves"],
+            [
+              "Pictures",
+              !run.brief?.motion
+                ? "Stills with camera moves"
+                : run.brief.motion_engine === "omni"
+                  ? "Animated with Gemini Omni Flash"
+                  : "Animated",
+            ],
             ["Voice", VOICE_LABELS[run.brief?.voice] ?? run.brief?.voice ?? "—"],
             ["Captions", run.brief?.captions ? "Burned in" : "None"],
             ["Style", run.brief?.style || "Chosen by the script"],

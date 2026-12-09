@@ -24,6 +24,7 @@ const (
 
 var (
 	priced20261208 = time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	priced20261209 = time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	priced20270101 = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	// Self-hosted and historical rows apply to every call ever made.
 	epoch = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -100,6 +101,10 @@ func SeedPrices() []Price {
 		// Image output tokens 120.00/1M; $0.134 per 1K/2K image without usage.
 		{Provider: "gemini", Model: "gemini-3-pro-image*", ModelType: TypeImage, InputPerM: 2.00, OutputPerM: 120.00,
 			UnitPrice: 0.134, UnitType: "image", EffectiveFrom: priced20261208, SourceURL: srcGemini},
+		// Gemini Omni Flash video: $12.00/1M output tokens at 5,792 tokens a
+		// second of 720p ≈ $0.07/s (the Video Producer asks for 720p).
+		{Provider: "gemini", Model: "gemini-omni-*", ModelType: TypeVideo, OutputPerM: 12.00,
+			UnitPrice: 0.07, UnitType: "second", EffectiveFrom: priced20261209, SourceURL: srcGemini},
 
 		// ── xAI ─────────────────────────────────────────────────────────────
 		text("grok", "grok-4.7", 2.00, 0, 6.00, nil, srcGrok),

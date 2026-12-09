@@ -267,6 +267,10 @@ ai:
   # Text model for agents set to the gemini provider (same GEMINI_API_KEY).
   geminiModel: "gemini-flash-latest"
   geminiModels: ""
+  # Video Producer: the Gemini Omni Flash model a launch can pick to animate
+  # its shots instead of LTX on the workstation (same GEMINI_API_KEY; paid per
+  # second). Empty hides nothing but makes such launches animate with LTX.
+  videoOmniModel: "gemini-omni-1.2-flash"
   # xAI Grok: own-key only until a GROK_API_KEY is in Vault.
   grokModel: "grok-4.7"
   grokModels: ""

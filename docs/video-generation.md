@@ -4,8 +4,11 @@ The **Video Producer** agent turns a topic into a narrated video. You give it a
 topic, a length and a format. It writes the script, then the workstation draws,
 animates, voices, captions and edits it into an MP4 that lands on the board task.
 
-Every model is open-weight and runs locally: nothing leaves the network, and a
-video costs workstation time, not money.
+By default every model is open-weight and runs locally: nothing leaves the
+network, and a video costs workstation time, not money. One launch option
+changes that: **Animated with Gemini Omni Flash** sends each shot's still and
+description to Google to animate (paid, about $0.07 per second; see
+[Gemini Omni Flash](#gemini-omni-flash-hosted-motion)).
 
 ## How a run works
 
@@ -60,7 +63,7 @@ about …").
 | Topic | Required. One sentence is enough. For a product video, what the product is / what to cover. |
 | Length | 30 s – 3 min. About 2.5 words of narration per second, one shot per ~6 s. |
 | Format | Landscape 16:9, or portrait 9:16 for Shorts, Reels and TikTok. |
-| Pictures | **Animated** (LTX, ~12 min of GPU per shot) or **stills** with camera moves (~1.5 min per shot). |
+| Pictures | **Animated** (LTX, ~12 min of GPU per shot), **Animated with Gemini Omni Flash** (hosted, about 2 min per shot, paid), or **stills** with camera moves (~1.5 min per shot). |
 | Voice | Kokoro voices in US English, UK English and Hindi. The voice also picks the script's language. |
 | Style | Appended to every shot, so the whole video looks the same. Left blank, each kind picks a fitting look (anime → cel-shaded; product → clean studio photography). |
 | Product name | Product videos only. Named in the ad copy. |
@@ -87,6 +90,42 @@ The task first gets the script and an estimate. When the video is ready, it gets
 a link and moves to **done**. A one-minute video (10 shots) takes about
 **15 minutes as stills** and about **2 hours animated**. Animation is the slow
 part, so stills are the right choice for drafts.
+
+## Gemini Omni Flash (hosted motion)
+
+Picking **Animated with Gemini Omni Flash** changes only step 4. Narration,
+keyframes, captions and assembly stay on the workstation. For each shot, the
+workstation sends its keyframe (as the first frame) and its picture description
+to Gemini Omni Flash (`POST /v1beta/interactions` on the Gemini API, task
+`image_to_video`, 720p, the shot's length rounded up to whole seconds, 3–15 s).
+Three shots are in flight at once, and the GPU lock is not taken. Omni's own
+soundtrack is dropped for the narration.
+
+- **Why Omni and not Veo.** Google shut Veo 3.1 down on the Gemini API on
+  2026-10-22 and named Omni Flash as its successor there. Veo 3.1 still exists on
+  Google Cloud, but only in `us-central1` and without pay-as-you-go.
+- **Cost.** $0.07 per second of 720p output ($12/1M output tokens), billed on
+  the seconds requested. A one-minute video is about 66 billed seconds, or
+  ~$4.60. The agent's cost panel estimates it before launch (`video_render_omni`
+  step). The run records it in Usage as provider `gemini` with the seconds
+  billed.
+- **The key.** This uses the platform's own `GEMINI_API_KEY` (Vault
+  `jobshout/<ring>/llm`). The API sends it with the render. The workstation keeps
+  it in memory for that job only: it is never written to `job.json`, never
+  returned by the API and never logged. Interactions are made with
+  `store=false`, so Google does not keep them for later turns.
+- **What leaves the network.** Each shot's still and picture description go to
+  Google. The narration text, voice and product name do not. Product hero shots
+  that use the uploaded photo are not sent (they keep their camera move, as
+  with LTX).
+- **It still only degrades.** A shot Omni refuses (safety filter) or fails on
+  keeps its still, and the board says so. 429 and 5xx errors are retried once.
+  If the server has no `VIDEO_OMNI_MODEL` or `GEMINI_API_KEY`, or the
+  workstation runs an older image-service, the launch animates with LTX (or
+  stills) and the task says why. A job requeued by a workstation restart has
+  lost its in-memory key and finishes with LTX.
+- **Turn it off** with `ai.videoOmniModel: ""` in the ring's values. Launches
+  that pick it then use LTX.
 
 ## Measured on the workstation (M4 Max, 128 GB)
 
@@ -169,6 +208,10 @@ Go server (all optional):
 | `VIDEO_MODEL` | provider default | LLM model that writes scripts (per-agent model settings also apply). |
 | `VIDEO_MAX_RUNTIME` | `4h` | Minimum deadline for one run. A long video gets twice its expected render time plus 15 minutes, so a 3-minute animated video is not abandoned mid-render. |
 | `VIDEO_POLL_INTERVAL` | `20s` | How often a render's progress is checked. |
+| `VIDEO_OMNI_MODEL` | chart `ai.videoOmniModel` (`gemini-omni-1.2-flash`) | Gemini Omni Flash model for **Animated with Gemini Omni Flash**. Empty: those launches use LTX. Needs `GEMINI_API_KEY`. |
+
+Workstation (image-service), all optional: `VIDEO_OMNI_CONCURRENCY` (3, shots
+in flight), `VIDEO_OMNI_TIMEOUT` (600 s per clip), `VIDEO_OMNI_BASE_URL`.
 
 The agent reuses `IMAGE_BASE_URL`, `IMAGE_JWT_SECRET`, MinIO and
 `FRONTEND_BASE_URL`. If `IMAGE_BASE_URL` is unset, the agent reports itself as
