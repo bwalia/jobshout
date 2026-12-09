@@ -19,6 +19,21 @@ export const ASK_AI = {
   lockedPlan: (plan: string) => `in ${plan}`,
   inlineNoAccess: (model: string) =>
     `You don't have access to ${model} yet. Pick another model, or set up access in Models & keys.`,
+  attach: "Attach a file",
+  attachSoon: "Attachments are coming soon",
+  suggestions: [
+    "Summarise today's runs",
+    "Create a task for an agent",
+    "Which agents are idle?",
+    "Draft a sprint plan",
+  ],
+  suggestionsLabel: "Suggestions",
+  quotaUsedUp: (limit: number, plan: string, date: string) =>
+    `You've used this month's ${limit.toLocaleString()} ${plan} credits. ${
+      date ? `They reset on ${date}` : "They reset next month"
+    } — or keep going now.`,
+  useOwnKey: "Use your own API key",
+  upgradePlan: "Upgrade plan",
   loadingModels: "Loading models…",
   noModels: "No models are available right now.",
 } as const;

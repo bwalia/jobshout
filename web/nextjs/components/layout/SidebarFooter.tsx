@@ -99,7 +99,7 @@ export function SidebarFooter({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className="border-t border-sidebar-border px-2 py-1.5">
+    <div className="border-t border-sidebar-border px-2 py-2">
       <div className="flex items-center gap-2">
         <div ref={menuRef} className="relative min-w-0 flex-1">
           <button
@@ -113,15 +113,21 @@ export function SidebarFooter({ collapsed }: { collapsed: boolean }) {
             aria-haspopup="true"
             aria-expanded={menuOpen}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
+            <span
+              aria-hidden
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-tint font-display text-xs font-bold text-primary"
+            >
               {avatar}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold leading-5 text-foreground">
                 {label}
               </span>
-              <span className="block truncate text-xs leading-4 text-muted-foreground">
-                {user?.email}
+              <span
+                className="block truncate font-mono text-2xs leading-4 text-muted-foreground"
+                title={health.data ? formatDeployIdentity(health.data) || health.data.version : user?.email}
+              >
+                {health.data?.version ?? user?.email}
               </span>
             </span>
             <ChevronUp
@@ -153,7 +159,6 @@ export function SidebarFooter({ collapsed }: { collapsed: boolean }) {
           {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
         </button>
       </div>
-      <BuildStamp info={health.data} />
     </div>
   );
 }
