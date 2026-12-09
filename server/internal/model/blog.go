@@ -147,7 +147,18 @@ type BlogBrief struct {
 	// they ride on the brief, but the self-review also checks the draft
 	// against them and the revision fixes every break.
 	Rules string `json:"rules,omitempty"`
+	// Blocks are the interactive blocks the client asked for in this article,
+	// one request each ("Poll: would you buy abroad?", "Callback form with
+	// name, email and phone"). Each is mandatory: the writer builds it, or the
+	// article says plainly why not.
+	Blocks []string `json:"blocks,omitempty"`
+	// FormUUID is one of the website's own forms to put in the article as it
+	// is (a template is copied first).
+	FormUUID string `json:"form_uuid,omitempty"`
 }
+
+// MaxArticleBlocks is the most interactive blocks one article holds.
+const MaxArticleBlocks = 10
 
 // BlogRun records a single invocation of the article pipeline.
 type BlogRun struct {
@@ -376,21 +387,45 @@ type BlogArticle struct {
 	ImageRedraw *ImageRedraw `json:"image_redraw,omitempty"`
 	// LastResend is the outcome of the last "Resend to OpsAPI".
 	LastResend *ArticleResend `json:"last_resend,omitempty"`
-	// Tool is the calculator built into the article (writer_interactive), nil
-	// when it has none.
-	Tool *ArticleTool `json:"tool,omitempty"`
+	// Blocks are the article's interactive blocks, and the blocks it was asked
+	// for that could not be built, with why. Empty when it has none.
+	Blocks []ArticleBlock `json:"blocks,omitempty"`
+	// UncheckedFigures are figures in the article that no verified finding and
+	// no block's checked value supports. A person checks them before the post
+	// goes live.
+	UncheckedFigures []string `json:"unchecked_figures,omitempty"`
 }
 
-// ArticleTool is a tested calculator in an article: a draft OpsAPI form in
-// the website's workspace, which goes live with the post. EmbedHTML is the
-// form's embed_html, exactly as OpsAPI returned it; the article's HTML holds
-// it where the markdown has the [[opsapi-tool]] line.
-type ArticleTool struct {
-	FormUUID  string `json:"form_uuid"`
-	PublicID  string `json:"public_id"`
+// ArticleBlock is one interactive block in an article: an OpsAPI form in the
+// website's workspace that goes live with the post. EmbedHTML is the form's
+// embed_html, exactly as OpsAPI returned it; the article's HTML holds it where
+// the markdown has the block's [[opsapi-block:<key>]] line. A block the brief
+// asked for that could not be built is kept, with Status BlockNotBuilt and the
+// Reason, so it is never dropped silently.
+type ArticleBlock struct {
+	Key       string `json:"key"`
+	Kind      string `json:"kind"`
+	FormUUID  string `json:"form_uuid,omitempty"`
+	PublicID  string `json:"public_id,omitempty"`
 	Title     string `json:"title"`
-	EmbedHTML string `json:"embed_html"`
+	EmbedHTML string `json:"embed_html,omitempty"`
+	Status    string `json:"status"`
+	Reason    string `json:"reason,omitempty"`
 }
+
+// LegacyToolKey is the key of the one calculator an article written before
+// blocks has: its markdown marks the place with [[opsapi-tool]].
+const LegacyToolKey = "tool"
+
+// ArticleBlock statuses.
+const (
+	// BlockBuilt is a draft form the writer made and checked for the article.
+	BlockBuilt = "built"
+	// BlockExisting is one of the website's own forms, embedded as it is.
+	BlockExisting = "existing"
+	// BlockNotBuilt was asked for and is not in the article; Reason says why.
+	BlockNotBuilt = "not_built"
+)
 
 // Outcomes of a Resend to OpsAPI (ArticleResend.Result).
 const (
@@ -553,6 +588,8 @@ func (r *GenerateBlogRequest) Normalize() {
 			Rules:    firstNonEmpty(strings.TrimSpace(b.Rules), r.Rules),
 			Seeds:    b.Seeds,
 			Focus:    b.Focus,
+			Blocks:   stringList(b.Blocks),
+			FormUUID: strings.TrimSpace(b.FormUUID),
 		})
 	}
 	// A legacy topic is folded in only when no brief already covers it.
@@ -667,6 +704,9 @@ func (r *GenerateBlogRequest) Validate() error {
 	for i, b := range r.Briefs {
 		if !audience.Known(b.Audience) {
 			return fmt.Errorf("brief %d: unknown audience %q — one of: %s", i+1, b.Audience, audienceKeys())
+		}
+		if len(b.Blocks) > MaxArticleBlocks {
+			return fmt.Errorf("brief %d: an article holds at most %d interactive blocks", i+1, MaxArticleBlocks)
 		}
 	}
 	if r.Trending {

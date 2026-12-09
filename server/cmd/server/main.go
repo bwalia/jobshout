@@ -1741,6 +1741,7 @@ func main() {
 				r.Get("/config", blogHandler.Config)
 				r.Get("/destinations", blogHandler.Destinations)
 				r.Get("/destinations/check", blogHandler.CheckWebsite)
+				r.Get("/forms", blogHandler.WebsiteForms)
 				r.Post("/generate", blogHandler.Generate)
 				r.Get("/runs", blogHandler.ListRuns)
 				r.Route("/runs/{runID}", func(r chi.Router) {

@@ -151,10 +151,16 @@ type GenerateRequest struct {
 	// run. The article in progress always finishes first.
 	Paused func() bool
 
-	// Forms is the website the run files on, when its writer builds
-	// calculators (writer_interactive): each article may get one, made there
-	// as a draft form. Nil writes articles without them.
+	// Forms is the website the run files on, when its articles get
+	// interactive blocks: each block is made there as a draft form. Nil
+	// writes articles without them (a block a brief asks for is then listed
+	// as not built, with why).
 	Forms FormsAuthor
+	// Blocks is how the writer puts interactive blocks in its posts, and
+	// what a block may collect about the reader (writer settings).
+	Blocks model.BlockSettings
+	// TrustedSources are pages research reads first for every article.
+	TrustedSources []string
 }
 
 // ErrPaused is in Generate's error when Paused stopped the batch between
@@ -442,6 +448,10 @@ func (r *Runner) Generate(ctx context.Context, req GenerateRequest, progress Pro
 				// started from the topic's wording alone and drifted.
 				Seeds: b.Seeds,
 				Focus: b.Focus,
+				// The interactive blocks the client asked for, each one
+				// required, and the website's own form they chose.
+				Blocks:   b.Blocks,
+				FormUUID: strings.TrimSpace(b.FormUUID),
 			})
 		}
 	}
@@ -462,7 +472,7 @@ func (r *Runner) Generate(ctx context.Context, req GenerateRequest, progress Pro
 	}
 
 	if req.Forms != nil {
-		req.Forms = &checkedForms{FormsAuthor: req.Forms} // one forms check per run
+		req.Forms = newCheckedForms(req.Forms) // one forms check per run
 	}
 	articles, err := r.writeArticles(ctx, req, briefs, progress)
 	if len(articles) > 0 {

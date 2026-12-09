@@ -75,9 +75,13 @@ type GeneratedArticle struct {
 	// Images drawn for the article are linked to it.
 	RunID *uuid.UUID
 
-	// Tool is the article's calculator, nil when it has none. render puts its
-	// embed where the markdown has the [[opsapi-tool]] line.
-	Tool *model.ArticleTool
+	// Blocks are the article's interactive blocks, and the ones the brief
+	// asked for that were not built. render puts each placed block's embed
+	// where the markdown has its [[opsapi-block:<key>]] line.
+	Blocks []model.ArticleBlock
+	// UncheckedFigures are figures in the prose that no finding and no
+	// block's checked value supports, for a person to check.
+	UncheckedFigures []string
 }
 
 // render fills HTML and Excerpt from Markdown. Separate from generation so the
@@ -88,7 +92,7 @@ func (a *GeneratedArticle) render() error {
 	if err != nil {
 		return fmt.Errorf("blog: article %q: %w", a.Topic, err)
 	}
-	a.HTML = placeEmbed(rendered, a.Tool)
+	a.HTML = placeEmbed(rendered, a.Blocks)
 	a.Excerpt = articleExcerpt(a.HTML)
 	if a.Title == "" {
 		a.Title = articleTitle(a.Markdown, a.Topic)
@@ -144,14 +148,14 @@ func (r *Runner) writeArticles(
 		article.Path = strings.TrimRight(r.cfg.ContentDir, "/") + "/" + filename
 
 		if ferr := r.finalizeArticle(ctx, req, article, progress); ferr != nil {
-			r.dropArticleTool(ctx, req, article.Tool)
+			r.dropArticleBlocks(ctx, req, article.Blocks)
 			errs = append(errs, fmt.Errorf("blog: %q: %w", brief.Topic, ferr))
 			continue
 		}
 
 		if req.OnArticle != nil {
 			if perr := req.OnArticle(*article); perr != nil {
-				r.dropArticleTool(ctx, req, article.Tool)
+				r.dropArticleBlocks(ctx, req, article.Blocks)
 				errs = append(errs, fmt.Errorf("blog: store %q: %w", brief.Topic, perr))
 				continue
 			}
@@ -227,8 +231,9 @@ func (r *Runner) writeOne(
 		// reading decides which facts are worth going and getting.
 		Context: researchContext(brief),
 		Model:   req.Model,
-		Seeds:   brief.Seeds,
-		Focus:   brief.Focus,
+		// The writer's trusted sources are read first, for every article.
+		Seeds: append(append([]string{}, req.TrustedSources...), brief.Seeds...),
+		Focus: brief.Focus,
 	}, func(_, detail string) {
 		// The research agent's own phases are surfaced under the researching
 		// step, so a reader watching a run sees it search and read rather than
@@ -249,18 +254,16 @@ func (r *Runner) writeOne(
 		return nil, err
 	}
 
-	// 2b. A calculator, for a writer that builds them, made and proved before
-	// the draft so the draft can introduce it. An article that is not kept
-	// takes its calculator with it.
-	if req.Forms != nil {
-		plan.tool = r.buildTool(ctx, req, brief, rb, plan, progress)
-		if plan.tool != nil {
-			defer func() {
-				if err != nil {
-					r.dropArticleTool(ctx, req, &plan.tool.ArticleTool)
-				}
-			}()
-		}
+	// 2b. The interactive blocks, made and checked before the draft so the
+	// draft can introduce them. An article that is not kept takes the forms
+	// made for it with it.
+	plan.blocks = r.buildBlocks(ctx, req, brief, rb, plan, progress)
+	if len(plan.blocks) > 0 {
+		defer func() {
+			if err != nil {
+				r.dropArticleBlocks(ctx, req, plan.articleBlocks())
+			}
+		}()
 	}
 
 	// 3. Draft.
@@ -363,10 +366,19 @@ func (r *Runner) writeOne(
 	// The model sometimes writes its own reference list — a dump of findings
 	// with their quotes — and this step appends the real one after it.
 	markdown = stripModelReferences(markdown)
-	// Exactly one calculator line, wherever the rewrites left it.
-	if plan.tool != nil {
-		markdown = placeToolMarker(markdown, plan.tool.Placement)
+	// Exactly one line per block, wherever the rewrites left it, and none
+	// for a block that is not in the article.
+	markdown = placeBlockMarkers(markdown, plan.blocks)
+	// Figures a person checks: the numbers in the prose that no finding and
+	// no block's checked value gives. Read before the date stamp and the
+	// reference list, which are the pipeline's own.
+	unchecked := uncheckedFigures(markdown, rb, plan.blockValues())
+	if len(unchecked) > 0 {
+		r.logger.Info("blog: figures to check", zap.String("title", plan.Title), zap.Strings("figures", unchecked))
+		report(progress, model.BlogStepReviewing, fmt.Sprintf("%d figure(s) in %s to check before it goes live",
+			len(unchecked), plan.Title), model.AgentNameArticleWriter)
 	}
+	markdown = appendDisclaimer(markdown, req.Blocks.Disclaimer)
 	// The reader profile asks for a dated opener, but no prompt carries the
 	// date, so the model guessed one from its training data. Write it here.
 	markdown = stampLandscapeDate(markdown, r.clock())
@@ -399,7 +411,9 @@ func (r *Runner) writeOne(
 		CoverScene:  plan.CoverScene,
 		Audience:    brief.Audience,
 		Industry:    brief.Industry,
-		Tool:        plan.articleTool(),
+		Blocks:      plan.articleBlocks(),
+
+		UncheckedFigures: unchecked,
 	}, nil
 }
 
@@ -462,4 +476,13 @@ func stripOuterFence(s string) string {
 		inner = inner[:idx]
 	}
 	return strings.TrimSpace(inner)
+}
+
+// appendDisclaimer ends the article's text with the writer's disclaimer
+// ("guidance, not advice"), before its references.
+func appendDisclaimer(markdown, disclaimer string) string {
+	if d := strings.TrimSpace(disclaimer); d != "" {
+		return strings.TrimRight(markdown, "\n") + "\n\n" + d
+	}
+	return markdown
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jobshout/server/internal/blog"
+	"github.com/jobshout/server/internal/integration/adapters/opsapi"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
@@ -519,6 +520,29 @@ func (h *BlogHandler) CheckWebsite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	RespondJSON(w, http.StatusOK, res)
+}
+
+// WebsiteForms handles GET /api/v1/blogs/forms?destination=<website> — the
+// website's own forms a brief may put in its article (published forms and
+// templates). No destination is the ring's website.
+func (h *BlogHandler) WebsiteForms(w http.ResponseWriter, r *http.Request) {
+	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
+		return
+	}
+	list, err := h.svc.WebsiteForms(r.Context(), orgID, r.URL.Query().Get("destination"))
+	switch {
+	case errors.Is(err, service.ErrBlogDestination):
+		RespondError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, opsapi.ErrFormsUnavailable):
+		RespondError(w, http.StatusForbidden, "This website's key can't read its forms. Give it forms read, "+
+			"create and update (the \"Interactive website content\" preset).")
+	case err != nil:
+		RespondError(w, http.StatusBadGateway, "Could not read the website's forms. Try again in a minute.")
+	default:
+		RespondJSON(w, http.StatusOK, list)
+	}
 }
 
 // Destinations handles GET /api/v1/blogs/destinations — the websites (opsapi

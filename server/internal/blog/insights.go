@@ -115,8 +115,8 @@ func insightFromArticle(a GeneratedArticle, publicBaseURL string) jobshoutcom.Su
 	if title == "" {
 		title = articleTitle(a.Markdown, a.Topic)
 	}
-	// jobshout.com has no calculators: an article's goes, line and all.
-	markdown := dropToolMarker(a.Markdown)
+	// jobshout.com has no interactive blocks: their lines go.
+	markdown := dropBlockMarkers(a.Markdown, nil)
 	// The summary comes from the article as rendered now rather than the HTML
 	// stored when it was written, so articles stored before a rendering fix
 	// (a stray heading underline, say) still file with a clean summary.

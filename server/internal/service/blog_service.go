@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -102,6 +103,10 @@ type BlogService interface {
 	// ListDestinations lists the websites a writer can be pointed at — the
 	// org's opsapi integrations — without their credentials.
 	ListDestinations(ctx context.Context, orgID uuid.UUID) ([]model.BlogDestination, error)
+	// WebsiteForms lists a website's own forms a brief may put in its
+	// article: its published forms, and its templates. destination is a
+	// writer's website ("" is the ring's).
+	WebsiteForms(ctx context.Context, orgID uuid.UUID, destination string) ([]model.WebsiteForm, error)
 	// CheckWebsite validates namespace and reports whether the org already
 	// saved it as a website on baseURL, so a form asks for a key only when it
 	// is new. Errors wrap ErrInvalidIntegration for a bad namespace or URL.
@@ -1104,7 +1109,8 @@ func (s *blogService) persistArticle(run *model.BlogRun, a blog.GeneratedArticle
 			Height:   a.CoverImageHeight,
 			Alt:      a.CoverImageAlt,
 		},
-		Tool: a.Tool,
+		Blocks:           a.Blocks,
+		UncheckedFigures: a.UncheckedFigures,
 	}
 	// An article from an attempt that has been cancelled or retried must not
 	// land on the run: the retry would inherit it, or write the topic twice.
@@ -1220,8 +1226,12 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		}
 	}
 
+	// Interactive blocks are made on the run's website: when the writer adds
+	// its own, or a brief asks for one (then it is built, or listed as not
+	// built with why).
+	ws := model.WriterSettingsOf(agent)
 	var forms blog.FormsAuthor
-	if model.WriterSettingsOf(agent).Interactive {
+	if ws.Blocks.Mode != model.BlocksOff || briefsWantBlocks(req.Briefs) {
 		forms = s.runForms(ctx, run, log)
 	}
 
@@ -1241,6 +1251,8 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		OnArticle:            func(a blog.GeneratedArticle) error { return s.persistArticle(run, a) },
 		Paused:               takePause,
 		Forms:                forms,
+		Blocks:               ws.Blocks,
+		TrustedSources:       ws.Sources,
 	}, progress)
 
 	if paused.Load() {
@@ -1478,8 +1490,8 @@ func (s *blogService) Publish(ctx context.Context, orgID uuid.UUID, runID uuid.U
 			// opsapi's featured_image_url and the CMS draft has no cover.
 			CoverImageURL: a.CoverImageURL,
 			// A cover backfilled at publish time is linked to this run.
-			RunID: &run.ID,
-			Tool:  a.Tool,
+			RunID:  &run.ID,
+			Blocks: a.Blocks,
 		})
 	}
 
@@ -1599,7 +1611,7 @@ func (s *blogService) PublishInsights(ctx context.Context, orgID uuid.UUID, runI
 		articles = append(articles, blog.GeneratedArticle{
 			Topic: a.Topic, Slug: a.Slug, Path: a.Path, Title: a.Title,
 			Markdown: a.Markdown, HTML: a.HTML, WordCount: a.WordCount,
-			CoverImageURL: a.CoverImageURL, Tool: a.Tool,
+			CoverImageURL: a.CoverImageURL, Blocks: a.Blocks,
 		})
 	}
 	if len(articles) == 0 {
@@ -2129,6 +2141,45 @@ func (s *blogService) ListDestinations(ctx context.Context, orgID uuid.UUID) ([]
 	return out, nil
 }
 
+func (s *blogService) WebsiteForms(ctx context.Context, orgID uuid.UUID, destination string) ([]model.WebsiteForm, error) {
+	out := []model.WebsiteForm{}
+	var dest CMSDestination
+	if name := strings.TrimSpace(destination); name != "" {
+		var err error
+		if dest, err = s.resolveDestination(ctx, orgID, name); err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrBlogDestination, strings.TrimPrefix(err.Error(), "blog_svc: "))
+		}
+	}
+	if dest == nil && s.runner.CanPublish() {
+		dest = s.runner.RingCMS()
+	}
+	c, ok := dest.(*opsapi.Client)
+	if !ok || c == nil {
+		return out, nil // not an OpsAPI website: no forms to choose
+	}
+	forms, err := c.ListForms(ctx, url.Values{"status": {"published"}}, 100)
+	if err != nil {
+		return nil, err
+	}
+	// Templates only on an OpsAPI that has them; an older one is never asked.
+	if caps, cerr := c.Capabilities(ctx); cerr == nil && caps.Has("template") {
+		templates, terr := c.ListForms(ctx, url.Values{"template": {"1"}}, 100)
+		if terr != nil {
+			return nil, terr
+		}
+		forms = append(forms, templates...)
+	}
+	seen := map[string]bool{}
+	for _, f := range forms {
+		if f.UUID == "" || seen[f.UUID] {
+			continue
+		}
+		seen[f.UUID] = true
+		out = append(out, model.WebsiteForm{UUID: f.UUID, Title: f.Title, Kind: f.Kind, Status: f.Status, Template: f.Template})
+	}
+	return out, nil
+}
+
 func (s *blogService) CheckWebsite(ctx context.Context, orgID uuid.UUID, namespace, baseURL string) (*model.WebsiteCheck, error) {
 	ns := strings.ToLower(strings.TrimSpace(namespace))
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
@@ -2206,7 +2257,7 @@ func (s *blogService) RegenerateCover(ctx context.Context, orgID, articleID uuid
 		Audience:      a.Audience,
 		Industry:      a.Industry,
 		RunID:         &runID,
-		Tool:          a.Tool,
+		Blocks:        a.Blocks,
 	}
 	if err := s.runner.RegenerateCover(ctx, orgID, gen); err != nil {
 		return nil, err
@@ -2258,7 +2309,18 @@ func (s *blogService) RegenerateCover(ctx context.Context, orgID, articleID uuid
 	return a, nil
 }
 
-// runForms is the website a run's calculators are made on: the one its posts
+// briefsWantBlocks reports whether a brief asks for an interactive block or
+// names one of the website's forms.
+func briefsWantBlocks(briefs []model.BlogBrief) bool {
+	for _, b := range briefs {
+		if len(b.Blocks) > 0 || b.FormUUID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// runForms is the website a run's interactive blocks are made on: the one its posts
 // are filed on, since a post can only embed its own workspace's forms. Nil,
 // so the run writes without calculators, when that is not an OpsAPI website
 // this ring can reach.
@@ -2357,7 +2419,7 @@ func (s *blogService) RedrawImages(ctx context.Context, orgID, articleID uuid.UU
 	gen := &blog.GeneratedArticle{
 		Topic: a.Topic, Title: a.Title, Slug: a.Slug, Markdown: a.Markdown, HTML: a.HTML,
 		Excerpt: articleExcerpt(a), CoverImageURL: a.CoverImageURL,
-		Audience: a.Audience, Industry: a.Industry, RunID: &runID, Tool: a.Tool,
+		Audience: a.Audience, Industry: a.Industry, RunID: &runID, Blocks: a.Blocks,
 	}
 	res, err = s.runner.RedrawImages(drawCtx, orgID, gen, s.redrawModels(ctx, a))
 	if err != nil {
