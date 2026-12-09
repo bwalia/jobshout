@@ -29,6 +29,10 @@ var ErrEmbedNotReady = errors.New("opsapi: the post's calculator is not live")
 // website, or its link uses an address the form does not.
 var ErrEmbedInvalid = errors.New("opsapi: the post's calculator is not on the website")
 
+// errFormNotFound is OpsAPI's "Form not found": the form was deleted, or (for
+// capabilities) the server is older than the route.
+var errFormNotFound = errors.New("the form is no longer on the website")
+
 // ErrFormsPermission is returned when a post with a draft calculator cannot
 // go live because the key may write posts but not publish forms.
 var ErrFormsPermission = errors.New("opsapi: the key cannot publish the post's calculator")
@@ -42,6 +46,27 @@ type Form struct {
 	// EmbedHTML is the placeholder a post holds where the form goes. Empty
 	// when the OpsAPI deployment has no public origin for forms.
 	EmbedHTML string `json:"embed_html"`
+	// Kind is the form's block kind (settings.kind), "" when it has none or
+	// the OpsAPI is older than kinds.
+	Kind string `json:"kind"`
+	// Template marks a form kept as a starting point (settings.template): a
+	// post gets a copy of it, never the form itself.
+	Template bool `json:"template"`
+}
+
+// FormCapabilities is what the website's OpsAPI forms can do beyond release
+// 1.0.561 (GET /api/v2/forms/capabilities). Nil is an older OpsAPI: the
+// 1.0.561 field types and none of the features.
+type FormCapabilities struct {
+	FieldTypes []string        `json:"field_types"`
+	Kinds      []string        `json:"kinds"`
+	Features   map[string]bool `json:"features"`
+}
+
+// Has reports whether the website's OpsAPI has a feature ("kind", "chart",
+// "public_results" …). False on an older OpsAPI.
+func (c *FormCapabilities) Has(feature string) bool {
+	return c != nil && c.Features[feature]
 }
 
 // Evaluation is what a form shows for some answers: every value by key (a key
@@ -57,6 +82,50 @@ type Evaluation struct {
 // so a run finds a key without forms before it designs a calculator.
 func (c *Client) CheckForms(ctx context.Context) error {
 	return c.formCall(ctx, http.MethodGet, "/api/v2/forms?limit=1", nil, nil, "list forms")
+}
+
+// Capabilities reads what the website's forms can do. An OpsAPI from before
+// capabilities existed answers 404 (it reads "capabilities" as a form's id):
+// that is nil, nil, never an error, and such a server must not be sent
+// settings.kind or settings.template.
+func (c *Client) Capabilities(ctx context.Context) (*FormCapabilities, error) {
+	var caps FormCapabilities
+	err := c.formCall(ctx, http.MethodGet, "/api/v2/forms/capabilities", nil, &caps, "read form capabilities")
+	if errors.Is(err, errFormNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &caps, nil
+}
+
+// ListForms reads the website's forms, newest first, up to limit (at most
+// 100). query narrows them: status=published, template=1, kind=lead.
+func (c *Client) ListForms(ctx context.Context, query url.Values, limit int) ([]Form, error) {
+	if limit < 1 || limit > 100 {
+		limit = 100
+	}
+	q := url.Values{}
+	for k, v := range query {
+		q[k] = v
+	}
+	q.Set("limit", fmt.Sprint(limit))
+	var forms []Form
+	if err := c.formCall(ctx, http.MethodGet, "/api/v2/forms?"+q.Encode(), nil, &forms, "list forms"); err != nil {
+		return nil, err
+	}
+	return forms, nil
+}
+
+// DuplicateForm copies a form as a new draft ("Copy of …"), the way a post
+// gets its own copy of a template.
+func (c *Client) DuplicateForm(ctx context.Context, formUUID string) (*Form, error) {
+	var f Form
+	if err := c.formCall(ctx, http.MethodPost, formPath(formUUID)+"/duplicate", nil, &f, "copy form"); err != nil {
+		return nil, err
+	}
+	return &f, nil
 }
 
 // CreateForm creates a draft form: body is {title, description, fields,
@@ -129,7 +198,7 @@ func (c *Client) formCall(ctx context.Context, method, path string, body, out an
 			return fmt.Errorf("opsapi: %s: the website's API key is invalid, revoked or expired", what)
 		case http.StatusForbidden, http.StatusNotFound:
 			if resp.StatusCode == http.StatusNotFound && strings.Contains(snippet, "Form not found") {
-				return fmt.Errorf("opsapi: %s: the form is no longer on the website", what)
+				return fmt.Errorf("opsapi: %s: %w", what, errFormNotFound)
 			}
 			return fmt.Errorf("%w: %s: the website's key needs forms read, create and update "+
 				"(the \"Interactive website content\" preset) in workspace %q", ErrFormsUnavailable, what, c.cfg.Namespace)
