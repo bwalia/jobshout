@@ -51,9 +51,11 @@ type fakeForms struct {
 	mu           sync.Mutex
 	created      []map[string]any
 	updated      []map[string]any
+	listed       int
 	evaluated    int
 	deleted      int
 	values       func(answers map[string]any, version int) map[string]any
+	listStatus   int // non-zero: reading the forms list is refused with it
 	createStatus int // non-zero: creates are refused with it
 	deleteStatus int // non-zero: deletes are refused with it
 }
@@ -87,6 +89,13 @@ func (f *fakeForms) handle(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"success":false,"error":"Permission denied"}`))
 	}
 	switch r.Method + " " + r.URL.Path {
+	case "GET /api/v2/forms":
+		f.listed++
+		if f.listStatus != 0 {
+			refuse(f.listStatus)
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":[],"meta":{}}`))
 	case "POST /api/v2/forms":
 		if f.createStatus != 0 {
 			refuse(f.createStatus)
@@ -121,19 +130,28 @@ func (f *fakeForms) handle(w http.ResponseWriter, r *http.Request) {
 // it with the model's calls and the run notes.
 func toolRun(t *testing.T, forms *fakeForms, extra ...scriptedResponse) (*GeneratedArticle, *stubLLM, []string) {
 	t.Helper()
+	arts, stub, notes := toolRunTopics(t, forms, []string{"Rent"}, extra...)
+	return &arts[0], stub, notes
+}
+
+// toolRunTopics is toolRun for one run of several articles.
+func toolRunTopics(t *testing.T, forms *fakeForms, topics []string, extra ...scriptedResponse) (
+	[]GeneratedArticle, *stubLLM, []string,
+) {
+	t.Helper()
 	body := "# Rent\n\n## One\n\nBody one [1].\n\n## Two\n\nBody two [2]."
 	stub := &stubLLM{responses: append(append([]scriptedResponse{}, extra...),
 		append(writeScript("Rent", body), scriptedResponse{trigger: promptTool, content: toolDesignJSON})...)}
 	r := newRunnerWithStub(stub)
 	var notes []string
 	arts, err := r.Generate(context.Background(), GenerateRequest{
-		Briefs: briefsFor("Rent"),
+		Briefs: briefsFor(topics...),
 		Forms:  forms.client(t),
 	}, func(_, label, _ string) { notes = append(notes, label) })
-	if err != nil || len(arts) != 1 {
+	if err != nil || len(arts) != len(topics) {
 		t.Fatalf("Generate: %v (%d articles)", err, len(arts))
 	}
-	return &arts[0], stub, notes
+	return arts, stub, notes
 }
 
 func promptsWith(stub *stubLLM, fragment string) []string {
@@ -292,20 +310,46 @@ func TestTool_GiveUpLeavesTheDraftWhenDeleteIsRefused(t *testing.T) {
 	}
 }
 
-// A key without forms gets no calculator, a note naming the scope, and no
-// repair round.
+// A key without forms gets no calculators, a note naming the scope in every
+// article, and no repair round. The website's forms are read once per run,
+// before anything is designed, and a refusal is kept: a cms-only key costs no
+// design call, and one that may read forms but not create them costs one.
 func TestTool_SkippedWithoutFormsAccess(t *testing.T) {
-	forms := &fakeForms{createStatus: http.StatusForbidden, values: rentValues}
-	a, stub, notes := toolRun(t, forms)
+	for _, tc := range []struct {
+		name    string
+		forms   *fakeForms
+		designs int
+	}{
+		{"cms only", &fakeForms{listStatus: http.StatusForbidden, values: rentValues}, 0},
+		{"read only", &fakeForms{createStatus: http.StatusForbidden, values: rentValues}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			arts, stub, notes := toolRunTopics(t, tc.forms, []string{"Rent", "Rent again"})
 
-	if a.Tool != nil || strings.Contains(a.Markdown, toolMarker) {
-		t.Fatalf("no calculator expected: %+v", a.Tool)
-	}
-	if len(promptsWith(stub, promptToolRepair)) != 0 {
-		t.Error("a missing scope is not something the model can repair")
-	}
-	if !hasNote(notes, "forms read, create and update") {
-		t.Errorf("notes = %v", notes)
+			for _, a := range arts {
+				if a.Tool != nil || strings.Contains(a.Markdown, toolMarker) {
+					t.Fatalf("no calculator expected: %+v", a.Tool)
+				}
+			}
+			if got := len(promptsWith(stub, promptTool)); got != tc.designs {
+				t.Errorf("design calls = %d, want %d", got, tc.designs)
+			}
+			if len(promptsWith(stub, promptToolRepair)) != 0 {
+				t.Error("a missing scope is not something the model can repair")
+			}
+			if tc.forms.listed != 1 {
+				t.Errorf("forms read %d times, want once per run", tc.forms.listed)
+			}
+			n := 0
+			for _, note := range notes {
+				if strings.Contains(note, "No calculator in Rent: the website's key needs forms read, create and update") {
+					n++
+				}
+			}
+			if n != 2 {
+				t.Errorf("want the scope note once per article, got %d: %v", n, notes)
+			}
+		})
 	}
 }
 

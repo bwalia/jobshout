@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,11 @@ func TestForms_CreateEvaluateGetDelete(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 		}
 		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v2/forms":
+			if r.URL.Query().Get("limit") != "1" {
+				t.Errorf("forms check reads %q, want one form", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":[],"meta":{}}`))
 		case "POST /api/v2/forms":
 			if body["title"] != "Rent calculator" {
 				t.Errorf("create body = %v", body)
@@ -57,6 +63,9 @@ func TestForms_CreateEvaluateGetDelete(t *testing.T) {
 	c := newTestClient(t, srv.URL)
 	ctx := context.Background()
 
+	if err := c.CheckForms(ctx); err != nil {
+		t.Fatal(err)
+	}
 	f, err := c.CreateForm(ctx, map[string]any{"title": "Rent calculator", "fields": []any{}})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +86,7 @@ func TestForms_CreateEvaluateGetDelete(t *testing.T) {
 	if err := c.DeleteForm(ctx, "f-1"); err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 4 {
+	if len(calls) != 5 {
 		t.Fatalf("calls = %v", calls)
 	}
 }
@@ -117,6 +126,9 @@ func TestForms_Refusals(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("error %q does not say %q", err, tc.want)
 			}
+			if err := newTestClient(t, srv.URL).CheckForms(context.Background()); tc.unavailable && !errors.Is(err, ErrFormsUnavailable) {
+				t.Errorf("CheckForms = %v, want ErrFormsUnavailable", err)
+			}
 		})
 	}
 }
@@ -137,9 +149,10 @@ func TestPublishPost_PublishesItsCalculator(t *testing.T) {
 	}
 }
 
-// The two refusals only a post with a calculator gets say what to do in plain
-// words, and neither is "cannot update posts": that would send Publish live
-// down the create-as-published path, which fails the same way.
+// The refusals only a post with a calculator gets say what to do in plain
+// words, with no status code or raw JSON, and none is "cannot update posts":
+// that would send Publish live down the create-as-published path, which fails
+// the same way.
 func TestPublishPost_CalculatorRefusals(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -152,6 +165,9 @@ func TestPublishPost_CalculatorRefusals(t *testing.T) {
 			`{"success":false,"code":"EMBED_NOT_READY","error":"This post has a tool that isn't live yet: \"Rent calculator\". ` +
 				`Open it again in Forms, or save the post as a draft.","data":{"embeds":[]}}`,
 			ErrEmbedNotReady, "Open it again in Forms"},
+		{"calculator deleted", http.StatusBadRequest,
+			`{"success":false,"code":"EMBED_INVALID","error":"This post embeds the form \"Rent calculator\", which was deleted. Take it out."}`,
+			ErrEmbedInvalid, `This post embeds the form "Rent calculator", which was deleted. Take it out.`},
 		{"key cannot publish forms", http.StatusForbidden,
 			`{"success":false,"code":"FORMS_PERMISSION","error":"Publishing the post's forms needs permission to edit forms."}`,
 			ErrFormsPermission, "forms read, create and update"},
@@ -165,11 +181,14 @@ func TestPublishPost_CalculatorRefusals(t *testing.T) {
 			defer srv.Close()
 			c := newTestClient(t, srv.URL)
 			_, err := c.PublishPost(context.Background(), "p-1", "https://jobshout.test/a.png")
-			if !errors.Is(err, tc.is) || IsUpdateForbidden(err) || !strings.Contains(err.Error(), tc.want) {
+			code := strconv.Itoa(tc.status)
+			if !errors.Is(err, tc.is) || IsUpdateForbidden(err) || !strings.Contains(err.Error(), tc.want) ||
+				strings.Contains(err.Error(), code) || strings.Contains(err.Error(), "{") {
 				t.Fatalf("PublishPost error = %v", err)
 			}
 			_, err = c.CreatePost(context.Background(), CreatePostRequest{Title: "T", Status: StatusPublished, PublishEmbeds: true})
-			if !errors.Is(err, tc.is) {
+			if !errors.Is(err, tc.is) || !strings.Contains(err.Error(), tc.want) ||
+				strings.Contains(err.Error(), code) || strings.Contains(err.Error(), "{") {
 				t.Fatalf("CreatePost error = %v", err)
 			}
 		})

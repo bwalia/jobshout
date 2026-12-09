@@ -22,8 +22,12 @@ import (
 var ErrFormsUnavailable = errors.New("opsapi: forms are not available with this key")
 
 // ErrEmbedNotReady is returned when a post with a calculator cannot go live
-// because a calculator in it cannot (closed or deleted on the website).
+// because a calculator in it is closed or archived on the website.
 var ErrEmbedNotReady = errors.New("opsapi: the post's calculator is not live")
+
+// ErrEmbedInvalid is returned when a post's calculator was deleted on the
+// website, or its link uses an address the form does not.
+var ErrEmbedInvalid = errors.New("opsapi: the post's calculator is not on the website")
 
 // ErrFormsPermission is returned when a post with a draft calculator cannot
 // go live because the key may write posts but not publish forms.
@@ -47,6 +51,12 @@ type Evaluation struct {
 	Values map[string]any    `json:"values"`
 	Texts  map[string]string `json:"texts"`
 	Errors map[string]string `json:"errors"`
+}
+
+// CheckForms is nil when the key may read the website's forms: one cheap read,
+// so a run finds a key without forms before it designs a calculator.
+func (c *Client) CheckForms(ctx context.Context) error {
+	return c.formCall(ctx, http.MethodGet, "/api/v2/forms?limit=1", nil, nil, "list forms")
 }
 
 // CreateForm creates a draft form: body is {title, description, fields,
@@ -158,8 +168,10 @@ func errorText(body string) string {
 }
 
 // embedRefusal reads the refusals only a post with a calculator gets: 422
-// EMBED_NOT_READY (a calculator in it cannot go live) and 403
-// FORMS_PERMISSION (the key may write posts but not publish forms). Nil for
+// EMBED_NOT_READY (a calculator in it is closed or archived), 400
+// EMBED_INVALID (it was deleted, or its link is not the form's) and 403
+// FORMS_PERMISSION (the key may write posts but not publish forms). The error
+// carries opsapi's own words, never the status or the raw body. Nil for
 // anything else, so the caller's own handling applies.
 func embedRefusal(status int, body string) error {
 	var env struct {
@@ -170,6 +182,8 @@ func embedRefusal(status int, body string) error {
 	switch {
 	case status == http.StatusUnprocessableEntity && env.Code == "EMBED_NOT_READY":
 		return fmt.Errorf("%w: %s", ErrEmbedNotReady, env.Error)
+	case status == http.StatusBadRequest && env.Code == "EMBED_INVALID":
+		return fmt.Errorf("%w: %s", ErrEmbedInvalid, env.Error)
 	case status == http.StatusForbidden && env.Code == "FORMS_PERMISSION":
 		return fmt.Errorf("%w: give the website's key forms read, create and update, "+
 			"or publish the post and its calculator together in the website's dashboard", ErrFormsPermission)

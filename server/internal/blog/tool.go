@@ -49,12 +49,57 @@ const (
 // website the run's posts are filed on, so the form is in the post's
 // workspace. Nil on GenerateRequest means no calculators.
 type FormsAuthor interface {
+	// CheckForms is nil when the key may read the website's forms.
+	CheckForms(ctx context.Context) error
 	CreateForm(ctx context.Context, body map[string]any) (*opsapi.Form, error)
 	UpdateForm(ctx context.Context, formUUID string, body map[string]any) (*opsapi.Form, error)
 	EvaluateForm(ctx context.Context, formUUID string, answers map[string]any) (*opsapi.Evaluation, error)
 	GetForm(ctx context.Context, formUUID string) (*opsapi.Form, error)
 	DeleteForm(ctx context.Context, formUUID string) error
 }
+
+// checkedForms is one run's FormsAuthor. The website's forms are read once,
+// before the first calculator is designed, and a refusal (of that read, or of
+// a form being created or changed) is kept for the rest of the run, so a key
+// without forms does not pay for a design call in every article.
+type checkedForms struct {
+	FormsAuthor
+	checked bool
+	refused error
+}
+
+// CheckForms reads the website's forms the first time; after that it is the
+// run's refusal, if any.
+func (f *checkedForms) CheckForms(ctx context.Context) error {
+	if f.checked {
+		return f.refused
+	}
+	f.checked = true
+	return f.keep(f.FormsAuthor.CheckForms(ctx))
+}
+
+func (f *checkedForms) CreateForm(ctx context.Context, body map[string]any) (*opsapi.Form, error) {
+	form, err := f.FormsAuthor.CreateForm(ctx, body)
+	return form, f.keep(err)
+}
+
+func (f *checkedForms) UpdateForm(ctx context.Context, formUUID string, body map[string]any) (*opsapi.Form, error) {
+	form, err := f.FormsAuthor.UpdateForm(ctx, formUUID, body)
+	return form, f.keep(err)
+}
+
+// keep remembers a forms refusal. A refused delete is not one: the key a
+// writer is meant to use may not delete, and still builds calculators.
+func (f *checkedForms) keep(err error) error {
+	if errors.Is(err, opsapi.ErrFormsUnavailable) {
+		f.refused = err
+	}
+	return err
+}
+
+// noFormsNote is the run note for a website whose key may not use forms.
+const noFormsNote = "No calculator in %s: the website's key needs forms read, create and update " +
+	"(the \"Interactive website content\" preset)"
 
 //go:embed interactive/SKILL.md interactive/form-fields.md interactive/formulas.md interactive/alerts-and-remember.md
 var interactiveSkill embed.FS
@@ -117,6 +162,13 @@ func (r *Runner) buildTool(
 	note := func(format string, args ...any) {
 		report(progress, model.BlogStepOutlining, fmt.Sprintf(format, args...), model.AgentNameArticleWriter)
 	}
+	if err := req.Forms.CheckForms(ctx); errors.Is(err, opsapi.ErrFormsUnavailable) {
+		r.logger.Warn("blog: no calculator, the website's forms are unavailable", zap.Error(err))
+		note(noFormsNote, plan.Title)
+		return nil
+	} else if err != nil {
+		r.logger.Warn("blog: could not read the website's forms, designing anyway", zap.Error(err))
+	}
 	note("Deciding whether %s needs a calculator", plan.Title)
 	ctx = llm.WithStage(ctx, "tool")
 	modelName := r.structuredModel(req)
@@ -139,8 +191,7 @@ func (r *Runner) buildTool(
 		form, problems, err = r.tryTool(ctx, req.Forms, form, d)
 		if errors.Is(err, opsapi.ErrFormsUnavailable) {
 			r.logger.Warn("blog: no calculator, the website's forms are unavailable", zap.Error(err))
-			note("No calculator in %s: the website's key needs forms read, create and update "+
-				"(the \"Interactive website content\" preset)%s", plan.Title, r.dropTool(ctx, req.Forms, form))
+			note(noFormsNote+"%s", plan.Title, r.dropTool(ctx, req.Forms, form))
 			return nil
 		}
 		if len(problems) == 0 || round == 2 {
