@@ -171,15 +171,74 @@ Respond with JSON only, in exactly this shape:
 		extraJSON,
 	)
 
-	var plan writePlan
-	if err := r.generateJSON(ctx, modelName, "plan", prompt, maxPlanTokens, &plan); err != nil {
-		return nil, err
+	return r.askPlan(ctx, modelName, prompt)
+}
+
+// planNoTitleRetry is added to the plan prompt when a reply parsed as JSON but
+// carried no title.
+const planNoTitleRetry = "\n\nYour previous reply had no \"title\". Reply with one JSON object " +
+	"whose top-level keys are exactly the ones shown above, starting with \"title\"."
+
+// askPlan asks for the plan and insists on a title.
+//
+// A reply can be valid JSON and still not be a plan: on int, qwen3.8 answered
+// the outline with JSON that had no title, and the whole run failed at
+// "Planning" with nothing to show for it. That is a reply to ask for again, as
+// unparseable JSON already is. A plan nested one level down ({"plan": {...}})
+// is taken as it is.
+func (r *Runner) askPlan(ctx context.Context, modelName, prompt string) (*writePlan, error) {
+	var reply string
+	for attempt, p := range []string{prompt, prompt + planNoTitleRetry} {
+		var plan writePlan
+		var err error
+		reply, err = r.generateJSONReply(ctx, modelName, "plan", p, maxPlanTokens, &plan)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(plan.Title) == "" {
+			unwrapPlan(reply, &plan)
+		}
+		plan.Title = strings.TrimSpace(plan.Title)
+		if plan.Title != "" {
+			return &plan, nil
+		}
+		if attempt == 0 {
+			r.logger.Warn("blog: the plan had no title, asking again",
+				zap.String("model", modelName), zap.String("reply", replySnippet(reply, 300)))
+		}
 	}
-	plan.Title = strings.TrimSpace(plan.Title)
-	if plan.Title == "" {
-		return nil, fmt.Errorf("plan: model returned no title")
+	return nil, fmt.Errorf("plan: model returned no title (reply began: %s)", replySnippet(reply, 160))
+}
+
+// replySnippet is the start of a model reply on one line, for an error or log.
+func replySnippet(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
 	}
-	return &plan, nil
+	return s
+}
+
+// unwrapPlan fills plan from the first object, one level down, that carries a
+// title, for a model that wrapped its answer as {"plan": {...}}. It leaves plan
+// unchanged when there is none.
+func unwrapPlan(reply string, plan *writePlan) {
+	var outer map[string]json.RawMessage
+	if json.Unmarshal([]byte(llm.ExtractJSON(reply)), &outer) != nil {
+		return
+	}
+	keys := make([]string, 0, len(outer))
+	for k := range outer {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		var inner writePlan
+		if json.Unmarshal(outer[k], &inner) == nil && strings.TrimSpace(inner.Title) != "" {
+			*plan = inner
+			return
+		}
+	}
 }
 
 // draft writes the article against the plan and the verified findings.
@@ -747,7 +806,17 @@ func (r *Runner) generate(ctx context.Context, modelName string, brief model.Blo
 func (r *Runner) generateJSON(
 	ctx context.Context, modelName, stage, prompt string, maxTokens int, v any,
 ) error {
-	return llm.GenerateJSON(ctx, stage, prompt, v,
+	_, err := r.generateJSONReply(ctx, modelName, stage, prompt, maxTokens, v)
+	return err
+}
+
+// generateJSONReply is generateJSON that also returns the reply it decoded,
+// for a caller that checks the result and needs to say what came back.
+func (r *Runner) generateJSONReply(
+	ctx context.Context, modelName, stage, prompt string, maxTokens int, v any,
+) (string, error) {
+	var last string
+	err := llm.GenerateJSON(ctx, stage, prompt, v,
 		func(ctx context.Context, p string) (string, error) {
 			// JSON mode, as research and the course generator already ask
 			// for. On the prompt alone, a reviewer handed a 2900-word draft
@@ -757,6 +826,7 @@ func (r *Runner) generateJSON(
 			if err != nil {
 				return "", err
 			}
+			last = resp.Content
 			return resp.Content, nil
 		},
 		func(reply string, err error) {
@@ -764,6 +834,7 @@ func (r *Runner) generateJSON(
 				zap.String("stage", stage), zap.String("model", modelName), zap.Error(err))
 		},
 	)
+	return last, err
 }
 
 // complete is the single point where the writer talks to the LLM. numCtx is
