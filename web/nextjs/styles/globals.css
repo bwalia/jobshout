@@ -4,76 +4,96 @@
 
 @layer base {
   /* ═══════════════════════════════════════════════════════════════════════
-     THEME — Daybook's palette (daybook-website/src/app/globals.scss):
-     navy ink, muted gold and warm paper. Fonts were already shared
-     (Poppins / Unbounded / JetBrains Mono, see app/layout.tsx).
+     THEME — warm paper ground, white surfaces, navy actions.
 
-       #F6F4EE  paper   the page ground
-       #FFFFFF  white   cards and panels
-       #EFEBE1  paper-2 sidebar, secondary surfaces
-       #14213D  ink     body text (15.6:1 on white)
-       #46526A  ink-2   secondary text (7.9:1 on white)
-       #1D3A5F  navy    every primary action (11.6:1 with white text)
-       #9C7A2E  gold    the accent rule and highlights
+       #F6F4EF  background   the page ground
+       #FFFFFF  surface      cards, panels, the sidebar
+       #E6E1D8  border       card and panel edges
+       #F0ECE5  soft border  rows inside a card, hover ground
+       #16202E  text         body text (16.4:1 on white)
+       #5B6472  muted text   secondary text (6.0:1 on white)
+       #1F3A5F  primary      every primary action (11.5:1 with white text)
+       #EEF2F7  primary tint the active nav pill, selected rows
+       #C2410C / #2F6B4F     in progress / done (pills: #FDEBDD on #9A3412,
+                              #E3F0E8 on #245C40 — both above 6:1)
+       #FFF4EC / #F6D3B8     warning box ground / edge
+       #B42318  error        over the limit, destructive
 
      Values are HSL triplets because Tailwind reads them as hsl(var(--x)).
      ═══════════════════════════════════════════════════════════════════════ */
   :root {
-    --background: 45 31% 95%;            /* #F6F4EE paper */
-    --foreground: 221 51% 16%;           /* #14213D ink */
+    --background: 43 28% 95%;            /* #F6F4EF */
+    --foreground: 215 35% 13%;           /* #16202E */
 
     --card: 0 0% 100%;
-    --card-foreground: 221 51% 16%;
+    --card-foreground: 215 35% 13%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 221 51% 16%;
+    --popover-foreground: 215 35% 13%;
 
-    --primary: 214 53% 24%;              /* #1D3A5F navy */
-    --primary-foreground: 218 31% 97%;
+    --primary: 215 51% 25%;              /* #1F3A5F navy */
+    --primary-foreground: 0 0% 100%;
+    --primary-tint: 213 36% 95%;         /* #EEF2F7 */
 
-    --secondary: 43 30% 91%;             /* #EFEBE1 paper-2 */
-    --secondary-foreground: 221 51% 16%;
+    --secondary: 38 27% 92%;             /* #F0ECE5 */
+    --secondary-foreground: 215 35% 13%;
 
-    --muted: 43 30% 92%;
-    --muted-foreground: 220 20% 35%;     /* #46526A ink-2 */
+    --muted: 38 27% 92%;
+    --muted-foreground: 217 11% 40%;     /* #5B6472 */
 
     /* Hover / selected tint: navy-tint ground, navy text. */
-    --accent: 214 40% 92%;               /* #E3EAF3 */
-    --accent-foreground: 214 53% 24%;
+    --accent: 213 36% 95%;               /* #EEF2F7 */
+    --accent-foreground: 215 51% 25%;
 
-    --destructive: 357 64% 43%;          /* #B4282E */
+    --destructive: 4 76% 40%;            /* #B42318 */
     --destructive-foreground: 0 0% 100%;
 
-    /* A touch darker than Daybook's #DDD6C6 line: cards are white on paper,
-       so the border is what draws the layout of a dense dashboard. */
-    --border: 42 20% 78%;
+    --border: 39 22% 87%;                /* #E6E1D8 */
+    --border-soft: 38 27% 92%;           /* #F0ECE5 */
+    /* Form controls keep a darker edge than cards so they read as fields. */
     --input: 42 16% 68%;
-    --ring: 213 51% 31%;                 /* #274B78 */
+    --ring: 215 51% 35%;
 
     --radius: 0.5rem;
+    --radius-card: 0.9375rem;            /* 15px: cards 14–16 */
+    --radius-button: 0.5625rem;          /* 9px: buttons 8–10 */
 
-    --sidebar: 43 30% 91%;
-    --sidebar-foreground: 220 20% 35%;
-    --sidebar-accent: 214 53% 24%;
-    --sidebar-muted: 43 28% 86%;
-    --sidebar-border: 42 22% 80%;
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 217 11% 40%;
+    --sidebar-accent: 215 51% 25%;
+    --sidebar-muted: 38 27% 92%;
+    --sidebar-border: 39 22% 87%;
 
     /* Gold, for the eyebrow rule and highlights (not a status). */
     --gold: 41 54% 40%;                  /* #9C7A2E */
     --gold-tint: 43 56% 90%;             /* #F4ECD8 */
 
+    /* Task states: a strong hue for bars and dots, a pill ground and text. */
+    --progress: 17 88% 40%;              /* #C2410C */
+    --progress-pill: 26 89% 93%;         /* #FDEBDD */
+    --progress-pill-foreground: 15 79% 34%; /* #9A3412 */
+    --done: 152 39% 30%;                 /* #2F6B4F */
+    --done-pill: 143 30% 92%;            /* #E3F0E8 */
+    --done-pill-foreground: 150 44% 25%; /* #245C40 */
+
+    --warning-box: 25 100% 96%;          /* #FFF4EC */
+    --warning-box-border: 26 78% 84%;    /* #F6D3B8 */
+    --warning-box-foreground: 15 79% 30%;
+    --banner: 215 35% 13%;               /* #16202E beta strip */
+    --banner-foreground: 0 0% 100%;
+
     --status-todo: 222 13% 45%;
-    --status-progress: 214 53% 34%;
-    --status-review: 248 50% 52%;        /* Daybook violet */
-    --status-done: 152 45% 28%;
-    --status-blocked: 357 64% 43%;
+    --status-progress: 17 88% 40%;
+    --status-review: 248 50% 52%;
+    --status-done: 152 39% 30%;
+    --status-blocked: 4 76% 40%;
     --status-idle: 222 13% 50%;
 
-    --signal: 152 45% 28%;
-    --signal-live: 152 45% 30%;
-    --signal-warn: 34 100% 33%;          /* Daybook amber #A85F00 */
-    --signal-error: 357 64% 43%;
-    --signal-info: 214 53% 34%;
+    --signal: 152 39% 30%;
+    --signal-live: 152 39% 30%;
+    --signal-warn: 34 100% 33%;          /* amber #A85F00 */
+    --signal-error: 4 76% 40%;
+    --signal-info: 215 51% 35%;
   }
 
   /* Dark: Daybook's dark tokens — deep navy ground, pale-blue actions. */
@@ -89,6 +109,7 @@
 
     --primary: 213 57% 72%;              /* #8FB3E0 */
     --primary-foreground: 220 46% 10%;
+    --primary-tint: 218 43% 19%;
 
     --secondary: 219 42% 18%;            /* #1A2740 */
     --secondary-foreground: 218 31% 93%;
@@ -103,20 +124,21 @@
     --destructive-foreground: 220 46% 10%;
 
     --border: 219 32% 26%;
+    --border-soft: 219 32% 20%;
     --input: 219 30% 30%;
     --ring: 213 57% 72%;
 
-    --sidebar: 218 52% 8%;               /* #0A1220 */
+    --sidebar: 219 44% 14%;              /* same as cards */
     --sidebar-foreground: 218 22% 75%;
     --sidebar-accent: 213 57% 72%;
-    --sidebar-muted: 219 44% 14%;
+    --sidebar-muted: 219 42% 18%;
     --sidebar-border: 219 32% 22%;
 
     --gold: 41 55% 62%;                  /* #D4B26A */
     --gold-tint: 37 33% 15%;
 
     --status-todo: 218 17% 62%;
-    --status-progress: 213 57% 72%;
+    --status-progress: 27 96% 61%;
     --status-review: 249 82% 78%;
     --status-done: 152 40% 62%;
     --status-blocked: 0 77% 74%;
@@ -127,6 +149,19 @@
     --signal-warn: 36 86% 63%;
     --signal-error: 0 77% 74%;
     --signal-info: 213 57% 72%;
+
+    --progress: 27 96% 61%;              /* #FB923C */
+    --progress-pill: 20 45% 18%;
+    --progress-pill-foreground: 27 96% 74%;
+    --done: 152 40% 62%;
+    --done-pill: 152 30% 17%;
+    --done-pill-foreground: 152 45% 74%;
+
+    --warning-box: 25 40% 14%;
+    --warning-box-border: 25 45% 32%;
+    --warning-box-foreground: 27 96% 80%;
+    --banner: 218 52% 6%;
+    --banner-foreground: 218 31% 93%;
   }
 }
 
@@ -150,8 +185,7 @@
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
-  /* Headings follow workstation.co.uk: Unbounded for h1/h2, Poppins for
-     h3/h4, on the same fluid scale. Utilities still win (Tailwind sits above
+  /* Headings: Space Grotesk for h1/h2, Inter for h3/h4, on a fluid scale. Utilities still win (Tailwind sits above
      @layer base), so a component asking for text-lg or font-semibold keeps
      it — this is the floor, not a ceiling. */
   h1, h2, h3, h4 {

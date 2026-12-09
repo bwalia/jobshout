@@ -1,20 +1,20 @@
+import Link from "next/link";
+
 // Shown on every page until launch. JobShout is in beta: still being tested
 // and not yet for sale. Delete this component and its two call sites
 // (AppShell, the auth layout) when sales open.
-//
-// The hard hat is decoration, so it is hidden from screen readers — the
-// sentence already carries the whole message without it.
 export function BetaBanner() {
   return (
     <aside
       aria-label="Beta notice"
-      className="shrink-0 border-b border-border bg-accent px-4 py-1.5 text-center text-xs font-medium text-accent-foreground"
+      className="flex min-h-7 shrink-0 items-center justify-center gap-3 bg-banner px-4 py-1 text-center text-[0.75rem] leading-4 text-banner-foreground"
     >
-      <span className="mr-2 rounded-full bg-primary px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-primary-foreground">
-        Beta
+      <span>
+        <strong className="font-semibold">Beta</strong> — JobShout is still being tested.
       </span>
-      <span aria-hidden="true">🏗️</span> Mind the scaffolding — JobShout is still being
-      tested. Launching soon, please visit again.
+      <Link href="/help" className="font-semibold underline underline-offset-2 hover:no-underline">
+        What&apos;s new
+      </Link>
     </aside>
   );
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { cn } from "@/lib/utils/cn";
 import { usePathname } from "next/navigation";
-import { ChevronRight } from "lucide-react";
 import { activeNavItem } from "@/lib/nav";
 import { useBreadcrumbStore, type Crumb } from "@/lib/store/breadcrumb-store";
 
@@ -20,17 +20,18 @@ export function Breadcrumbs() {
     : item
       ? { label: item.label, href: item.href }
       : null;
-  const crumbs = [...(root ? [root] : []), ...trail];
-  if (crumbs.length === 0) return null;
+  const page = [...(root ? [root] : []), ...trail];
+  if (page.length === 0) return null;
+  const crumbs: Crumb[] = [{ label: "Workspace", href: "/panel/dashboard" }, ...page];
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-      <ol className="flex min-w-0 items-center gap-1 text-sm">
+      <ol className="flex min-w-0 items-center gap-1.5 text-sm">
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (
-            <li key={`${c.label}-${i}`} className="flex min-w-0 items-center gap-1">
-              {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+            <li key={`${c.label}-${i}`} className={cn("flex min-w-0 items-center gap-1.5", i === 0 && "hidden sm:flex")}>
+              {i > 0 && <span aria-hidden className={cn("shrink-0 text-muted-foreground/70", i === 1 && "hidden sm:inline")}>/</span>}
               {last || !c.href ? (
                 <span
                   aria-current={last ? "page" : undefined}

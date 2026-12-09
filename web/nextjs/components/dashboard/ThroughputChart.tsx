@@ -38,9 +38,9 @@ function ChartTooltip({
   );
 }
 
-export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
+export function ThroughputChart({ data, height = 280 }: { data: ThroughputPoint[]; height?: number }) {
   return (
-    <ResponsiveContainer width="100%" height={280}>
+    <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
         <defs>
           <linearGradient id="throughput-fill" x1="0" y1="0" x2="0" y2="1">

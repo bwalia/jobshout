@@ -1,23 +1,21 @@
 import type { Metadata } from "next";
-import { Poppins, Unbounded, JetBrains_Mono } from "next/font/google";
+import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import "@/styles/globals.css";
 import { Providers } from "./providers";
 
-// Type system — the Workstation one, shared with workstation.co.uk:
-//   - Poppins        → UI and body text (--font-sans)
-//   - Unbounded      → h1/h2 and display text (--font-display); up to 800 for
-//                      the big numbers on the dashboard
+// Type system:
+//   - Inter          → UI and body text (--font-sans)
+//   - Space Grotesk  → headings and the big numbers (--font-display)
 //   - JetBrains Mono → logs, run output, telemetry (--font-mono)
-const poppins = Poppins({
+const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const unbounded = Unbounded({
+const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
+  weight: ["500", "600", "700"],
   variable: "--font-display",
   display: "swap",
 });
@@ -43,7 +41,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${unbounded.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         {/* Apply the saved text size before first paint, so pages don't

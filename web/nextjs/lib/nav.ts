@@ -24,14 +24,11 @@ import {
  * breadcrumbs and the command palette all read this config.
  */
 
-/**
- * A count the sidebar shows on an item: failures in red, running tasks in
- * blue.
- */
-export type NavBadge = "failed-tasks" | "failed-agents" | "running-tasks";
+/** A failure count: when above zero the sidebar shows it in red. */
+export type NavBadge = "failed-tasks" | "failed-agents";
 
-/** Badges that count work in progress rather than failures. */
-export const INFO_BADGES: ReadonlySet<NavBadge> = new Set<NavBadge>(["running-tasks"]);
+/** A plain count the sidebar shows on an item when nothing has failed. */
+export type NavCount = "tasks-total" | "runs-running" | "agents-total";
 
 export interface NavItem {
   id: string;
@@ -45,7 +42,9 @@ export interface NavItem {
   match?: string[];
   /** Words the command palette also matches on. */
   keywords?: string[];
+  /** Failures, shown in red in place of the count. */
   badge?: NavBadge;
+  count?: NavCount;
 }
 
 export interface NavSection {
@@ -68,6 +67,7 @@ export const NAV_SECTIONS: NavSection[] = [
     id: "work",
     label: "Work",
     items: [
+      NAV_HOME,
       {
         id: "projects",
         label: "Projects",
@@ -83,7 +83,7 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: Kanban,
         match: ["/panel/tasks", "/tasks"],
         keywords: ["jobs", "running", "progress", "pause", "stop", "activity"],
-        badge: "running-tasks",
+        count: "tasks-total",
       },
       {
         id: "runs",
@@ -91,8 +91,9 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/panel/runs",
         icon: Activity,
         match: ["/panel/runs"],
-        keywords: ["results", "history", "test runs", "executions", "failed"],
+        keywords: ["results", "history", "test runs", "executions", "failed", "throughput"],
         badge: "failed-tasks",
+        count: "runs-running",
       },
       {
         id: "sprints",
@@ -125,6 +126,7 @@ export const NAV_SECTIONS: NavSection[] = [
         match: ["/panel/agents", "/panel/task-manager", "/agents"],
         keywords: ["agents", "specialists", "run agent", "workspace"],
         badge: "failed-agents",
+        count: "agents-total",
       },
       {
         id: "org-builder",
@@ -220,7 +222,6 @@ export const NAV_BOTTOM: NavItem[] = [
 
 /** Every item, in sidebar order. */
 export const ALL_NAV_ITEMS: NavItem[] = [
-  NAV_HOME,
   ...NAV_SECTIONS.flatMap((s) => s.items),
   NAV_SESSIONS,
   ...NAV_BOTTOM,

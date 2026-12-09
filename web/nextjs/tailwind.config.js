@@ -52,7 +52,11 @@ module.exports = {
         "4xl": ["2.5rem", { lineHeight: "2.9375rem", letterSpacing: "-0.022em" }],
       },
       colors: {
-        border: "hsl(var(--border))",
+        border: {
+          DEFAULT: "hsl(var(--border))",
+          soft: "hsl(var(--border-soft))",
+        },
+        surface: "hsl(var(--card))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
@@ -60,6 +64,7 @@ module.exports = {
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
+          tint: "hsl(var(--primary-tint))",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -96,6 +101,26 @@ module.exports = {
           muted: "hsl(var(--sidebar-muted))",
           border: "hsl(var(--sidebar-border))",
         },
+        // Task states on the dashboard: a strong hue plus a pill pair.
+        progress: {
+          DEFAULT: "hsl(var(--progress))",
+          pill: "hsl(var(--progress-pill))",
+          "pill-foreground": "hsl(var(--progress-pill-foreground))",
+        },
+        done: {
+          DEFAULT: "hsl(var(--done))",
+          pill: "hsl(var(--done-pill))",
+          "pill-foreground": "hsl(var(--done-pill-foreground))",
+        },
+        warning: {
+          box: "hsl(var(--warning-box))",
+          border: "hsl(var(--warning-box-border))",
+          foreground: "hsl(var(--warning-box-foreground))",
+        },
+        banner: {
+          DEFAULT: "hsl(var(--banner))",
+          foreground: "hsl(var(--banner-foreground))",
+        },
         // JIRA-aligned status palette — used by the agent board and any other
         // ticket-style surface to keep state colours consistent.
         status: {
@@ -120,7 +145,11 @@ module.exports = {
         lg: "calc(var(--radius) - 2px)",
         md: "calc(var(--radius) - 4px)",
         sm: "calc(var(--radius) - 6px)",
+        card: "var(--radius-card)",
+        button: "var(--radius-button)",
       },
+      minHeight: { touch: "2.75rem" },
+      minWidth: { touch: "2.75rem" },
       boxShadow: {
         // Daybook's soft navy shadow.
         card: "0 1px 2px rgba(20, 33, 61, 0.05), 0 4px 14px rgba(20, 33, 61, 0.04)",

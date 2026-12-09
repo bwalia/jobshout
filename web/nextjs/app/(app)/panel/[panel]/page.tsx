@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { notFound, useParams } from "next/navigation";
 import { DashboardPanel } from "@/components/panels/DashboardPanel";
+import { ThroughputCard } from "@/components/dashboard/ThroughputCard";
 import { ProjectsPanel } from "@/components/panels/ProjectsPanel";
 import { JobsView } from "@/components/jobs/JobsView";
 import { RunsView } from "@/components/runs/RunsView";
@@ -85,6 +86,7 @@ function PanelBody({ panel }: { panel: Exclude<PanelId, "chat"> }) {
               Results and test runs across every task. Open a run to see output, cost, and the debug
               trace — or retry a failure from here.
             </p>
+            <ThroughputCard className="mb-1 mt-4" height={170} />
           </div>
           <div className="min-h-0 flex-1">
             <RunsView />
