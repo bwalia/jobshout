@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -47,12 +48,79 @@ const (
 	// images in its body to the website's own image storage (OpsAPI
 	// /api/v2/cms/media), so the site does not load them from this ring.
 	EngineConfigWriterCMSImages = "writer_cms_images"
-	// EngineConfigWriterInteractive, when true, lets the writer build a tested
-	// calculator (an OpsAPI form) into an article whose reader's own numbers
-	// change the answer. Needs a website whose key has forms read, create and
-	// update.
+	// EngineConfigWriterInteractive is the first version of writer_blocks: true
+	// meant "add a calculator when it helps". A writer without writer_blocks
+	// still reads it that way.
 	EngineConfigWriterInteractive = "writer_interactive"
+
+	// Interactive blocks (OpsAPI forms in posts). The website's key needs forms
+	// read, create and update. A block the brief asks for is built whatever
+	// writer_blocks says.
+
+	// EngineConfigWriterBlocks is when the writer adds blocks of its own:
+	// BlocksOff, BlocksHelpful or BlocksAlways.
+	EngineConfigWriterBlocks = "writer_blocks"
+	// EngineConfigWriterBlockKinds is the kinds of block the writer may add on
+	// its own (a list); empty is every kind.
+	EngineConfigWriterBlockKinds = "writer_block_kinds"
+	// EngineConfigWriterLeadFields is the contact details a lead or booking
+	// block asks for (LeadFieldName, …); empty is name and email.
+	EngineConfigWriterLeadFields = "writer_lead_fields"
+	// EngineConfigWriterConsentText is the site's marketing consent wording.
+	EngineConfigWriterConsentText = "writer_consent_text"
+	// EngineConfigWriterPrivacyURL is the site's privacy notice. A block that
+	// collects contact details is only built when it is set.
+	EngineConfigWriterPrivacyURL = "writer_privacy_url"
+	// EngineConfigWriterRetentionDays is how long a block's responses are
+	// kept, in days (DefaultRetentionDays when unset).
+	EngineConfigWriterRetentionDays = "writer_retention_days"
+	// EngineConfigWriterDisclaimer is the site's disclaimer, added to every
+	// block and to the end of every post.
+	EngineConfigWriterDisclaimer = "writer_disclaimer"
+	// EngineConfigWriterSources are pages research reads first for every
+	// article (trusted sources): a list, or one comma-separated string.
+	EngineConfigWriterSources = "writer_sources"
 )
+
+// When a writer adds interactive blocks of its own (writer_blocks).
+const (
+	BlocksOff     = "off"
+	BlocksHelpful = "helpful"
+	BlocksAlways  = "always"
+)
+
+// The contact details a lead or booking block may ask for (writer_lead_fields).
+const (
+	LeadFieldName        = "name"
+	LeadFieldEmail       = "email"
+	LeadFieldPhone       = "phone"
+	LeadFieldAddress     = "address"
+	LeadFieldContactTime = "contact_time"
+)
+
+// DefaultRetentionDays is how long a block's responses are kept when the
+// writer does not say: two years.
+const DefaultRetentionDays = 730
+
+// DefaultConsentText is the marketing consent wording when the writer gives
+// none.
+const DefaultConsentText = "Send me occasional emails with news and offers. I can unsubscribe at any time."
+
+// BlockSettings is how a writer puts interactive blocks in its posts. What
+// each block collects, and where it goes, is fixed here and by the pipeline,
+// never by the model.
+type BlockSettings struct {
+	// Mode is BlocksOff, BlocksHelpful or BlocksAlways.
+	Mode string `json:"mode,omitempty"`
+	// Kinds limits the blocks the writer adds on its own; empty is every kind.
+	Kinds []string `json:"kinds,omitempty"`
+	// LeadFields are the contact details a lead or booking block asks for.
+	LeadFields    []string `json:"lead_fields,omitempty"`
+	ConsentText   string   `json:"consent_text,omitempty"`
+	PrivacyURL    string   `json:"privacy_url,omitempty"`
+	RetentionDays int      `json:"retention_days,omitempty"`
+	Disclaimer    string   `json:"disclaimer,omitempty"`
+}
 
 // WriterSettings is a writer agent's configuration, read from EngineConfig.
 type WriterSettings struct {
@@ -62,8 +130,10 @@ type WriterSettings struct {
 	Focus       []string
 	Destination string
 	Rules       string
-	// Interactive is writer_interactive.
-	Interactive bool
+	// Blocks is how the writer puts interactive blocks in its posts.
+	Blocks BlockSettings
+	// Sources are pages research reads first for every article.
+	Sources []string
 	// Post is how the writer's articles are filed on its website.
 	Post PostSettings
 }
@@ -94,7 +164,16 @@ func WriterSettingsOf(a *Agent) WriterSettings {
 		Focus:       stringList(a.EngineConfig[EngineConfigWriterFocus]),
 		Destination: str(EngineConfigWriterDestination),
 		Rules:       str(EngineConfigWriterRules),
-		Interactive: boolSetting(a.EngineConfig[EngineConfigWriterInteractive]),
+		Blocks: BlockSettings{
+			Mode:          blocksMode(str(EngineConfigWriterBlocks), boolSetting(a.EngineConfig[EngineConfigWriterInteractive])),
+			Kinds:         stringList(a.EngineConfig[EngineConfigWriterBlockKinds]),
+			LeadFields:    stringList(a.EngineConfig[EngineConfigWriterLeadFields]),
+			ConsentText:   str(EngineConfigWriterConsentText),
+			PrivacyURL:    str(EngineConfigWriterPrivacyURL),
+			RetentionDays: retentionDays(a.EngineConfig[EngineConfigWriterRetentionDays]),
+			Disclaimer:    str(EngineConfigWriterDisclaimer),
+		},
+		Sources: stringList(a.EngineConfig[EngineConfigWriterSources]),
 		Post: PostSettings{
 			Author:     str(EngineConfigWriterAuthor),
 			Categories: stringList(a.EngineConfig[EngineConfigWriterCategories]),
@@ -102,6 +181,38 @@ func WriterSettingsOf(a *Agent) WriterSettings {
 			CMSImages:  boolSetting(a.EngineConfig[EngineConfigWriterCMSImages]),
 		},
 	}
+}
+
+// blocksMode is writer_blocks, or for a writer saved before it existed what
+// writer_interactive meant: a calculator when it helps.
+func blocksMode(mode string, interactive bool) string {
+	switch mode = strings.ToLower(mode); mode {
+	case BlocksOff, BlocksHelpful, BlocksAlways:
+		return mode
+	}
+	if interactive {
+		return BlocksHelpful
+	}
+	return BlocksOff
+}
+
+// retentionDays reads writer_retention_days (a number, or a number a form
+// saved as text), kept within what OpsAPI takes (1 to 3650); anything else
+// is DefaultRetentionDays.
+func retentionDays(v any) int {
+	var n float64
+	switch t := v.(type) {
+	case float64:
+		n = t
+	case int:
+		n = float64(t)
+	case string:
+		_, _ = fmt.Sscan(strings.TrimSpace(t), &n)
+	}
+	if n < 1 || n > 3650 {
+		return DefaultRetentionDays
+	}
+	return int(n)
 }
 
 // boolSetting reads a JSON boolean, or the strings "true"/"false" a form or
@@ -174,6 +285,17 @@ type BlogDestination struct {
 	// Ready is false when the integration is missing its key, namespace or a
 	// valid URL, or is not active — filing to it would fail.
 	Ready bool `json:"ready"`
+}
+
+// WebsiteForm is one of a website's own forms a brief may put in its article
+// ("Use an existing form"): a published form, or a template the article gets
+// a copy of.
+type WebsiteForm struct {
+	UUID     string `json:"uuid"`
+	Title    string `json:"title"`
+	Kind     string `json:"kind,omitempty"`
+	Status   string `json:"status"`
+	Template bool   `json:"template"`
 }
 
 // WebsiteCheck answers the add-website form's first question: is this

@@ -37,9 +37,9 @@ type writePlan struct {
 	// only when this run can actually draw. Omitted or empty is fine.
 	Figures []figureBrief `json:"figures"`
 
-	// tool is the article's calculator, set by buildTool after planning; the
-	// writing steps are told where it goes (toolNote).
-	tool *articleTool
+	// blocks are the article's interactive blocks, set by buildBlocks after
+	// planning; the writing steps are told where they go (toolNote).
+	blocks []articleBlock
 }
 
 // figureBrief is one planned in-body figure: a kind, the section it belongs

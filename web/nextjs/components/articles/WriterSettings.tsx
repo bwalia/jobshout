@@ -31,11 +31,47 @@ function focusText(v: unknown): string {
   return str(v);
 }
 
-function list(text: string): string[] {
+function list(text: string, sep: string | RegExp = ","): string[] {
   return text
-    .split(",")
+    .split(sep)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : list(str(v));
+}
+
+/** When the writer adds blocks of its own (writer_blocks). */
+const BLOCK_MODES = [
+  { value: "off", label: "Off: only blocks a brief asks for" },
+  { value: "helpful", label: "When they help the reader" },
+  { value: "always", label: "At least one in every post" },
+];
+
+/** The kinds the writer may add on its own. A download is the website's own form, chosen per brief. */
+const BLOCK_KINDS = [
+  { value: "calculator", label: "Calculator" },
+  { value: "lead", label: "Lead form" },
+  { value: "poll", label: "Poll" },
+  { value: "quiz", label: "Quiz" },
+  { value: "survey", label: "Survey" },
+  { value: "chart", label: "Chart" },
+  { value: "newsletter", label: "Newsletter" },
+  { value: "booking", label: "Booking" },
+  { value: "recommendation", label: "Recommendation" },
+];
+
+const LEAD_FIELDS = [
+  { value: "name", label: "Name" },
+  { value: "email", label: "Email" },
+  { value: "phone", label: "Phone" },
+  { value: "address", label: "Address" },
+  { value: "contact_time", label: "Best time to contact" },
+];
+
+function toggle(values: string[], value: string, on: boolean): string[] {
+  return on ? [...values.filter((v) => v !== value), value] : values.filter((v) => v !== value);
 }
 
 /**
@@ -69,7 +105,14 @@ export function WriterSettings({ agentId }: { agentId: string }) {
   const [categories, setCategories] = useState("");
   const [tags, setTags] = useState("");
   const [cmsImages, setCmsImages] = useState(false);
-  const [interactive, setInteractive] = useState(false);
+  const [sources, setSources] = useState("");
+  const [blockMode, setBlockMode] = useState("off");
+  const [blockKinds, setBlockKinds] = useState<string[]>([]);
+  const [leadFields, setLeadFields] = useState<string[]>([]);
+  const [consentText, setConsentText] = useState("");
+  const [privacyURL, setPrivacyURL] = useState("");
+  const [retentionDays, setRetentionDays] = useState("");
+  const [disclaimer, setDisclaimer] = useState("");
   const [addingSite, setAddingSite] = useState(false);
   const [cloneName, setCloneName] = useState("");
   const [cloning, setCloning] = useState(false);
@@ -86,7 +129,19 @@ export function WriterSettings({ agentId }: { agentId: string }) {
     setCategories(focusText(cfg[K.categories]));
     setTags(focusText(cfg[K.tags]));
     setCmsImages(cfg[K.cmsImages] === true || cfg[K.cmsImages] === "true");
-    setInteractive(cfg[K.interactive] === true || cfg[K.interactive] === "true");
+    setSources(strings(cfg[K.sources]).join("\n"));
+    // A writer saved before writer_blocks has only "a calculator when it helps".
+    const mode = str(cfg[K.blocks]);
+    const interactive = cfg[K.interactive] === true || cfg[K.interactive] === "true";
+    setBlockMode(BLOCK_MODES.some((m) => m.value === mode) ? mode : interactive ? "helpful" : "off");
+    setBlockKinds(strings(cfg[K.blockKinds]));
+    const fields = strings(cfg[K.leadFields]);
+    setLeadFields(fields.length > 0 ? fields : ["name", "email"]);
+    setConsentText(str(cfg[K.consentText]));
+    setPrivacyURL(str(cfg[K.privacyURL]));
+    const days = cfg[K.retentionDays];
+    setRetentionDays(typeof days === "number" || typeof days === "string" ? String(days) : "");
+    setDisclaimer(str(cfg[K.disclaimer]));
   }, [agent]);
 
   if (!agent) return null;
@@ -110,7 +165,16 @@ export function WriterSettings({ agentId }: { agentId: string }) {
           [K.categories]: list(categories),
           [K.tags]: list(tags),
           [K.cmsImages]: cmsImages,
-          [K.interactive]: interactive,
+          [K.sources]: list(sources, /\n/),
+          [K.blocks]: blockMode,
+          [K.interactive]: blockMode !== "off",
+          [K.blockKinds]: blockKinds,
+          [K.leadFields]: leadFields,
+          [K.consentText]: consentText.trim(),
+          [K.privacyURL]: privacyURL.trim(),
+          // OpsAPI keeps responses for 1 to 3650 days; blank is the server's two years.
+          [K.retentionDays]: retentionDays ? Math.min(3650, Math.max(1, Math.round(Number(retentionDays)) || 730)) : "",
+          [K.disclaimer]: disclaimer.trim(),
         },
       },
     });
@@ -184,6 +248,23 @@ export function WriterSettings({ agentId }: { agentId: string }) {
             <p className="mt-1 text-xs text-muted-foreground">
               Stricter than the style: the writer checks its draft against these and fixes every break. One
               rule per line.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="writer-sources" className="text-xs text-muted-foreground">
+              Always read these sources
+            </label>
+            <textarea
+              id="writer-sources"
+              rows={3}
+              value={sources}
+              onChange={(e) => setSources(e.target.value)}
+              placeholder={"https://www.gov.uk/stamp-duty-land-tax\nhttps://www.bankofengland.co.uk/monetary-policy"}
+              className={inputClass}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              Pages the writer reads first for every article, before searching. One address per line.
             </p>
           </div>
 
@@ -338,21 +419,129 @@ export function WriterSettings({ agentId }: { agentId: string }) {
                 </span>
               </span>
             </label>
-            <label className="flex items-start gap-2 self-center text-sm text-foreground">
+          </fieldset>
+
+          <fieldset className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+            <legend className="mb-2 text-xs font-medium text-foreground">Interactive blocks</legend>
+            <p className="text-xs text-muted-foreground sm:col-span-2">
+              Calculators, lead forms, polls and more, built into posts as forms on the website. They go live with
+              the post. A block a brief asks for is always built, or the run says why not. The website&apos;s key
+              needs forms access.
+            </p>
+            <div>
+              <label htmlFor="writer-blocks" className="text-xs text-muted-foreground">
+                Add blocks of its own
+              </label>
+              <select
+                id="writer-blocks"
+                value={blockMode}
+                onChange={(e) => setBlockMode(e.target.value)}
+                className={inputClass}
+              >
+                {BLOCK_MODES.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="writer-retention" className="text-xs text-muted-foreground">
+                Keep responses for (days)
+              </label>
               <input
-                type="checkbox"
-                checked={interactive}
-                onChange={(e) => setInteractive(e.target.checked)}
-                className="mt-1"
+                id="writer-retention"
+                type="number"
+                min={1}
+                max={3650}
+                value={retentionDays}
+                onChange={(e) => setRetentionDays(e.target.value)}
+                placeholder="730 (two years)"
+                className={inputClass}
               />
-              <span>
-                Add a calculator when it helps
-                <span className="block text-xs text-muted-foreground">
-                  When readers&apos; own numbers change the answer, the writer builds a tested calculator into the
-                  post. It goes live with the post. The website&apos;s key needs forms access.
-                </span>
-              </span>
-            </label>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs text-muted-foreground">Kinds it may add on its own (none ticked is any)</span>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {BLOCK_KINDS.map((k) => (
+                  <label key={k.value} className="flex items-center gap-1.5 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={blockKinds.includes(k.value)}
+                      onChange={(e) => setBlockKinds(toggle(blockKinds, k.value, e.target.checked))}
+                    />
+                    {k.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs text-muted-foreground">What a lead or booking form asks for</span>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {LEAD_FIELDS.map((f) => (
+                  <label key={f.value} className="flex items-center gap-1.5 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={leadFields.includes(f.value)}
+                      onChange={(e) => setLeadFields(toggle(leadFields, f.value, e.target.checked))}
+                    />
+                    {f.label}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Without email or phone, email is asked for too. Nothing sensitive (dates of birth, ID numbers, bank
+                or health details) is ever asked.
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="writer-privacy" className="text-xs text-muted-foreground">
+                Privacy notice address
+              </label>
+              <input
+                id="writer-privacy"
+                type="url"
+                value={privacyURL}
+                onChange={(e) => setPrivacyURL(e.target.value)}
+                placeholder="https://www.example.co.uk/privacy"
+                className={inputClass}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Needed before any block can collect contact details: every such block links to it.
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="writer-consent" className="text-xs text-muted-foreground">
+                Marketing consent wording
+              </label>
+              <textarea
+                id="writer-consent"
+                rows={2}
+                value={consentText}
+                onChange={(e) => setConsentText(e.target.value)}
+                placeholder="Send me occasional emails with news and offers. I can unsubscribe at any time."
+                className={inputClass}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                A separate box the reader ticks themselves; it is never ticked for them.
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="writer-disclaimer" className="text-xs text-muted-foreground">
+                Disclaimer
+              </label>
+              <textarea
+                id="writer-disclaimer"
+                rows={2}
+                value={disclaimer}
+                onChange={(e) => setDisclaimer(e.target.value)}
+                placeholder="This is general information, not financial advice. Speak to an adviser about your own situation."
+                className={inputClass}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Shown in every block and at the end of every post.
+              </p>
+            </div>
           </fieldset>
 
           {addingSite && (

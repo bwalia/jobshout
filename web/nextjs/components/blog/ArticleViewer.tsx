@@ -262,6 +262,8 @@ export function ArticleViewer({ article }: { article: BlogArticle }) {
       </div>
       {article.image_redraw && <LastRedraw redraw={article.image_redraw} />}
       {article.last_resend && <LastResend resend={article.last_resend} />}
+      <ArticleBlocks article={article} />
+      <FiguresToCheck figures={article.unchecked_figures ?? []} />
 
       {/* Tabs. Sticky rather than an inner scroll region: the page scrolls in
           the shell's <main>, and nothing between it and this component has a
@@ -437,6 +439,83 @@ function SourceList({ references }: { references: BlogReference[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const BLOCK_KINDS: Record<string, string> = {
+  calculator: "Calculator",
+  lead: "Lead form",
+  poll: "Poll",
+  quiz: "Quiz",
+  survey: "Survey",
+  chart: "Chart",
+  download: "Download",
+  newsletter: "Newsletter sign-up",
+  booking: "Booking",
+  recommendation: "Recommendation",
+};
+
+/** The form's public address, from its embed code. */
+function formLink(embed?: string): string | undefined {
+  return embed?.match(/data-opsapi-form="(https:\/\/[^"]+)"/)?.[1];
+}
+
+/**
+ * The article's interactive blocks: what each is, whether it was built, and
+ * why not when a block that was asked for could not be.
+ */
+function ArticleBlocks({ article }: { article: BlogArticle }) {
+  const blocks = article.blocks ?? [];
+  if (blocks.length === 0) return null;
+  const live = article.post_status === "published";
+  return (
+    <div className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+      <p className="font-medium text-foreground">Interactive blocks</p>
+      <ul className="mt-1 space-y-1">
+        {blocks.map((b) => {
+          const link = formLink(b.embed_html);
+          const kind = BLOCK_KINDS[b.kind] ?? "Form";
+          return (
+            <li key={b.key} className={b.status === "not_built" ? "text-destructive" : undefined}>
+              <span className="font-medium">{kind}</span>
+              {b.title && b.title !== kind ? `: ${b.title}` : ""}
+              {" · "}
+              {b.status === "not_built"
+                ? `Not built: ${b.reason || "no reason was given"}`
+                : b.status === "existing"
+                  ? "The website's own form, as it is"
+                  : live
+                    ? "Built, checked and live with the post"
+                    : "Built and checked: a draft on the website that goes live with the post"}
+              {link && (b.status === "existing" || live) && (
+                <>
+                  {" · "}
+                  <a href={link} target="_blank" rel="noreferrer" className="underline hover:text-foreground">
+                    Open the form
+                  </a>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Figures in the article that no source or checked block supports. */
+function FiguresToCheck({ figures }: { figures: string[] }) {
+  if (figures.length === 0) return null;
+  return (
+    <div className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-muted-foreground">
+      <p className="font-medium text-foreground">Figures to check before this goes live</p>
+      <p className="mt-0.5">No source the writer read, and no block it checked, gives these numbers.</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        {figures.map((f, i) => (
+          <li key={i}>{f}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

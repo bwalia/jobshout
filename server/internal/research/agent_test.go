@@ -109,6 +109,7 @@ func newTestAgent(t *testing.T, backend *fixedBackend, model *scriptedLLM) *Agen
 	client := NewWith(backend, []Searcher{backend}, nil, zap.NewNop())
 	cfg := DefaultAgentConfig()
 	cfg.MinFindings = 1
+	cfg.MinSources = 1
 	return NewAgent(client, model, cfg, zap.NewNop())
 }
 
@@ -960,5 +961,65 @@ func TestResearch_PinnedFetchFailureWarnsWithoutFindings(t *testing.T) {
 	}
 	if len(model.prompts) != 0 {
 		t.Errorf("LLM should not run when no page loaded, prompts=%d", len(model.prompts))
+	}
+}
+
+// Findings from too few pages, or too few findings on a money topic, send
+// research to read more before it settles; what is still short is said in
+// the warnings, never hidden.
+func TestResearch_ReadsMoreForFewSourcesAndMoneyTopics(t *testing.T) {
+	second := "https://example.test/second"
+	backend := defaultBackend()
+	backend.sources = append(backend.sources, Source{URL: second, Title: "Second"})
+	backend.docs[second] = &Document{Source: Source{URL: second, Title: "Second", Site: "example.test"}, Text: testDocText}
+	model := &scriptedLLM{responses: []scriptedResponse{
+		{trigger: "planning research", content: `{"queries": ["q"]}`},
+		{trigger: "extracting citable facts", content: `{"findings": [
+			{"claim": "Gateway API is GA.", "quote": "Kubernetes 1.31 promoted the Gateway API to general availability"}]}`},
+		{trigger: "fact-checking citations", content: `{"verdicts": [{"index": 0, "supported": true}]}`},
+		{trigger: "Summarise the current state", content: "summary"},
+	}}
+	client := NewWith(backend, []Searcher{backend}, nil, zap.NewNop())
+	cfg := DefaultAgentConfig()
+	cfg.MinFindings = 1
+	cfg.MaxSources = 1 // the first pass reads one page
+	cfg.FetchConcurrency = 1
+	agent := NewAgent(client, model, cfg, zap.NewNop())
+
+	brief, err := agent.Research(context.Background(), Request{Topic: "Gateway API costs"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := backend.fetchURLs(); len(got) != 2 {
+		t.Errorf("fetched %v: one page is too few sources, so research should read the other", got)
+	}
+	if len(brief.Sources) != 2 {
+		t.Errorf("sources = %d, want both pages", len(brief.Sources))
+	}
+	warned := strings.Join(brief.Warnings, "\n")
+	if !strings.Contains(warned, "come from 2 source(s) (wanted at least 3)") ||
+		!strings.Contains(warned, "could be verified (wanted 5)") {
+		t.Errorf("a money topic short of 5 findings and 3 sources should say so: %v", brief.Warnings)
+	}
+	if agent.minFindings(Request{Topic: "Kubernetes Gateway API"}) != 1 ||
+		agent.minFindings(Request{Topic: "Buy-to-let mortgages in 2027"}) != moneyMinFindings {
+		t.Error("only a money topic raises the findings floor")
+	}
+}
+
+// The planner is not told every article is a technical one.
+func TestResearch_PlannerIsNotOnlyForTechnicalArticles(t *testing.T) {
+	model := &scriptedLLM{responses: []scriptedResponse{
+		{trigger: "planning research", content: `{"queries": ["q"]}`},
+		{trigger: "extracting citable facts", content: `{"findings": [
+			{"claim": "Gateway API is GA.", "quote": "Kubernetes 1.31 promoted the Gateway API to general availability"}]}`},
+		{trigger: "fact-checking citations", content: `{"verdicts": [{"index": 0, "supported": true}]}`},
+		{trigger: "Summarise the current state", content: "summary"},
+	}}
+	if _, err := newTestAgent(t, defaultBackend(), model).Research(context.Background(), Request{Topic: "Stamp duty"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p := model.prompts[0]; strings.Contains(p, "technical article") || !strings.Contains(p, "stamp duty thresholds") {
+		t.Errorf("planner prompt:\n%s", p)
 	}
 }

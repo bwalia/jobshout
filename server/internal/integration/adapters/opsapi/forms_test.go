@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -198,4 +199,65 @@ func TestPublishPost_CalculatorRefusals(t *testing.T) {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// Capabilities, the forms list and copying a form. An OpsAPI from before
+// capabilities reads "capabilities" as a form's id and says "Form not found":
+// that is an older server (nil, nil), never an error. Kind and template come
+// from the form's own fields (null on a form without a kind).
+func TestForms_CapabilitiesListAndCopy(t *testing.T) {
+	older := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v2/forms/capabilities":
+			if older {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"success":false,"error":"Form not found"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":{"version":1,"field_types":["number","nps"],` +
+				`"kinds":["lead","poll"],"features":{"kind":true,"public_results":true}}}`))
+		case "GET /api/v2/forms":
+			if q := r.URL.Query(); q.Get("status") != "published" || q.Get("limit") != "100" {
+				t.Errorf("list query = %q", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"uuid":"f-1","title":"Book a call","kind":"lead",` +
+				`"template":true},{"uuid":"f-2","title":"Old form","kind":null}]}`))
+		case "POST /api/v2/forms/f-1/duplicate":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"success":true,"data":{"uuid":"f-3","title":"Copy of Book a call","status":"draft"}}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusTeapot)
+		}
+	}))
+	defer srv.Close()
+	c := NewClient(Config{BaseURL: srv.URL, APIKey: testKey, Namespace: "acme"})
+	ctx := context.Background()
+
+	if caps, err := c.Capabilities(ctx); caps != nil || err != nil {
+		t.Fatalf("older OpsAPI: caps = %+v, err = %v; want nil, nil", caps, err)
+	}
+	var none *FormCapabilities
+	if none.Has("kind") {
+		t.Error("an older OpsAPI has no features")
+	}
+	older = false
+	caps, err := c.Capabilities(ctx)
+	if err != nil || !caps.Has("kind") || !caps.Has("public_results") || caps.Has("template") || len(caps.FieldTypes) != 2 {
+		t.Fatalf("caps = %+v, err = %v", caps, err)
+	}
+
+	forms, err := c.ListForms(ctx, url.Values{"status": {"published"}}, 0)
+	if err != nil || len(forms) != 2 {
+		t.Fatalf("ListForms = %+v, %v", forms, err)
+	}
+	if forms[0].Kind != "lead" || !forms[0].Template || forms[1].Kind != "" || forms[1].Template {
+		t.Errorf("kinds and templates = %+v", forms)
+	}
+
+	copied, err := c.DuplicateForm(ctx, "f-1")
+	if err != nil || copied.UUID != "f-3" {
+		t.Fatalf("DuplicateForm = %+v, %v", copied, err)
+	}
 }

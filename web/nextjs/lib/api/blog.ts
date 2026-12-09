@@ -5,6 +5,7 @@ import type {
   BlogConfig,
   BlogDestination,
   WebsiteCheck,
+  WebsiteForm,
   BlogRun,
   GenerateBlogRequest,
 } from "@/lib/types/blog";
@@ -23,6 +24,14 @@ export type BlogRunListParams = PaginationParams & { writer?: string; agent_id?:
 /** The websites a writer agent can be pointed at. */
 export async function getBlogDestinations(): Promise<BlogDestination[]> {
   const { data } = await apiClient.get<BlogDestination[]>("/blogs/destinations");
+  return data;
+}
+
+/** A website's published forms and templates; no destination is the ring's website. */
+export async function getWebsiteForms(destination?: string): Promise<WebsiteForm[]> {
+  const { data } = await apiClient.get<WebsiteForm[]>("/blogs/forms", {
+    params: { destination: destination || undefined },
+  });
   return data;
 }
 
