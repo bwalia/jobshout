@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { getBlogDestinations } from "@/lib/api/blog";
+import axios from "axios";
+import { getBlogDestinations, getWebsiteForms } from "@/lib/api/blog";
 import { useBlogConfig, useGenerateBlog } from "@/lib/hooks/useBlog";
 import { useAgent } from "@/lib/hooks/useAgents";
 import { useAgentSchemas } from "@/lib/hooks/useAgentSchemas";
@@ -24,14 +25,47 @@ const ADD_WEBSITE = "\u0000add";
 /** Matches blog.HardMaxArticles on the server, which truncates beyond this. */
 const HARD_MAX_ARTICLES = 10;
 
+/** Matches model.MaxArticleBlocks on the server. */
+const MAX_BLOCKS = 10;
+
+/** Quick picks for the blocks box: each adds a request line to finish. */
+const BLOCK_CHIPS = [
+  "Calculator",
+  "Lead form",
+  "Poll",
+  "Quiz",
+  "Survey",
+  "Chart",
+  "Download",
+  "Newsletter",
+  "Booking",
+];
+
 /** A brief plus the local id React needs to keep inputs stable across edits. */
 interface BriefRow extends BlogBrief {
   id: number;
+  /** The blocks box as typed: one request per line. */
+  blocksText: string;
 }
 
 let nextRowID = 0;
 function newRow(): BriefRow {
-  return { id: nextRowID++, topic: "", context: "" };
+  return { id: nextRowID++, topic: "", context: "", blocksText: "", form_uuid: "" };
+}
+
+/** Why the website's forms could not be read, in the server's words, never a status code. */
+function formsError(err: unknown): string {
+  const data: unknown = axios.isAxiosError(err) ? err.response?.data : undefined;
+  const said = data && typeof data === "object" && "error" in data ? data.error : undefined;
+  return typeof said === "string" && said ? said : "Could not read the website's forms. Try again in a minute.";
+}
+
+/** The block requests in a blocks box: one per line (or separated by ";"). */
+function blockLines(text: string): string[] {
+  return text
+    .split(/[\n;]/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 /**
@@ -79,6 +113,15 @@ export function GenerateArticleDialog({
     typeof agent?.engine_config?.[WRITER_SETTING_KEYS.destination] === "string"
       ? (agent.engine_config[WRITER_SETTING_KEYS.destination] as string)
       : "";
+  // The forms of the website the run files to, for "Use an existing form".
+  const formsSite = destination || agentSite;
+  const websiteForms = useQuery({
+    queryKey: ["website-forms", formsSite],
+    queryFn: () => getWebsiteForms(formsSite),
+    enabled: open && !addingSite,
+    retry: false,
+  });
+  const tooManyBlocks = rows.some((r) => blockLines(r.blocksText).length > MAX_BLOCKS);
   const defaultLabel = agentSite
     ? `Writer's website (${agentSite})`
     : config?.cms_namespace
@@ -92,14 +135,26 @@ export function GenerateArticleDialog({
 
   const filled = rows.filter((r) => r.topic.trim() !== "");
   const atCap = rows.length >= HARD_MAX_ARTICLES;
-  const canSubmit = filled.length > 0 && !generate.isPending && !addingSite;
+  const canSubmit = filled.length > 0 && !generate.isPending && !addingSite && !tooManyBlocks;
 
   if (!open) return null;
 
-  function updateRow(id: number, patch: Partial<BlogBrief>) {
+  function updateRow(id: number, patch: Partial<BriefRow>) {
     setRows((prev) =>
       prev.map((r) => (r.id === id ? { ...r, ...patch } : r))
     );
+  }
+
+  // A chip adds a request line to finish ("Poll: "). A download is the
+  // website's own form, so its chip points at the form picker instead.
+  function addBlock(row: BriefRow, chip: string) {
+    if (chip === "Download") {
+      document.getElementById(`form-${row.id}`)?.focus();
+      return;
+    }
+    const text = row.blocksText.trimEnd();
+    updateRow(row.id, { blocksText: `${text ? `${text}\n` : ""}${chip}: ` });
+    document.getElementById(`blocks-${row.id}`)?.focus();
   }
 
   function addRow() {
@@ -116,10 +171,15 @@ export function GenerateArticleDialog({
     e.preventDefault();
     if (!canSubmit) return;
 
-    const briefs: BlogBrief[] = filled.map((r) => ({
-      topic: r.topic.trim(),
-      context: r.context?.trim() || undefined,
-    }));
+    const briefs: BlogBrief[] = filled.map((r) => {
+      const blocks = blockLines(r.blocksText);
+      return {
+        topic: r.topic.trim(),
+        context: r.context?.trim() || undefined,
+        blocks: blocks.length > 0 ? blocks : undefined,
+        form_uuid: r.form_uuid || undefined,
+      };
+    });
 
     generate.mutate(
       {
@@ -308,6 +368,79 @@ export function GenerateArticleDialog({
                 placeholder="Angle, points to cover, things to avoid, links to read (e.g. https://www.gov.uk/…)"
                 className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
               />
+
+              <label
+                htmlFor={`blocks-${row.id}`}
+                className="mt-3 block text-xs text-muted-foreground"
+              >
+                Interactive blocks{" "}
+                <span className="text-muted-foreground">(optional)</span>
+              </label>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {BLOCK_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => addBlock(row, chip)}
+                    className="rounded-full border border-border px-2.5 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                id={`blocks-${row.id}`}
+                rows={2}
+                value={row.blocksText}
+                onChange={(e) => updateRow(row.id, { blocksText: e.target.value })}
+                placeholder={"Poll: would you buy abroad?\nCallback form with name, email and phone"}
+                className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
+              />
+              <p
+                className={
+                  blockLines(row.blocksText).length > MAX_BLOCKS
+                    ? "mt-1 text-2xs text-destructive"
+                    : "mt-1 text-2xs text-muted-foreground"
+                }
+              >
+                {blockLines(row.blocksText).length > MAX_BLOCKS
+                  ? `An article holds at most ${MAX_BLOCKS} blocks. Remove ${blockLines(row.blocksText).length - MAX_BLOCKS}.`
+                  : "One per line. Each one asked for is built, or the run says why not."}
+              </p>
+
+              <label
+                htmlFor={`form-${row.id}`}
+                className="mt-3 block text-xs text-muted-foreground"
+              >
+                Use an existing form{" "}
+                <span className="text-muted-foreground">(optional)</span>
+              </label>
+              <select
+                id={`form-${row.id}`}
+                value={row.form_uuid ?? ""}
+                onChange={(e) => updateRow(row.id, { form_uuid: e.target.value })}
+                disabled={!websiteForms.data}
+                className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
+              >
+                <option value="">
+                  {websiteForms.isLoading
+                    ? "Loading the website's forms…"
+                    : websiteForms.data?.length === 0
+                      ? "This website has no published forms yet"
+                      : "None"}
+                </option>
+                {websiteForms.data?.map((f) => (
+                  <option key={f.uuid} value={f.uuid}>
+                    {f.title}
+                    {f.template ? " (template: the article gets a copy)" : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-2xs text-muted-foreground">
+                {websiteForms.isError
+                  ? formsError(websiteForms.error)
+                  : "A form made in the website's form builder, such as a download, goes in as it is."}
+              </p>
             </div>
           ))}
 

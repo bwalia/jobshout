@@ -138,6 +138,38 @@ export interface BlogArticle {
   };
   /** The outcome of the last "Resend to OpsAPI". */
   last_resend?: BlogArticleResend;
+  /** The article's interactive blocks, and the ones asked for that could not be built. */
+  blocks?: BlogArticleBlock[];
+  /** Figures in the article no source or checked block supports: check them before it goes live. */
+  unchecked_figures?: string[];
+}
+
+/**
+ * One interactive block in an article: a form on the website (a calculator,
+ * lead form, poll …) that goes live with the post. A block the brief asked for
+ * that could not be built is kept as not_built, with the reason.
+ */
+export interface BlogArticleBlock {
+  key: string;
+  kind: string;
+  form_uuid?: string;
+  public_id?: string;
+  title: string;
+  /** The website's embed code; its data-opsapi-form attribute is the form's public address. */
+  embed_html?: string;
+  /** built: a draft form made for the post; existing: one of the website's own forms. */
+  status: "built" | "existing" | "not_built";
+  reason?: string;
+}
+
+/** One of a website's own forms a brief can put in its article. */
+export interface WebsiteForm {
+  uuid: string;
+  title: string;
+  kind?: string;
+  status: string;
+  /** A starting point: the article gets a copy of it. */
+  template: boolean;
 }
 
 /** One "Resend to OpsAPI": the stored article sent to its CMS again. */
@@ -233,6 +265,10 @@ export interface BlogBrief {
   audience?: string;
   /** Free-text sector framing, e.g. "NHS trusts". Omitted means none. */
   industry?: string;
+  /** Interactive blocks to build, one request each ("Poll: would you buy abroad?"). Each is built, or the run says why not. */
+  blocks?: string[];
+  /** One of the website's own forms to put in the article (a template is copied first). */
+  form_uuid?: string;
 }
 
 export interface GenerateBlogRequest {
@@ -354,5 +390,20 @@ export const WRITER_SETTING_KEYS = {
   categories: "writer_categories",
   tags: "writer_tags",
   cmsImages: "writer_cms_images",
+  /** The first version of `blocks`: true was "a calculator when it helps". Still written for older servers. */
   interactive: "writer_interactive",
+  /** When the writer adds blocks of its own: "off", "helpful" or "always". */
+  blocks: "writer_blocks",
+  /** The kinds of block it may add on its own; empty is every kind. */
+  blockKinds: "writer_block_kinds",
+  /** The contact details a lead or booking block asks for. */
+  leadFields: "writer_lead_fields",
+  consentText: "writer_consent_text",
+  /** A block that collects contact details is only built when this is set. */
+  privacyURL: "writer_privacy_url",
+  retentionDays: "writer_retention_days",
+  /** Added to every block and to the end of every post. */
+  disclaimer: "writer_disclaimer",
+  /** Pages research reads first for every article. */
+  sources: "writer_sources",
 } as const;
