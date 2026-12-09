@@ -69,6 +69,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
   const [categories, setCategories] = useState("");
   const [tags, setTags] = useState("");
   const [cmsImages, setCmsImages] = useState(false);
+  const [interactive, setInteractive] = useState(false);
   const [addingSite, setAddingSite] = useState(false);
   const [cloneName, setCloneName] = useState("");
   const [cloning, setCloning] = useState(false);
@@ -85,6 +86,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
     setCategories(focusText(cfg[K.categories]));
     setTags(focusText(cfg[K.tags]));
     setCmsImages(cfg[K.cmsImages] === true || cfg[K.cmsImages] === "true");
+    setInteractive(cfg[K.interactive] === true || cfg[K.interactive] === "true");
   }, [agent]);
 
   if (!agent) return null;
@@ -108,6 +110,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
           [K.categories]: list(categories),
           [K.tags]: list(tags),
           [K.cmsImages]: cmsImages,
+          [K.interactive]: interactive,
         },
       },
     });
@@ -332,6 +335,21 @@ export function WriterSettings({ agentId }: { agentId: string }) {
                 <span className="block text-xs text-muted-foreground">
                   Copies the cover and diagrams to the website&apos;s media library, so the site does not load
                   them from JobShout.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 self-center text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={interactive}
+                onChange={(e) => setInteractive(e.target.checked)}
+                className="mt-1"
+              />
+              <span>
+                Add a calculator when it helps
+                <span className="block text-xs text-muted-foreground">
+                  When readers&apos; own numbers change the answer, the writer builds a tested calculator into the
+                  post. It goes live with the post. The website&apos;s key needs forms access.
                 </span>
               </span>
             </label>

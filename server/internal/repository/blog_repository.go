@@ -173,7 +173,7 @@ const blogArticleColumns = `
 	post_uuid, post_status, posted_at, word_count, created_at,
 	cover_image_url, cover_image_prompt, cover_image_meta,
 	insights_item_id, insights_slug, insights_status, insights_posted_at, audience, industry, image_redraw,
-	last_resend`
+	last_resend, tool`
 
 // scanBlogArticle reads one row in blogArticleColumns order.
 func scanBlogArticle(row pgx.Row) (*model.BlogArticle, error) {
@@ -190,14 +190,14 @@ func scanBlogArticle(row pgx.Row) (*model.BlogArticle, error) {
 	// audience/industry are nullable: every article written before readers
 	// existed is a developer piece, which the audience package spells as empty.
 	var aud, industry *string
-	var redrawRaw, resendRaw []byte
+	var redrawRaw, resendRaw, toolRaw []byte
 	err := row.Scan(
 		&a.ID, &a.RunID, &a.OrgID, &a.Topic, &title, &a.Slug, &a.Path, &referencesRaw,
 		&a.Markdown, &a.HTML,
 		&a.PostUUID, &a.PostStatus, &a.PostedAt, &a.WordCount, &a.CreatedAt,
 		&coverURL, &coverPrompt, &coverMetaRaw,
 		&a.InsightsItemID, &a.InsightsSlug, &a.InsightsStatus, &a.InsightsPostedAt, &aud, &industry, &redrawRaw,
-		&resendRaw,
+		&resendRaw, &toolRaw,
 	)
 	if err != nil {
 		return nil, err
@@ -230,6 +230,12 @@ func scanBlogArticle(row pgx.Row) (*model.BlogArticle, error) {
 		var rs model.ArticleResend
 		if json.Unmarshal(resendRaw, &rs) == nil {
 			a.LastResend = &rs
+		}
+	}
+	if len(toolRaw) > 0 {
+		var t model.ArticleTool
+		if json.Unmarshal(toolRaw, &t) == nil && t.FormUUID != "" {
+			a.Tool = &t
 		}
 	}
 	// Fall back to the topic so the UI always has something to show, matching
@@ -443,8 +449,8 @@ func (r *blogRepository) CreateArticles(ctx context.Context, articles []model.Bl
 	const sql = `
 		INSERT INTO blog_articles
 		    (id, run_id, org_id, topic, title, slug, path, references_json, markdown, html, word_count,
-		     cover_image_url, cover_image_prompt, cover_image_meta, audience, industry, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, NOW())`
+		     cover_image_url, cover_image_prompt, cover_image_meta, audience, industry, tool, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, NOW())`
 	for _, a := range articles {
 		refsJSON, err := json.Marshal(a.References)
 		if err != nil {
@@ -454,9 +460,16 @@ func (r *blogRepository) CreateArticles(ctx context.Context, articles []model.Bl
 		if err != nil {
 			return fmt.Errorf("blog_repo: marshal cover image meta for %q: %w", a.Slug, err)
 		}
+		// NULL, not JSON null, for an article without a calculator.
+		var toolJSON []byte
+		if a.Tool != nil {
+			if toolJSON, err = json.Marshal(a.Tool); err != nil {
+				return fmt.Errorf("blog_repo: marshal tool for %q: %w", a.Slug, err)
+			}
+		}
 		batch.Queue(sql, a.ID, a.RunID, a.OrgID, a.Topic, a.Title, a.Slug, a.Path,
 			refsJSON, a.Markdown, a.HTML, a.WordCount,
-			a.CoverImageURL, a.CoverImagePrompt, coverJSON, a.Audience, a.Industry)
+			a.CoverImageURL, a.CoverImagePrompt, coverJSON, a.Audience, a.Industry, toolJSON)
 	}
 
 	br := r.pool.SendBatch(ctx, batch)

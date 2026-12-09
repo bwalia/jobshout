@@ -354,4 +354,5 @@ export const WRITER_SETTING_KEYS = {
   categories: "writer_categories",
   tags: "writer_tags",
   cmsImages: "writer_cms_images",
+  interactive: "writer_interactive",
 } as const;

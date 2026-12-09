@@ -20,7 +20,10 @@ One Article Writer pipeline serves every website. A new site or style is a
    ```
 
    Mint the key with `scripts/opsapi-api-key.sh` (scope `cms` create/update/read
-   on that namespace). Each ring has its own integration of the same name,
+   on that namespace). A writer that adds calculators (`writer_interactive`)
+   also needs `forms` read/create/update: make that key in the website's
+   dashboard instead (avatar menu → My API keys → "Interactive website
+   content" preset). Each ring has its own integration of the same name,
    pointing at that ring's CMS with that ring's key.
 
 2. **Clone.** Open the Article Writer → Workspace tab → *Writer settings* →
@@ -40,6 +43,7 @@ One Article Writer pipeline serves every website. A new site or style is a
    | Categories | `writer_categories` | Market insights |
    | Tags | `writer_tags` | UK property, Gulf investors |
    | Store images on the website | `writer_cms_images` | `true` |
+   | Add a calculator when it helps | `writer_interactive` | `true` |
 
    The model is the agent's own model (Models tab), as before.
 
@@ -62,6 +66,27 @@ One Article Writer pipeline serves every website. A new site or style is a
      too. The OpsAPI must have image storage (`GET /api/v2/cms/media/config`
      → `configured: true`); without it Publish fails rather than leaving the
      pictures here. Other image URLs in a post are left alone.
+   - **Add a calculator when it helps** lets the writer build one tested
+     calculator into an article whose reader's own numbers change the answer
+     (borrowing, costs, tax, eligibility). After planning, the model designs
+     it by the `opsapi-interactive-content` skill (copied into
+     `server/internal/blog/interactive/`), the writer creates it as a draft
+     form on the website, and runs the model's worked examples (at least 3)
+     through it on the server. A form that still fails them after one repair
+     round is dropped and the article is written without it; the run trace
+     says why. The draft puts an `[[opsapi-tool]]` line where it goes, and the
+     post's HTML gets the form's embed there. Calculators only show results:
+     they take no submissions and ask for nothing personal, and their
+     constants must come from the article's research. The post is always
+     filed as a draft; it and its calculator go live together (**Publish
+     both** in the website's dashboard, or Publish live, which sends
+     `publish_embeds`). The website's key needs `forms` read, create and
+     update as well as `cms` (the dashboard's "Interactive website content"
+     preset). With `forms` delete too, a calculator that failed its checks is
+     deleted; without it, the draft form is left in the website's Forms list
+     and the run trace names it. A key without `forms` (or a website without
+     the forms module) gets no calculators, and the trace says so. jobshout.com
+     Insights has no calculators: the line is removed there.
 
    Byline, categories, tags and images are read from the writer when a run is
    filed, so fixing them applies to runs still waiting for Publish.
