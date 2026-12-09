@@ -36,6 +36,10 @@ type writePlan struct {
 	// Figures are in-body informational images (flow, comparison, …), planned
 	// only when this run can actually draw. Omitted or empty is fine.
 	Figures []figureBrief `json:"figures"`
+
+	// tool is the article's calculator, set by buildTool after planning; the
+	// writing steps are told where it goes (toolNote).
+	tool *articleTool
 }
 
 // figureBrief is one planned in-body figure: a kind, the section it belongs
@@ -225,7 +229,7 @@ Requirements:
 
 %s
 %s
-
+%s
 Return only the markdown article — no preamble, no meta commentary.`,
 		reader.WritingLine(),
 		plan.Title,
@@ -238,6 +242,7 @@ Return only the markdown article — no preamble, no meta commentary.`,
 		reader.DraftRules(),
 		r.visualRules(),
 		r.plannedFiguresNote(plan),
+		toolNote(plan, "draft"),
 	)
 
 	resp, err := r.generate(ctx, modelName, brief, prompt)
@@ -308,7 +313,7 @@ Find concrete problems. Look specifically for:
   process, or annotated concept). Flag it so the revision can rewrite the
   fence as a specific kind with the facts to render.
 %s%s
-
+%s
 List each problem as one specific, actionable sentence naming where it occurs.
 If the draft has no real problems, return an empty list — do not invent work.
 
@@ -316,7 +321,7 @@ Respond with JSON only, in exactly this shape:
 {"issues": ["...", "..."]}`,
 		reader.ReviewLine(),
 		plan.Title, plan.Angle, formatSources(rb), markdown,
-		reader.ReviewExtras(), rulesCheck(brief))
+		reader.ReviewExtras(), rulesCheck(brief), toolNote(plan, "review"))
 
 	var c critique
 	if err := r.generateJSON(ctx, modelName, "review", prompt, maxPlanTokens, &c); err != nil {
@@ -370,11 +375,11 @@ convert a mermaid fence back into text. If an illustration was flagged as
 decorative, rewrite it as `+"```"+`illustration <kind> whose body lists the
 article's actual labels, rows or steps. Do not add a "Further Reading" or
 "References" section.
-
+%s
 Return only the revised markdown article — no preamble, no commentary on what
 you changed.`,
 		reader.IndefinitePiece(), reader.Reader,
-		plan.Title, formatSources(rb), formatIssues(c.Issues), rulesBlock(brief), markdown)
+		plan.Title, formatSources(rb), formatIssues(c.Issues), rulesBlock(brief), markdown, toolNote(plan, "revise"))
 
 	resp, err := r.generate(ctx, modelName, brief, prompt)
 	if err != nil {
@@ -658,7 +663,7 @@ Do NOT:
 - Add a "Further Reading" or "References" section.
 
 Keep the existing title, structure, every citation that is already there,
-and any mermaid or illustration fences.
+and any mermaid or illustration fences.%s
 Return only the expanded markdown article — no preamble, no commentary.`,
 		reader.ExpandLine(currentWords),
 		plan.Title, plan.Angle,
@@ -668,6 +673,7 @@ Return only the expanded markdown article — no preamble, no commentary.`,
 		markdown,
 		reader.MinWords,
 		reader.ExpandRules(),
+		toolNote(plan, "expand"),
 	)
 
 	resp, err := r.generate(ctx, modelName, brief, prompt)

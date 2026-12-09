@@ -150,6 +150,11 @@ type GenerateRequest struct {
 	// joined into the error, and the remaining briefs are left for a later
 	// run. The article in progress always finishes first.
 	Paused func() bool
+
+	// Forms is the website the run files on, when its writer builds
+	// calculators (writer_interactive): each article may get one, made there
+	// as a draft form. Nil writes articles without them.
+	Forms FormsAuthor
 }
 
 // ErrPaused is in Generate's error when Paused stopped the batch between
@@ -456,6 +461,9 @@ func (r *Runner) Generate(ctx context.Context, req GenerateRequest, progress Pro
 		briefs = briefs[:cap]
 	}
 
+	if req.Forms != nil {
+		req.Forms = &checkedForms{FormsAuthor: req.Forms} // one forms check per run
+	}
 	articles, err := r.writeArticles(ctx, req, briefs, progress)
 	if len(articles) > 0 {
 		report(progress, model.BlogStepGenerated,

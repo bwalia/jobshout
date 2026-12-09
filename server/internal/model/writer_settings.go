@@ -47,6 +47,11 @@ const (
 	// images in its body to the website's own image storage (OpsAPI
 	// /api/v2/cms/media), so the site does not load them from this ring.
 	EngineConfigWriterCMSImages = "writer_cms_images"
+	// EngineConfigWriterInteractive, when true, lets the writer build a tested
+	// calculator (an OpsAPI form) into an article whose reader's own numbers
+	// change the answer. Needs a website whose key has forms read, create and
+	// update.
+	EngineConfigWriterInteractive = "writer_interactive"
 )
 
 // WriterSettings is a writer agent's configuration, read from EngineConfig.
@@ -57,6 +62,8 @@ type WriterSettings struct {
 	Focus       []string
 	Destination string
 	Rules       string
+	// Interactive is writer_interactive.
+	Interactive bool
 	// Post is how the writer's articles are filed on its website.
 	Post PostSettings
 }
@@ -87,6 +94,7 @@ func WriterSettingsOf(a *Agent) WriterSettings {
 		Focus:       stringList(a.EngineConfig[EngineConfigWriterFocus]),
 		Destination: str(EngineConfigWriterDestination),
 		Rules:       str(EngineConfigWriterRules),
+		Interactive: boolSetting(a.EngineConfig[EngineConfigWriterInteractive]),
 		Post: PostSettings{
 			Author:     str(EngineConfigWriterAuthor),
 			Categories: stringList(a.EngineConfig[EngineConfigWriterCategories]),

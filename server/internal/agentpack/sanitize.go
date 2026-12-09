@@ -22,11 +22,12 @@ var engineAllow = map[string]bool{
 	"writer_destination": true,
 	// How the writer files on its website: byline, category and tag names,
 	// content rules and whether images are copied there. None is a secret.
-	"writer_rules":      true,
-	"writer_author":     true,
-	"writer_categories": true,
-	"writer_tags":       true,
-	"writer_cms_images": true,
+	"writer_rules":       true,
+	"writer_author":      true,
+	"writer_categories":  true,
+	"writer_tags":        true,
+	"writer_cms_images":  true,
+	"writer_interactive": true,
 }
 
 func isSecretKey(k string) bool {

@@ -376,6 +376,20 @@ type BlogArticle struct {
 	ImageRedraw *ImageRedraw `json:"image_redraw,omitempty"`
 	// LastResend is the outcome of the last "Resend to OpsAPI".
 	LastResend *ArticleResend `json:"last_resend,omitempty"`
+	// Tool is the calculator built into the article (writer_interactive), nil
+	// when it has none.
+	Tool *ArticleTool `json:"tool,omitempty"`
+}
+
+// ArticleTool is a tested calculator in an article: a draft OpsAPI form in
+// the website's workspace, which goes live with the post. EmbedHTML is the
+// form's embed_html, exactly as OpsAPI returned it; the article's HTML holds
+// it where the markdown has the [[opsapi-tool]] line.
+type ArticleTool struct {
+	FormUUID  string `json:"form_uuid"`
+	PublicID  string `json:"public_id"`
+	Title     string `json:"title"`
+	EmbedHTML string `json:"embed_html"`
 }
 
 // Outcomes of a Resend to OpsAPI (ArticleResend.Result).

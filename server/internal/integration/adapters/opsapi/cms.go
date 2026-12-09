@@ -127,6 +127,9 @@ type CreatePostRequest struct {
 	CategoryUUIDs  []string `json:"category_uuids,omitempty"`
 	SEOTitle       string   `json:"seo_title,omitempty"`
 	SEODescription string   `json:"seo_description,omitempty"`
+	// PublishEmbeds publishes the post's draft calculators with it, when it
+	// is created as published (needs forms update).
+	PublishEmbeds bool `json:"publish_embeds,omitempty"`
 }
 
 // Post is the subset of opsapi's created-post row that JobShout stores. The
@@ -203,15 +206,19 @@ func (c *Client) SetPostStatus(ctx context.Context, postUUID, status string) (*P
 // PublishPost takes a post live and sets its featured image in the same update,
 // so a post can never become public without the picture its listing card and
 // social previews show. Needs the cms:update scope, like SetPostStatus.
+//
+// A calculator in the post goes live with it (publish_embeds), which needs
+// forms update too; opsapi ignores the flag on a post without one.
 func (c *Client) PublishPost(ctx context.Context, postUUID, featuredImageURL string) (*Post, error) {
 	featuredImageURL = strings.TrimSpace(featuredImageURL)
 	if featuredImageURL == "" {
 		return nil, fmt.Errorf("opsapi: publish post %s: no featured image", postUUID)
 	}
-	return c.patchPost(ctx, postUUID, map[string]string{
+	return c.putPost(ctx, postUUID, map[string]any{
 		"status":             StatusPublished,
 		"featured_image_url": featuredImageURL,
-	})
+		"publish_embeds":     true,
+	}, "set status to "+StatusPublished)
 }
 
 // UpdateFeaturedImage sets a post's featured_image_url — the listing / hero
@@ -296,6 +303,9 @@ func (c *Client) putPost(ctx context.Context, postUUID string, fields any, actio
 
 	if resp.StatusCode != http.StatusOK {
 		b := readBodySnippet(resp)
+		if err := embedRefusal(resp.StatusCode, b); err != nil {
+			return nil, fmt.Errorf("opsapi: %s on post %s: %w", action, postUUID, err)
+		}
 		switch resp.StatusCode {
 		case http.StatusForbidden:
 			return nil, fmt.Errorf(
@@ -326,6 +336,9 @@ func (c *Client) putPost(ctx context.Context, postUUID string, fields any, actio
 // different fixes, so the message points at all of them.
 func (c *Client) postError(resp *http.Response, title string) error {
 	body := readBodySnippet(resp)
+	if err := embedRefusal(resp.StatusCode, body); err != nil {
+		return fmt.Errorf("opsapi: create post %q: %w", title, err)
+	}
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		return fmt.Errorf(

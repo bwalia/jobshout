@@ -130,6 +130,8 @@ func (r *Runner) takePostLive(ctx context.Context, setter CMSStatusSetter, p Liv
 		Tags:             articleTags(a),
 		SEOTitle:         a.Title,
 		SEODescription:   a.Excerpt,
+		// A calculator in the copy goes live with it, as with PublishPost.
+		PublishEmbeds: true,
 	})
 	if err != nil {
 		return LiveCMSResult{}, fmt.Errorf("create-as-published after cms:update denied: %w", err)

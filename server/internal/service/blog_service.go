@@ -1104,6 +1104,7 @@ func (s *blogService) persistArticle(run *model.BlogRun, a blog.GeneratedArticle
 			Height:   a.CoverImageHeight,
 			Alt:      a.CoverImageAlt,
 		},
+		Tool: a.Tool,
 	}
 	// An article from an attempt that has been cancelled or retried must not
 	// land on the run: the retry would inherit it, or write the topic twice.
@@ -1219,6 +1220,11 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		}
 	}
 
+	var forms blog.FormsAuthor
+	if model.WriterSettingsOf(agent).Interactive {
+		forms = s.runForms(ctx, run, log)
+	}
+
 	write := s.write
 	if write == nil {
 		write = s.runner.Generate
@@ -1234,6 +1240,7 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		AgentProvider:        provider,
 		OnArticle:            func(a blog.GeneratedArticle) error { return s.persistArticle(run, a) },
 		Paused:               takePause,
+		Forms:                forms,
 	}, progress)
 
 	if paused.Load() {
@@ -1472,6 +1479,7 @@ func (s *blogService) Publish(ctx context.Context, orgID uuid.UUID, runID uuid.U
 			CoverImageURL: a.CoverImageURL,
 			// A cover backfilled at publish time is linked to this run.
 			RunID: &run.ID,
+			Tool:  a.Tool,
 		})
 	}
 
@@ -1591,7 +1599,7 @@ func (s *blogService) PublishInsights(ctx context.Context, orgID uuid.UUID, runI
 		articles = append(articles, blog.GeneratedArticle{
 			Topic: a.Topic, Slug: a.Slug, Path: a.Path, Title: a.Title,
 			Markdown: a.Markdown, HTML: a.HTML, WordCount: a.WordCount,
-			CoverImageURL: a.CoverImageURL,
+			CoverImageURL: a.CoverImageURL, Tool: a.Tool,
 		})
 	}
 	if len(articles) == 0 {
@@ -2198,6 +2206,7 @@ func (s *blogService) RegenerateCover(ctx context.Context, orgID, articleID uuid
 		Audience:      a.Audience,
 		Industry:      a.Industry,
 		RunID:         &runID,
+		Tool:          a.Tool,
 	}
 	if err := s.runner.RegenerateCover(ctx, orgID, gen); err != nil {
 		return nil, err
@@ -2247,6 +2256,25 @@ func (s *blogService) RegenerateCover(ctx context.Context, orgID, articleID uuid
 		}
 	}
 	return a, nil
+}
+
+// runForms is the website a run's calculators are made on: the one its posts
+// are filed on, since a post can only embed its own workspace's forms. Nil,
+// so the run writes without calculators, when that is not an OpsAPI website
+// this ring can reach.
+func (s *blogService) runForms(ctx context.Context, run *model.BlogRun, log *zap.Logger) blog.FormsAuthor {
+	dest, err := s.destination(ctx, run)
+	if err != nil {
+		log.Warn("blog: writing without calculators, the run's website is unavailable", zap.Error(err))
+		return nil
+	}
+	if dest == nil && s.runner.CanPublish() {
+		dest = s.runner.RingCMS()
+	}
+	if c, ok := dest.(*opsapi.Client); ok && c != nil {
+		return c
+	}
+	return nil
 }
 
 // articleCMS is the CMS an article was filed to: its run's website, or the ring's.
@@ -2329,7 +2357,7 @@ func (s *blogService) RedrawImages(ctx context.Context, orgID, articleID uuid.UU
 	gen := &blog.GeneratedArticle{
 		Topic: a.Topic, Title: a.Title, Slug: a.Slug, Markdown: a.Markdown, HTML: a.HTML,
 		Excerpt: articleExcerpt(a), CoverImageURL: a.CoverImageURL,
-		Audience: a.Audience, Industry: a.Industry, RunID: &runID,
+		Audience: a.Audience, Industry: a.Industry, RunID: &runID, Tool: a.Tool,
 	}
 	res, err = s.runner.RedrawImages(drawCtx, orgID, gen, s.redrawModels(ctx, a))
 	if err != nil {

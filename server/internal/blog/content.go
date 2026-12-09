@@ -74,6 +74,10 @@ type GeneratedArticle struct {
 	// RunID is the run the article belongs to, when the caller knows it.
 	// Images drawn for the article are linked to it.
 	RunID *uuid.UUID
+
+	// Tool is the article's calculator, nil when it has none. render puts its
+	// embed where the markdown has the [[opsapi-tool]] line.
+	Tool *model.ArticleTool
 }
 
 // render fills HTML and Excerpt from Markdown. Separate from generation so the
@@ -84,8 +88,8 @@ func (a *GeneratedArticle) render() error {
 	if err != nil {
 		return fmt.Errorf("blog: article %q: %w", a.Topic, err)
 	}
-	a.HTML = rendered
-	a.Excerpt = articleExcerpt(rendered)
+	a.HTML = placeEmbed(rendered, a.Tool)
+	a.Excerpt = articleExcerpt(a.HTML)
 	if a.Title == "" {
 		a.Title = articleTitle(a.Markdown, a.Topic)
 	}
@@ -140,12 +144,14 @@ func (r *Runner) writeArticles(
 		article.Path = strings.TrimRight(r.cfg.ContentDir, "/") + "/" + filename
 
 		if ferr := r.finalizeArticle(ctx, req, article, progress); ferr != nil {
+			r.dropArticleTool(ctx, req, article.Tool)
 			errs = append(errs, fmt.Errorf("blog: %q: %w", brief.Topic, ferr))
 			continue
 		}
 
 		if req.OnArticle != nil {
 			if perr := req.OnArticle(*article); perr != nil {
+				r.dropArticleTool(ctx, req, article.Tool)
 				errs = append(errs, fmt.Errorf("blog: store %q: %w", brief.Topic, perr))
 				continue
 			}
@@ -211,7 +217,7 @@ func (r *Runner) writeOne(
 	brief model.BlogBrief,
 	label string,
 	progress ProgressFunc,
-) (*GeneratedArticle, error) {
+) (_ *GeneratedArticle, err error) {
 	// 1. Research. Everything downstream is written from what this returns.
 	report(progress, model.BlogStepResearching, "Researching "+label, model.AgentNameResearcher)
 	rb, err := r.research.Research(llm.WithStage(ctx, "research"), req.OrgID, research.Request{
@@ -241,6 +247,20 @@ func (r *Runner) writeOne(
 	plan, err := r.plan(llm.WithStage(ctx, "plan"), r.structuredModel(req), brief, rb)
 	if err != nil {
 		return nil, err
+	}
+
+	// 2b. A calculator, for a writer that builds them, made and proved before
+	// the draft so the draft can introduce it. An article that is not kept
+	// takes its calculator with it.
+	if req.Forms != nil {
+		plan.tool = r.buildTool(ctx, req, brief, rb, plan, progress)
+		if plan.tool != nil {
+			defer func() {
+				if err != nil {
+					r.dropArticleTool(ctx, req, &plan.tool.ArticleTool)
+				}
+			}()
+		}
 	}
 
 	// 3. Draft.
@@ -343,6 +363,10 @@ func (r *Runner) writeOne(
 	// The model sometimes writes its own reference list — a dump of findings
 	// with their quotes — and this step appends the real one after it.
 	markdown = stripModelReferences(markdown)
+	// Exactly one calculator line, wherever the rewrites left it.
+	if plan.tool != nil {
+		markdown = placeToolMarker(markdown, plan.tool.Placement)
+	}
 	// The reader profile asks for a dated opener, but no prompt carries the
 	// date, so the model guessed one from its training data. Write it here.
 	markdown = stampLandscapeDate(markdown, r.clock())
@@ -375,6 +399,7 @@ func (r *Runner) writeOne(
 		CoverScene:  plan.CoverScene,
 		Audience:    brief.Audience,
 		Industry:    brief.Industry,
+		Tool:        plan.articleTool(),
 	}, nil
 }
 

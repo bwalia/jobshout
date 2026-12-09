@@ -78,7 +78,7 @@ func (s *blogService) PublishLive(ctx context.Context, orgID uuid.UUID, runID uu
 				Article: blog.GeneratedArticle{
 					Topic: a.Topic, Slug: a.Slug, Path: a.Path, Title: a.Title,
 					Markdown: a.Markdown, HTML: a.HTML, WordCount: a.WordCount,
-					CoverImageURL: a.CoverImageURL,
+					CoverImageURL: a.CoverImageURL, Tool: a.Tool,
 				},
 			})
 		}
@@ -87,7 +87,7 @@ func (s *blogService) PublishLive(ctx context.Context, orgID uuid.UUID, runID uu
 			toSubmit = append(toSubmit, blog.GeneratedArticle{
 				Topic: a.Topic, Slug: a.Slug, Path: a.Path, Title: a.Title,
 				Markdown: a.Markdown, HTML: a.HTML, WordCount: a.WordCount,
-				CoverImageURL: a.CoverImageURL,
+				CoverImageURL: a.CoverImageURL, Tool: a.Tool,
 			})
 		}
 	}

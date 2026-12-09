@@ -115,11 +115,13 @@ func insightFromArticle(a GeneratedArticle, publicBaseURL string) jobshoutcom.Su
 	if title == "" {
 		title = articleTitle(a.Markdown, a.Topic)
 	}
+	// jobshout.com has no calculators: an article's goes, line and all.
+	markdown := dropToolMarker(a.Markdown)
 	// The summary comes from the article as rendered now rather than the HTML
 	// stored when it was written, so articles stored before a rendering fix
 	// (a stray heading underline, say) still file with a clean summary.
 	summary := strings.TrimSpace(a.Excerpt)
-	if html, err := renderHTML(a.Markdown); err == nil && html != "" {
+	if html, err := renderHTML(markdown); err == nil && html != "" {
 		summary = summaryParagraph(html)
 	} else if summary == "" && a.HTML != "" {
 		summary = articleExcerpt(a.HTML)
@@ -128,8 +130,8 @@ func insightFromArticle(a GeneratedArticle, publicBaseURL string) jobshoutcom.Su
 		Kind:         jobshoutcom.KindArticle,
 		Title:        truncateRunes(title, insightsMaxTitle),
 		Summary:      truncateRunes(summary, insightsMaxSummary),
-		BodyMarkdown: insightsMarkdown(a.Markdown, publicBaseURL),
-		Topics:       insightTopics(a.Topic + " " + title + " " + proseOnly(a.Markdown)),
+		BodyMarkdown: insightsMarkdown(markdown, publicBaseURL),
+		Topics:       insightTopics(a.Topic + " " + title + " " + proseOnly(markdown)),
 		Submit:       true,
 	}
 	// Insights requires alt text with a cover; the cover is decorative art
