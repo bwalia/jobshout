@@ -573,7 +573,15 @@ func TestBlocks_CapabilitiesDecideWhatIsSent(t *testing.T) {
 	if s := older.created[0]["settings"].(map[string]any); s["kind"] != nil || s["once"] != nil {
 		t.Errorf("older OpsAPI got %v", s)
 	}
-	if p := promptsWith(stub, promptBlocks)[0]; strings.Contains(p, "public_results") || strings.Contains(p, ", nps") {
+	// The skill describes every type; what this website has is the field
+	// types line and the poll instruction.
+	typesLine := func(p string) string {
+		_, after, _ := strings.Cut(p, "FIELD TYPES THIS WEBSITE HAS:")
+		line, _, _ := strings.Cut(after, "\n")
+		return line
+	}
+	const pollTotals = `give its question "public_results": true`
+	if p := promptsWith(stub, promptBlocks)[0]; strings.Contains(p, pollTotals) || strings.Contains(typesLine(p), "nps") {
 		t.Error("an older OpsAPI's prompt offers only its own field types")
 	}
 
@@ -588,7 +596,7 @@ func TestBlocks_CapabilitiesDecideWhatIsSent(t *testing.T) {
 	if s := newer.created[0]["settings"].(map[string]any); s["kind"] != "poll" || s["once"] != "device" {
 		t.Errorf("newer OpsAPI got %v", s)
 	}
-	if p := promptsWith(stub, promptBlocks)[0]; !strings.Contains(p, `"public_results": true`) || !strings.Contains(p, "nps") {
+	if p := promptsWith(stub, promptBlocks)[0]; !strings.Contains(p, pollTotals) || !strings.Contains(typesLine(p), "nps") {
 		t.Error("a newer OpsAPI's prompt offers its public results and field types")
 	}
 }
