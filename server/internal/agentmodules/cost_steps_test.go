@@ -15,7 +15,7 @@ func TestCostStepsWellFormed(t *testing.T) {
 	kinds := map[string]bool{usage.TypeText: true, usage.TypeImage: true, usage.TypeVideo: true,
 		usage.TypeAudio: true, usage.TypeEmbedding: true}
 	sources := map[string]bool{agentmodule.ModelAgent: true, agentmodule.ModelChat: true, agentmodule.ModelImage: true,
-		agentmodule.ModelVideo: true, agentmodule.ModelSpeech: true, agentmodule.ModelKeyframes: true, agentmodule.ModelExternal: true}
+		agentmodule.ModelVideo: true, agentmodule.ModelSpeech: true, agentmodule.ModelKeyframes: true, agentmodule.ModelVideoHosted: true, agentmodule.ModelExternal: true}
 	withSteps := 0
 	for _, m := range agentmodule.All() {
 		fields := map[string]bool{}
