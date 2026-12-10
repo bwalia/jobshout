@@ -193,12 +193,12 @@ const (
 		"(the \"Interactive website content\" preset)"
 	noWebsiteReason = "this writer's website can't hold interactive blocks: they need an OpsAPI website"
 	spamReason      = "the website needs its spam protection set up first (Turnstile keys, under Forms → " +
-		"Spam protection) before a block can collect contact details"
+		"Spam protection) before a block can take answers"
 	maxBlocksReason = "an article holds at most 10 interactive blocks"
 )
 
-// errNoSpamCheck is OpsAPI refusing a block that collects contact details on
-// a website without Turnstile keys: something only a person can set up.
+// errNoSpamCheck is OpsAPI refusing a block that sends on a website without
+// Turnstile keys: something only a person can set up.
 var errNoSpamCheck = errors.New("blog: the website has no spam protection")
 
 //go:embed interactive/SKILL.md interactive/form-fields.md interactive/formulas.md interactive/alerts-and-remember.md
@@ -660,7 +660,9 @@ func (r *Runner) buildBlock(
 		if len(problems) == 0 {
 			var err error
 			form, problems, values, err = tryBlock(ctx, forms, form, d, kind, req.Blocks, caps)
-			if errors.Is(err, errNoSpamCheck) &&
+			// Without "email me" a calculator sends nothing, so it needs no
+			// spam protection; a quiz, poll or survey still sends its answers.
+			if errors.Is(err, errNoSpamCheck) && !kindRules(kind, caps).records &&
 				dropEmailMe("set up the website's spam protection (Turnstile keys, under Forms → Spam protection)") {
 				form, problems, values, err = tryBlock(ctx, forms, form, d, kind, req.Blocks, caps)
 			}
