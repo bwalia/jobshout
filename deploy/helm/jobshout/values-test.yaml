@@ -21,14 +21,14 @@ ai:
   blogProseModel: "qwen3.8:latest"
   blogMaxRuntime: "120m"
   blogProseNumCtx: 16384
-  # Hosted models, as proved on int. Claude and OpenAI keys are borrowed
-  # (jobshout-llm-diytax, jobshout-llm-opsapi below); FLUX appears once
-  # BFL_API_KEY is in jobshout/test/llm.
+  # Hosted models, as proved on int. Keys are this ring's own, in
+  # jobshout/test/llm (CLAUDE_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY); FLUX
+  # appears once BFL_API_KEY is there too.
   claudeModel: "claude-sonnet-5-5"
   claudeModels: "claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5,claude-fable-5-2"
   openaiModel: "gpt-5.4-mini"
   openaiModels: "gpt-5.4-mini,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6.1-sol,gpt-5.5,gpt-5.4,gpt-5.4-nano"
-  # gpt-image-1 is refused for the borrowed OpenAI key; gpt-image-2 generates.
+  # gpt-image-1 was refused for the key int shares; gpt-image-2 generates.
   imageOpenaiModel: "gpt-image-2"
   fluxHost: "bfl"
   fluxModel: "flux-2-pro"
@@ -70,17 +70,9 @@ extraSecretRefs:
   - jobshout-google
   # OPENAI_API_KEY / CLAUDE_API_KEY (or ANTHROPIC_API_KEY) / GEMINI_API_KEY:
   # each key set registers that provider in the model picker. Models are
-  # chosen with ai.*Model / ai.*Models (values.yaml), not here.
+  # chosen with ai.*Model / ai.*Models (values.yaml), not here. This ring's
+  # own keys, from jobshout/test/llm: nothing is borrowed from int.
   - jobshout-llm
-  # OPENAI_API_KEY borrowed from workstation-opsapi's int config (same key as
-  # int: shared quota and bill). Listed after jobshout-secrets, so it
-  # overrides that Secret's empty value.
-  - jobshout-llm-opsapi
-  # CLAUDE_API_KEY borrowed from diytaxreturn (jobshout-llm-diytax below), as
-  # on int. Listed after jobshout-llm, so it wins over any CLAUDE_API_KEY there.
-  - jobshout-llm-diytax
-  # GEMINI_API_KEY borrowed from JobShout's int key (jobshout/int/llm).
-  - jobshout-llm-gemini
   # Stripe keys and PLATFORM_ADMIN_EMAILS for model access (Vault
   # jobshout/test/billing). Optional until that path exists.
   - jobshout-billing
@@ -104,31 +96,6 @@ vaultSecrets:
   - name: jobshout-llm
     store: wslvault-backend
     key: jobshout/test/llm
-  # Borrowed: diytaxreturn's Anthropic key, read in place from its Vault
-  # (vault-backend), the key int uses. workstation-opsapi's ANTHROPIC_API_KEY
-  # was rejected by Anthropic (401 invalid x-api-key), so Claude no longer
-  # comes from there.
-  - name: jobshout-llm-diytax
-    store: vault-backend
-    key: secret/diytaxreturnuk/fastapi/int/config
-    data:
-      - secretKey: CLAUDE_API_KEY
-        property: ANTHROPIC_API_KEY
-  # Borrowed: workstation-opsapi's OpenAI key, read in place from WSL Vault
-  # (its int path, as int uses). Only this property is copied.
-  - name: jobshout-llm-opsapi
-    store: wslvault-backend
-    key: workstation-opsapi/int/config
-    data:
-      - secretKey: OPENAI_API_KEY
-        property: OPENAI_API_KEY
-  # Borrowed: JobShout int's Gemini key.
-  - name: jobshout-llm-gemini
-    store: wslvault-backend
-    key: jobshout/int/llm
-    data:
-      - secretKey: GEMINI_API_KEY
-        property: GEMINI_API_KEY
 
 # Secrets Rotation propagation on test. jobshout-secretsrot holds
 # SECRETS_VAULT_ADDR/SECRETS_VAULT_TOKEN and RP_API_TOKEN (Vault path above).
