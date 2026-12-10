@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import { getBlogDestinations, getWebsiteForms } from "@/lib/api/blog";
-import { useBlogConfig, useGenerateBlog } from "@/lib/hooks/useBlog";
-import { useAgent } from "@/lib/hooks/useAgents";
+import { useBlogConfig, useLaunchWriter } from "@/lib/hooks/useBlog";
+import { useAgent, useAgents } from "@/lib/hooks/useAgents";
+import { useLaunchProject } from "@/lib/hooks/useLaunchProject";
 import { useAgentSchemas } from "@/lib/hooks/useAgentSchemas";
 import { fieldDefault, fieldOptions } from "@/lib/agents/input-schemas";
 import { WRITER_SETTING_KEYS, type BlogBrief } from "@/lib/types/blog";
@@ -88,7 +89,16 @@ export function GenerateArticleDialog({
   agentId?: string;
 }) {
   const router = useRouter();
-  const generate = useGenerateBlog();
+  const generate = useLaunchWriter();
+  const { projects, projectId, setProjectId } = useLaunchProject();
+  // Outputs names no writer: run as the Article Writer itself, not a clone.
+  const { data: agentList } = useAgents({ per_page: 100 });
+  const writers = (agentList?.data ?? []).filter(
+    (a) => a.metadata?.builtin === ARTICLE_WRITER
+  );
+  const writerId =
+    agentId ??
+    (writers.find((a) => a.name === "Article Writer") ?? writers[0])?.id;
   const [rows, setRows] = useState<BriefRow[]>([newRow()]);
   const [model, setModel] = useState("");
   // The reader and sector apply to the whole run: one dialog writes one kind
@@ -135,7 +145,13 @@ export function GenerateArticleDialog({
 
   const filled = rows.filter((r) => r.topic.trim() !== "");
   const atCap = rows.length >= HARD_MAX_ARTICLES;
-  const canSubmit = filled.length > 0 && !generate.isPending && !addingSite && !tooManyBlocks;
+  const canSubmit =
+    filled.length > 0 &&
+    !generate.isPending &&
+    !addingSite &&
+    !tooManyBlocks &&
+    Boolean(projectId) &&
+    Boolean(writerId);
 
   if (!open) return null;
 
@@ -171,40 +187,39 @@ export function GenerateArticleDialog({
     e.preventDefault();
     if (!canSubmit) return;
 
-    const briefs: BlogBrief[] = filled.map((r) => {
-      const blocks = blockLines(r.blocksText);
-      return {
-        topic: r.topic.trim(),
-        context: r.context?.trim() || undefined,
-        blocks: blocks.length > 0 ? blocks : undefined,
-        form_uuid: r.form_uuid || undefined,
+    if (!writerId || !projectId) return;
+
+    // One board task per article, each its own run: the same launch as New
+    // task, Run task and chat, so every article shows on Tasks.
+    const launches = filled.map((r) => {
+      const values: Record<string, string> = { topic: r.topic.trim() };
+      const set = (k: string, v: string | undefined) => {
+        if (v && v.trim()) values[k] = v.trim();
       };
+      set("context", r.context);
+      set("blocks", blockLines(r.blocksText).join("\n"));
+      set("form_uuid", r.form_uuid);
+      set("audience", runAudience);
+      set("industry", industry);
+      set("model", model);
+      set("destination", destination);
+      return { agentId: writerId, projectId, values };
     });
 
-    generate.mutate(
-      {
-        briefs,
-        model: model.trim() || undefined,
-        audience: runAudience || undefined,
-        industry: industry.trim() || undefined,
-        agent_id: agentId,
-        destination: destination || undefined,
+    generate.mutate(launches, {
+      onSuccess: (results) => {
+        setRows([newRow()]);
+        setModel("");
+        setRunAudience("");
+        setIndustry("");
+        setDestination("");
+        setAddingSite(false);
+        onClose();
+        // One article: watch it work. Several: Outputs lists them all.
+        const runId = results.length === 1 ? results[0].run_id : null;
+        if (runId) router.push(`/articles/${runId}`);
       },
-      {
-        onSuccess: (run) => {
-          setRows([newRow()]);
-          setModel("");
-          setRunAudience("");
-          setIndustry("");
-          setDestination("");
-          setAddingSite(false);
-          onClose();
-          // Go straight to the run so the user watches it work rather than
-          // wondering whether anything happened.
-          router.push(`/articles/${run.id}`);
-        },
-      }
-    );
+    });
   }
 
   return (
@@ -226,6 +241,32 @@ export function GenerateArticleDialog({
 
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label htmlFor="launch-project" className="text-xs text-muted-foreground">
+                Project
+              </label>
+              {projects.length === 0 ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Create a project first: each article is a task filed under one.
+                </p>
+              ) : (
+                <select
+                  id="launch-project"
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <p className="mt-1 text-2xs text-muted-foreground">
+                Each article becomes a task here, so it shows on Tasks too.
+              </p>
+            </div>
             <div>
               <label htmlFor="audience" className="text-xs text-muted-foreground">
                 Written for
@@ -474,6 +515,12 @@ export function GenerateArticleDialog({
               <span>
                 {" "}
                 — maximum is {HARD_MAX_ARTICLES}
+              </span>
+            )}
+            {agentList && !writerId && (
+              <span className="text-destructive">
+                {" "}
+                — no Article Writer agent in this organisation
               </span>
             )}
           </p>

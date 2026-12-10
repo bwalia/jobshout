@@ -83,7 +83,7 @@ function deriveLaunchValues(
  * task, then dispatches the specialist. One source of truth with chat.
  */
 export async function launchAgent(opts: {
-  agent: Agent;
+  agent: Pick<Agent, "id">;
   projectId: string;
   taskId?: string;
   values: Record<string, string>;
