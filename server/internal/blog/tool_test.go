@@ -456,6 +456,31 @@ func TestBlocks_GiveUpLeavesTheDraftWhenDeleteIsRefused(t *testing.T) {
 	}
 }
 
+// The writer's own block that fails, with its draft left behind, is listed
+// too (10 Dec: a calculator no one asked for failed and its draft sat in the
+// website's Forms with nothing on the article page to say so).
+func TestBlocks_OwnBlockDraftLeftIsListed(t *testing.T) {
+	forms := &fakeForms{deleteStatus: http.StatusForbidden, values: func(id string, a map[string]any, v int) map[string]any {
+		out := rentValues(id, a, v)
+		out["max_loan"] = nil
+		return out
+	}}
+	a, _, _ := blockRun(t, forms, model.BlogBrief{}, siteSettings, blocksReply(calcBlock),
+		scriptedResponse{trigger: promptBlockRepair, content: `{"form": null}`})
+
+	b := blockOf(a.Blocks, "calculator")
+	if b == nil || b.Status != model.BlockNotBuilt || !strings.Contains(b.Reason, `Its draft "Rent calculator" `+draftLeft) {
+		t.Fatalf("the left draft should be listed: %+v", a.Blocks)
+	}
+	// Deleted, it is not listed: the writer's own idea is optional.
+	deleted := &fakeForms{values: forms.values}
+	a, _, _ = blockRun(t, deleted, model.BlogBrief{}, siteSettings, blocksReply(calcBlock),
+		scriptedResponse{trigger: promptBlockRepair, content: `{"form": null}`})
+	if len(a.Blocks) != 0 {
+		t.Errorf("a deleted draft should not be listed: %+v", a.Blocks)
+	}
+}
+
 // A key without forms gets no blocks, a request is listed with the scope it
 // needs, and nothing goes to repair. The website's forms are read once per
 // run, before anything is designed, and a refusal is kept: a cms-only key
