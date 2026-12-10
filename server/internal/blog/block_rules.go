@@ -127,6 +127,12 @@ func requestKind(request string) string {
 	return kind
 }
 
+// noEmailPattern is a client's request saying the block asks for no email
+// ("No email.", "without an email address", "don't ask for contact details"):
+// the block then never offers "email me", whatever its design says.
+var noEmailPattern = regexp.MustCompile(
+	`(?i)\b(no|without( an?)?|(don[’']?t|do not) (ask for|collect)( an?)?)\s+(e-?mails?|contact details?)\b`)
+
 // The contact section's keys: the model may not use them.
 const (
 	keyName        = "your_name"

@@ -3,6 +3,7 @@ package blog
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -562,7 +563,7 @@ func TestUncheckedFigures(t *testing.T) {
 		"Lenders cut 300 products and the base rate fell to 3.75% on 6 November.\n\n" +
 		"```text\n£999 in code\n```\n\nSee [the 2025 guide](https://example.test/guide-123456) and `v1.2.3`. " +
 		"Fees rose 42% and 42% again."
-	got := uncheckedFigures(md, rb, []float64{1000, 174545.45})
+	got := uncheckedFigures(md, rb, []articleBlock{{values: []float64{1000, 174545.45}}})
 	want := []string{"300", "3.75%", "42%"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -577,5 +578,57 @@ func TestUncheckedFigures(t *testing.T) {
 	}
 	if got := uncheckedFigures("Nothing to see in 2026, only 3 tips.", nil, nil); len(got) != 0 {
 		t.Errorf("no figures: %v", got)
+	}
+}
+
+// A block's own words are checked like the prose: a figure in its title,
+// description, labels, help, paragraphs, results or options that nothing
+// supports is listed with the block's title, even when the prose has it too.
+// The list stops at maxUncheckedFigures.
+func TestUncheckedFigures_InBlocks(t *testing.T) {
+	rb := &research.Brief{Findings: []research.Finding{{Claim: "The main rate of corporation tax is 25%."}}}
+	d := designOf(t, `{"kind": "recommendation", "form": {"title": "Personal name or limited company?",
+	  "description": "Two questions.", "fields": [
+	  {"type": "radio", "key": "profit", "label": "Your yearly profit", "help": "Above it, the 25% main rate.",
+	   "options": [{"value": "low", "label": "Under £50,000"}, "Over £250,000"]},
+	  {"type": "result", "key": "ltd", "text": "A company may suit you: corporation tax rates (19% as of 10 December 2026).",
+	   "logic": {"rules": [{"field": "profit", "op": "eq", "value": "Over £250,000"}]}}]}}`)
+	const title = "Personal name or limited company?"
+	blocks := []articleBlock{{ArticleBlock: model.ArticleBlock{Title: title}, text: blockText(d.form()),
+		values: []float64{50000}}}
+
+	got := uncheckedFigures("# Tax\n\nSmall profits pay 19%.", rb, blocks)
+	want := []string{
+		"19%: “Small profits pay 19%.”",
+		"£250,000: in the block “" + title + "”: “Over £250,000”",
+		"19%: in the block “" + title + "”: “A company may suit you: corporation tax rates (19% as of 10 December 2026).”",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	var many strings.Builder
+	for i := 0; i < maxUncheckedFigures; i++ {
+		many.WriteString("£" + strconv.Itoa(1000+i) + " ")
+	}
+	if got := uncheckedFigures(many.String(), rb, blocks); len(got) != maxUncheckedFigures {
+		t.Errorf("listed %d, want at most %d", len(got), maxUncheckedFigures)
+	}
+}
+
+// The client's "No email" is read from their request.
+func TestNoEmailPattern(t *testing.T) {
+	for in, want := range map[string]bool{
+		"Quiz: are you ready to be a landlord? Scored when the reader sends, showing the score. No email.": true,
+		"Poll: would you buy abroad? Without an email address":                                             true,
+		"A survey; don’t ask for contact details":                                                          true,
+		"Calculator (do not collect emails)":                                                               true,
+		"Calculator: email me my numbers":                                                                  false,
+		"Quiz: do you know your email rights?":                                                             false,
+		"Callback form, no phone":                                                                          false,
+	} {
+		if got := noEmailPattern.MatchString(in); got != want {
+			t.Errorf("%q: %v, want %v", in, got, want)
+		}
 	}
 }

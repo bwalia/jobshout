@@ -223,9 +223,10 @@ type articleBlock struct {
 	Intro string
 	// Placement is the section heading it follows ("" is where it fits).
 	Placement string
-	// values are the numbers its checks used and gave, for the figures
-	// checklist.
+	// values are the numbers its checks used and gave, and text the words the
+	// reader reads in it (blockText), for the figures checklist.
 	values []float64
+	text   string
 }
 
 // placed reports whether the block is in the article: built or the website's
@@ -503,6 +504,10 @@ func (r *Runner) buildBlocks(
 			}
 			continue
 		}
+		// The client's "No email" stands, whatever the design says.
+		if n > 0 && noEmailPattern.MatchString(requests[n-1]) {
+			d.Collect = false
+		}
 		b, reason := r.buildBlock(ctx, req, plan.Title, d, kind, caps, note)
 		if b == nil {
 			r.logger.Warn("blog: block not built", zap.String("title", plan.Title),
@@ -625,6 +630,19 @@ func (r *Runner) buildBlock(
 	ctx context.Context, req GenerateRequest, title string, d blockDesign, kind string,
 	caps *opsapi.FormCapabilities, note func(string, ...any),
 ) (*articleBlock, string) {
+	// "Email me" is an extra on a kind that works without it: what the
+	// website lacks for it costs the extra, never the block.
+	dropEmailMe := func(setUp string) bool {
+		if blockKinds[kind].contact != contactOptional || !bool(d.Collect) {
+			return false
+		}
+		d.Collect = false
+		note("Building the %s for %s without \"email me\": %s to offer it", kind, title, setUp)
+		return true
+	}
+	if strings.TrimSpace(req.Blocks.PrivacyURL) == "" {
+		dropEmailMe("add the website's privacy page in the writer's settings")
+	}
 	if why := blockUnavailable(kind, d.collects(kind), req.Blocks); why != "" {
 		return nil, why
 	}
@@ -637,6 +655,10 @@ func (r *Runner) buildBlock(
 		if len(problems) == 0 {
 			var err error
 			form, problems, values, err = tryBlock(ctx, forms, form, d, kind, req.Blocks, caps)
+			if errors.Is(err, errNoSpamCheck) &&
+				dropEmailMe("set up the website's spam protection (Turnstile keys, under Forms → Spam protection)") {
+				form, problems, values, err = tryBlock(ctx, forms, form, d, kind, req.Blocks, caps)
+			}
 			switch {
 			case errors.Is(err, opsapi.ErrFormsUnavailable):
 				return nil, noFormsReason + r.dropTool(ctx, forms, form)
@@ -672,6 +694,7 @@ func (r *Runner) buildBlock(
 				Intro:     strings.TrimSpace(d.Intro.String()),
 				Placement: strings.TrimSpace(d.Placement.String()),
 				values:    values,
+				text:      blockText(d.form()),
 			}, ""
 		}
 	}
@@ -839,15 +862,6 @@ func (p *writePlan) articleBlocks() []model.ArticleBlock {
 	return out
 }
 
-// blockValues are the numbers the plan's blocks were checked with.
-func (p *writePlan) blockValues() []float64 {
-	var out []float64
-	for _, b := range p.blocks {
-		out = append(out, b.values...)
-	}
-	return out
-}
-
 // toolJSON is generateJSON with the prose calls' context window: the skill
 // alone is some 8,000 tokens, more than a default window holds beside the
 // findings.
@@ -869,7 +883,8 @@ func (r *Runner) toolJSON(ctx context.Context, modelName, prompt string, v any) 
 
 // repairBlock hands one block back with every problem found. ok is false when
 // the model gives up or gives nothing usable. The block keeps its kind, the
-// request it answers and, unless the model moves them, its place.
+// request it answers, whether it offers "email me" (a repair never turns it
+// back on) and, unless the model moves them, its place.
 func (r *Runner) repairBlock(ctx context.Context, req GenerateRequest, d blockDesign, problems []string) (blockDesign, bool) {
 	var raw json.RawMessage
 	if err := r.toolJSON(ctx, r.structuredModel(req), r.blockRepairPrompt(d, problems), &raw); err != nil {
@@ -880,7 +895,7 @@ func (r *Runner) repairBlock(ctx context.Context, req GenerateRequest, d blockDe
 		return d, false
 	}
 	fixed := designs[0]
-	fixed.Kind, fixed.Request = d.Kind, d.Request
+	fixed.Kind, fixed.Request, fixed.Collect = d.Kind, d.Request, d.Collect
 	fixed.Placement = flexibleString(firstNonBlank(fixed.Placement.String(), d.Placement.String()))
 	fixed.Intro = flexibleString(firstNonBlank(fixed.Intro.String(), d.Intro.String()))
 	return fixed, true
@@ -993,7 +1008,8 @@ For each block:
   numbers out in full; where a source rounded, add "tolerance" (relative, at most
   0.001). null expects no value. "expect_text" ({result key: words it must contain})
   is optional. Other kinds may give none.
-- collect: true to offer "email me" (see above).
+- collect: true to offer "email me" (see above). When the client's request says no
+  email, collect is false.
 - placement: the section heading above, exactly as written, that the block follows.
 - intro: one sentence the article points the reader to it with.%s
 

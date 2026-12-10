@@ -79,8 +79,9 @@ type GeneratedArticle struct {
 	// asked for that were not built. render puts each placed block's embed
 	// where the markdown has its [[opsapi-block:<key>]] line.
 	Blocks []model.ArticleBlock
-	// UncheckedFigures are figures in the prose that no finding and no
-	// block's checked value supports, for a person to check.
+	// UncheckedFigures are figures in the prose, and in the blocks the writer
+	// built, that no finding and no block's checked value supports, for a
+	// person to check.
 	UncheckedFigures []string
 }
 
@@ -369,10 +370,11 @@ func (r *Runner) writeOne(
 	// Exactly one line per block, wherever the rewrites left it, and none
 	// for a block that is not in the article.
 	markdown = placeBlockMarkers(markdown, plan.blocks)
-	// Figures a person checks: the numbers in the prose that no finding and
-	// no block's checked value gives. Read before the date stamp and the
-	// reference list, which are the pipeline's own.
-	unchecked := uncheckedFigures(markdown, rb, plan.blockValues())
+	// Figures a person checks: the numbers in the prose and in the blocks the
+	// writer built that no finding and no block's checked value gives. Read
+	// before the date stamp and the reference list, which are the pipeline's
+	// own.
+	unchecked := uncheckedFigures(markdown, rb, plan.blocks)
 	if len(unchecked) > 0 {
 		r.logger.Info("blog: figures to check", zap.String("title", plan.Title), zap.Strings("figures", unchecked))
 		report(progress, model.BlogStepReviewing, fmt.Sprintf("%d figure(s) in %s to check before it goes live",

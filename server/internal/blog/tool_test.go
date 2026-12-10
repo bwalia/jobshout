@@ -90,6 +90,9 @@ type fakeForms struct {
 	// Refusals: non-zero statuses, or creates refused with these words.
 	listStatus, createStatus, deleteStatus int
 	createError                            string
+	// noTurnstile is a website without its spam protection keys: creating a
+	// form with the spam check on is refused.
+	noTurnstile bool
 }
 
 // rentValues is the right sum for calcBlock.
@@ -163,6 +166,7 @@ func (f *fakeForms) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(`{"success":true,"data":` + f.caps + `}`))
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v2/forms":
+		settings, _ := body["settings"].(map[string]any)
 		switch {
 		case f.createStatus != 0:
 			refuse(f.createStatus, "Permission denied")
@@ -170,9 +174,11 @@ func (f *fakeForms) handle(w http.ResponseWriter, r *http.Request) {
 		case f.createError != "":
 			refuse(http.StatusBadRequest, f.createError)
 			return
+		case f.noTurnstile && settings["captcha"] == true:
+			refuse(http.StatusBadRequest, "captcha needs Turnstile keys first (Forms → Spam protection)")
+			return
 		}
 		f.created = append(f.created, body)
-		settings, _ := body["settings"].(map[string]any)
 		id := add(map[string]any{"title": body["title"], "status": "draft", "kind": settings["kind"]})
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(f.present(id)))
@@ -601,9 +607,10 @@ func TestBlocks_CapabilitiesDecideWhatIsSent(t *testing.T) {
 	}
 }
 
-// A block that collects contact details needs the website's privacy page and
-// its spam protection; without them it is not built, and the run says what
-// to set up. Neither is something the model can repair.
+// A block that exists to collect contact details (a lead, booking, newsletter
+// or download) needs the website's privacy page and its spam protection;
+// without them it is not built, and the run says what to set up. Neither is
+// something the model can repair.
 func TestBlocks_CollectingNeedsPrivacyPageAndSpamProtection(t *testing.T) {
 	brief := model.BlogBrief{Blocks: []string{"Callback form with name, email and phone"}}
 
@@ -625,6 +632,98 @@ func TestBlocks_CollectingNeedsPrivacyPageAndSpamProtection(t *testing.T) {
 	}
 	if len(promptsWith(stub, promptBlockRepair)) != 0 {
 		t.Error("spam protection is set up by a person, not repaired by the model")
+	}
+}
+
+// quizValues scores scoredQuiz, as an OpsAPI that scores quizzes does.
+func quizValues(_ string, a map[string]any, _ int) map[string]any {
+	score := 0.0
+	if a["cover"] == "125" {
+		score++
+	}
+	if changes, _ := a["changes"].([]any); len(changes) == 1 && changes[0] == "rent" {
+		score++
+	}
+	return map[string]any{"quiz_score": score, "quiz_max": 2.0}
+}
+
+// "Email me" is an extra on a quiz: without the website's privacy page or its
+// spam protection the quiz is built without it, and the run says what to set
+// up. The client's "No email" turns it off whatever the design says, and a
+// repair never turns it back on.
+func TestBlocks_EmailMeIsAnExtra(t *testing.T) {
+	quiz := strings.Replace(scoredQuiz, `{"form":`, `{"kind": "quiz", "request": 1, "collect": true, "form":`, 1)
+	const request = "Quiz: are you ready to be a landlord? 5 questions, scored when the reader sends, showing the score."
+	run := func(t *testing.T, forms *fakeForms, request string, ws model.BlockSettings,
+		extra ...scriptedResponse) (*stubLLM, []string) {
+		t.Helper()
+		forms.caps = `{"version":1,"features":{"quiz_scoring":true}}`
+		if forms.values == nil {
+			forms.values = quizValues
+		}
+		a, stub, notes := blockRun(t, forms, model.BlogBrief{Blocks: []string{request}}, ws, blocksReply(quiz), extra...)
+		if b := blockOf(a.Blocks, "quiz"); b == nil || b.Status != model.BlockBuilt {
+			t.Fatalf("the quiz should be built: %+v", a.Blocks)
+		}
+		for _, body := range append(append([]map[string]any{}, forms.created...), forms.updated...) {
+			s := body["settings"].(map[string]any)
+			if fieldByKey(body, "your_email") != nil || fieldByKey(body, "contact_heading") != nil ||
+				s["captcha"] != nil || s["auto_reply"] != nil || s["submit"] != true {
+				t.Errorf("sent with contact details: %s, %v", fieldKeys(body), s)
+			}
+		}
+		return stub, notes
+	}
+
+	t.Run("no privacy page", func(t *testing.T) {
+		ws := siteSettings
+		ws.PrivacyURL = ""
+		_, notes := run(t, &fakeForms{}, request, ws)
+		if !hasNote(notes, `Building the quiz for Rent without "email me": add the website's privacy page`) {
+			t.Errorf("notes = %v", notes)
+		}
+	})
+
+	t.Run("no spam protection", func(t *testing.T) {
+		forms := &fakeForms{noTurnstile: true}
+		stub, notes := run(t, forms, request, siteSettings)
+		if !hasNote(notes, `Building the quiz for Rent without "email me": set up the website's spam protection`) {
+			t.Errorf("notes = %v", notes)
+		}
+		if len(forms.created) != 1 || len(promptsWith(stub, promptBlockRepair)) != 0 {
+			t.Errorf("created %d: the quiz is made again without it, with no repair", len(forms.created))
+		}
+	})
+
+	t.Run("the client said no email", func(t *testing.T) {
+		// The first design's sum is wrong; the repair asks to collect again.
+		forms := &fakeForms{values: func(id string, a map[string]any, version int) map[string]any {
+			v := quizValues(id, a, version)
+			if version == 0 {
+				v["quiz_max"] = 3.0
+			}
+			return v
+		}}
+		stub, notes := run(t, forms, request+" No email.", siteSettings,
+			scriptedResponse{trigger: promptBlockRepair, content: quiz})
+		if len(forms.updated) != 1 || hasNote(notes, `without "email me"`) {
+			t.Errorf("updated %d, notes %v: the repaired quiz still asks for no email, and the client's "+
+				"choice needs no note", len(forms.updated), notes)
+		}
+		if !strings.Contains(promptsWith(stub, promptBlocks)[0], "collect is false") {
+			t.Error("the design prompt should say no email means collect is false")
+		}
+	})
+}
+
+// A built block's own words go to the figures checklist, under its title.
+func TestBlocks_FiguresInABlockAreChecked(t *testing.T) {
+	calc := strings.Replace(calcBlock, `"label": "Monthly rent",`,
+		`"label": "Monthly rent", "help": "Lenders want the rent to cover 125% of the interest.",`, 1)
+	a, _, _ := blockRun(t, &fakeForms{}, model.BlogBrief{}, siteSettings, blocksReply(calc))
+	want := "125%: in the block “Rent calculator”: “Lenders want the rent to cover 125% of the interest.”"
+	if len(a.UncheckedFigures) != 1 || a.UncheckedFigures[0] != want {
+		t.Errorf("UncheckedFigures = %q, want %q", a.UncheckedFigures, want)
 	}
 }
 
