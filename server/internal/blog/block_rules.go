@@ -145,11 +145,34 @@ var reservedKeys = map[string]bool{
 
 // contactTypes are questions only the pipeline's contact section asks;
 // barredTypes are never in a block in a post (uploads, hidden link values,
-// signatures).
+// signatures, and pictures: one comes from the media library, and no one is
+// there to choose it).
 var (
 	contactTypes = map[string]bool{"name": true, "email": true, "phone": true, "address": true, "consent": true}
-	barredTypes  = map[string]bool{"file_upload": true, "hidden": true, "agreement": true}
+	barredTypes  = map[string]bool{"file_upload": true, "hidden": true, "agreement": true, "image": true}
 )
+
+// quizKeys are what an OpsAPI that scores quizzes works out once the answers
+// are sent: only what's shown after sending (when: after_submit) may read them.
+var quizKeys = map[string]bool{"quiz_score": true, "quiz_max": true}
+
+// kindRules is a kind's rules on this website. An OpsAPI that scores quizzes
+// itself (1.0.563) marks the right answers on the server, so a quiz is sent to
+// see its score; one with charts draws a chart field.
+func kindRules(kind string, caps *opsapi.FormCapabilities) blockKind {
+	k := blockKinds[kind]
+	switch {
+	case kind == "quiz" && caps.Has("quiz_scoring"):
+		k.records = true
+		k.about = "3 to 8 choice questions answerable from the article, each right answer marked " +
+			"\"correct\": true. The server scores them when the reader sends; a result with " +
+			"\"when\": \"after_submit\" shows {{quiz_score}} out of {{quiz_max}}"
+	case kind == "chart" && caps.Has("chart"):
+		k.about = "a chart field of figures from the findings, every point copied exactly, with its source " +
+			"(title, https url, checked_on); or a sweep showing how a calculation above moves as one number changes"
+	}
+	return k
+}
 
 // fieldTypes561 are the field types of OpsAPI 1.0.561, the release before
 // capabilities: what an older website has (lib/forms/fields.lua TYPES).
@@ -337,6 +360,19 @@ func fieldRefs(f map[string]any) []fieldRef {
 		}
 	case "poll_results":
 		refs = append(refs, fieldRef{key: str(f["field"]), poll: true})
+	case "chart":
+		if p := str(f["poll"]); p != "" {
+			refs = append(refs, fieldRef{key: p, poll: true})
+		}
+		if sweep, ok := f["sweep"].(map[string]any); ok {
+			refs = append(refs, fieldRef{key: str(sweep["input"]), numeric: true})
+		}
+		series, _ := f["series"].([]any)
+		for _, s := range series {
+			if m, ok := s.(map[string]any); ok && str(m["key"]) != "" {
+				refs = append(refs, fieldRef{key: str(m["key"]), numeric: true})
+			}
+		}
 	}
 	return refs
 }
@@ -382,6 +418,7 @@ func precheckBlock(d blockDesign, kind string, caps *opsapi.FormCapabilities) []
 		add("give the form its fields")
 	}
 	types := siteFieldTypes(caps)
+	scored := caps.Has("quiz_scoring")
 	above := map[string]string{} // key → type, of the fields above that hold a value
 	polls := map[string]bool{}   // keys of poll questions (public_results) above
 	seen := map[string]bool{}
@@ -428,8 +465,12 @@ func precheckBlock(d blockDesign, kind string, caps *opsapi.FormCapabilities) []
 				add("%s asks for %s, which a block may never ask for", name, what)
 			}
 		}
+		afterSubmit := scored && str(f["when"]) == "after_submit"
 		for _, ref := range fieldRefs(f) {
 			src, ok := above[ref.key]
+			if !ok && afterSubmit && quizKeys[ref.key] {
+				src, ok = "calculation", true
+			}
 			switch {
 			case !ok:
 				add("%s: '%s' must be the key of a question or calculation above it", name, ref.key)
@@ -443,7 +484,7 @@ func precheckBlock(d blockDesign, kind string, caps *opsapi.FormCapabilities) []
 			}
 		}
 		for _, ref := range logicRefs(f) {
-			if _, ok := above[ref]; !ok {
+			if _, ok := above[ref]; !ok && !(afterSubmit && quizKeys[ref]) {
 				add("%s: its logic reads '%s', which must be a question above it", name, ref)
 			}
 		}
@@ -502,7 +543,7 @@ func precheckBlock(d blockDesign, kind string, caps *opsapi.FormCapabilities) []
 			}
 		}
 		for _, k := range sortedKeys(t.Expect) {
-			if _, ok := above[k]; !ok {
+			if _, ok := above[k]; !ok && !(scored && quizKeys[k]) {
 				add("%s expects '%s', which is not a question or calculation of the form", name, k)
 			}
 		}
@@ -532,11 +573,23 @@ func kindProblems(kind string, fields []any, count map[string]int, polls map[str
 		if choices < 2 {
 			problems = append(problems, "a quiz needs at least 2 questions with choices")
 		}
-		if count["calculation"] == 0 {
-			problems = append(problems, "score the answers with a calculation")
-		}
-		if count["result"] == 0 {
-			problems = append(problems, "give a result sentence for each score band")
+		switch {
+		case caps.Has("quiz_scoring"): // scored on the server: the answers never reach the page
+			if !anyField(fields, marksAnswers) {
+				problems = append(problems, "mark each right answer with \"correct\": true (or give options a \"score\")")
+			}
+			if !anyField(fields, func(f map[string]any) bool {
+				return str(f["type"]) == "result" && str(f["when"]) == "after_submit"
+			}) {
+				problems = append(problems, "show the score with a result whose \"when\" is \"after_submit\"")
+			}
+		default:
+			if count["calculation"] == 0 {
+				problems = append(problems, "score the answers with a calculation")
+			}
+			if count["result"] == 0 {
+				problems = append(problems, "give a result sentence for each score band")
+			}
 		}
 	case "poll":
 		if count["radio"]+count["single_select"]+count["multi_select"] == 0 {
@@ -562,7 +615,12 @@ func kindProblems(kind string, fields []any, count map[string]int, polls map[str
 			problems = append(problems, "a survey needs at least one question")
 		}
 	case "chart":
-		if count["bars"] == 0 {
+		switch {
+		case count["bars"]+count["chart"] > 0:
+		case caps.Has("chart"):
+			problems = append(problems, "a chart needs a chart field: figures from the findings with their "+
+				"source, or a sweep of a calculation above")
+		default:
 			problems = append(problems, "a chart needs a bars field comparing 2 to 6 figures from the findings")
 		}
 	case "recommendation":
@@ -583,6 +641,27 @@ func showsResult(fields []any) bool {
 			if str(f["display"]) != "hidden" {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func anyField(fields []any, ok func(map[string]any) bool) bool {
+	for _, raw := range fields {
+		if f, _ := raw.(map[string]any); f != nil && ok(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// marksAnswers reports whether a question marks a right answer (correct, or
+// points by score) for the server to score.
+func marksAnswers(f map[string]any) bool {
+	opts, _ := f["options"].([]any)
+	for _, o := range opts {
+		if m, ok := o.(map[string]any); ok && (m["correct"] == true || m["score"] != nil) {
+			return true
 		}
 	}
 	return false
@@ -628,11 +707,11 @@ func blockBody(d blockDesign, kind string, ws model.BlockSettings, caps *opsapi.
 	}
 	contact := d.collects(kind)
 	if contact {
-		fields = append(fields, contactFields(kind, ws)...)
+		fields = append(fields, contactFields(kind, ws, caps)...)
 	}
 	body["fields"] = fields
 
-	submit := contact || blockKinds[kind].records
+	submit := contact || kindRules(kind, caps).records
 	settings := map[string]any{"submit": submit}
 	in, _ := form["settings"].(map[string]any)
 	for _, k := range designSettings {
@@ -642,10 +721,25 @@ func blockBody(d blockDesign, kind string, ws model.BlockSettings, caps *opsapi.
 			settings[k] = nil
 		}
 	}
+	// The look is the design's (the skill says when to use the editorial
+	// one); colours, fonts and logos are not. An older OpsAPI ignores it.
+	theme := map[string]any{}
+	if t, ok := in["theme"].(map[string]any); ok {
+		for _, k := range []string{"look", "eyebrow", "submit_label"} {
+			if v := str(t[k]); v != "" {
+				theme[k] = v
+			}
+		}
+	}
+	if len(theme) > 0 {
+		settings["theme"] = theme
+	} else if update {
+		settings["theme"] = nil
+	}
 	added := map[string]any{"captcha": nil, "retention_days": nil, "auto_reply": nil}
 	if caps.Has("once") { // one vote per device; never sent to an older OpsAPI
 		added["once"] = nil
-		if kind == "poll" {
+		if kind == "poll" || kind == "survey" {
 			added["once"] = "device"
 		}
 	}
@@ -656,7 +750,7 @@ func blockBody(d blockDesign, kind string, ws model.BlockSettings, caps *opsapi.
 		// Turnstile on any block that collects contact details, failing
 		// closed: a website without its keys refuses the form (errNoSpamCheck).
 		added["captcha"] = true
-		added["auto_reply"] = autoReply(kind, str(form["title"]), visible, ws)
+		added["auto_reply"] = autoReply(kind, str(form["title"]), visible, ws, caps)
 	}
 	for k, v := range added {
 		if v != nil || update {
@@ -706,8 +800,8 @@ func leadFields(ws model.BlockSettings) []string {
 // heading, one line on what the details are for with the privacy notice, the
 // details its kind needs, and a separate marketing consent that is never
 // ticked in advance.
-func contactFields(kind string, ws model.BlockSettings) []any {
-	k := blockKinds[kind]
+func contactFields(kind string, ws model.BlockSettings, caps *opsapi.FormCapabilities) []any {
+	k := kindRules(kind, caps)
 	want := []string{model.LeadFieldEmail}
 	switch kind {
 	case "lead", "booking":
@@ -783,10 +877,14 @@ func visibleCalculations(fields []any) []visibleCalculation {
 // autoReply is the email a reader who leaves their address gets, by kind:
 // their numbers or result (OpsAPI fills each {{key}} on the server), or a
 // thank-you. Never the model's words.
-func autoReply(kind, title string, visible []visibleCalculation, ws model.BlockSettings) map[string]any {
+func autoReply(kind, title string, visible []visibleCalculation, ws model.BlockSettings,
+	caps *opsapi.FormCapabilities) map[string]any {
 	k := blockKinds[kind]
 	title = truncateRunes(firstNonBlank(title, "our form"), 120)
 	lines := []string{fmt.Sprintf(k.reply, title)}
+	if kind == "quiz" && caps.Has("quiz_scoring") {
+		lines = append(lines, "Your score: {{quiz_score}} out of {{quiz_max}}")
+	}
 	if kind == "calculator" || kind == "quiz" || kind == "recommendation" {
 		for _, c := range visible {
 			lines = append(lines, fmt.Sprintf("%s: {{%s}}", c.label, c.key))

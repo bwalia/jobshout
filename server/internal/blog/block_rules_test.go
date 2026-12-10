@@ -156,9 +156,47 @@ func TestBlockBody_ByKind(t *testing.T) {
 		}
 	})
 
+	t.Run("survey", func(t *testing.T) {
+		survey := designOf(t, `{"kind": "survey", "form": {"title": "S", "fields": [{"type": "rating", "key": "useful", "label": "Useful?"}]}}`)
+		if s := blockBody(survey, "survey", model.BlockSettings{}, newCaps, false)["settings"].(map[string]any); s["once"] != "device" {
+			t.Errorf("one answer per device: %v", s)
+		}
+	})
+
+	t.Run("quiz scored on the server", func(t *testing.T) {
+		q := designOf(t, scoredQuiz)
+		q.Collect = true
+		body := blockBody(q, "quiz", ws, scoring, false)
+		s := body["settings"].(map[string]any)
+		if f := fieldByKey(body, "your_email"); s["submit"] != true || f["required"] != false {
+			t.Errorf("the score shows once it's sent, with or without an email: %v %v", s, f)
+		}
+		if reply := str(s["auto_reply"].(map[string]any)["body"]); !strings.Contains(reply, "{{quiz_score}} out of {{quiz_max}}") {
+			t.Errorf("the reply email has the score: %q", reply)
+		}
+		q.Collect = false
+		if s := blockBody(q, "quiz", ws, scoring, false)["settings"].(map[string]any); s["submit"] != true {
+			t.Errorf("a quiz scored on the server is sent to see its score: %v", s)
+		}
+		if s := blockBody(q, "quiz", ws, nil, false)["settings"].(map[string]any); s["submit"] != false {
+			t.Errorf("an older OpsAPI's quiz is scored in the page: %v", s)
+		}
+	})
+
+	t.Run("the look is the design's, colours are not", func(t *testing.T) {
+		d := designOf(t, `{"kind": "calculator", "form": {"title": "C", "fields": [], "settings": {"theme": {
+		  "look": "editorial", "eyebrow": "Calculator", "submit_label": "Email me my numbers",
+		  "primary_color": "#ff0000", "logo_url": "https://elsewhere.test/logo.png"}}}}`)
+		theme, _ := blockBody(d, "calculator", ws, nil, false)["settings"].(map[string]any)["theme"].(map[string]any)
+		if len(theme) != 3 || theme["look"] != "editorial" || theme["eyebrow"] != "Calculator" ||
+			theme["submit_label"] != "Email me my numbers" {
+			t.Errorf("theme = %v", theme)
+		}
+	})
+
 	t.Run("an update clears what no longer applies", func(t *testing.T) {
 		s := blockBody(designOf(t, calcBlock), "calculator", ws, nil, true)["settings"].(map[string]any)
-		for _, k := range []string{"captcha", "retention_days", "auto_reply", "remember"} {
+		for _, k := range []string{"captcha", "retention_days", "auto_reply", "remember", "theme"} {
 			if v, ok := s[k]; !ok || v != nil {
 				t.Errorf("%s should be cleared on update: %v", k, s)
 			}
@@ -230,6 +268,40 @@ func TestPrecheckBlock_ListsEveryProblem(t *testing.T) {
 	}
 }
 
+var (
+	// scoring and charts are websites whose OpsAPI (1.0.563) scores quizzes
+	// and draws charts.
+	scoring = &opsapi.FormCapabilities{Features: map[string]bool{"quiz_scoring": true}}
+	charts  = &opsapi.FormCapabilities{
+		FieldTypes: append(append([]string{}, fieldTypes561...), "chart", "image"),
+		Features:   map[string]bool{"chart": true, "image": true},
+	}
+)
+
+const (
+	twoQuestions = `{"form": {"title": "Q", "fields": [
+	  {"type": "radio", "key": "a", "label": "A", "options": ["x", "y"]},
+	  {"type": "radio", "key": "b", "label": "B", "options": ["x", "y"]}]}}`
+	markedQuestions = `{"form": {"title": "Q", "fields": [
+	  {"type": "radio", "key": "cover", "label": "Cover", "options": [{"value": "100", "label": "100%"},
+	    {"value": "125", "label": "125%", "correct": true}]},
+	  {"type": "multi_select", "key": "changes", "label": "Changes", "options": [
+	    {"value": "rent", "label": "The rent", "correct": true}, {"value": "door", "label": "The door"}]}]}}`
+	// scoredQuiz is the skill's quiz: right answers marked, the score shown
+	// once it's sent, and worked examples on the score.
+	scoredQuiz = `{"form": {"title": "Q", "fields": [
+	  {"type": "radio", "key": "cover", "label": "Cover", "options": [{"value": "100", "label": "100%"},
+	    {"value": "125", "label": "125%", "correct": true}]},
+	  {"type": "multi_select", "key": "changes", "label": "Changes", "options": [
+	    {"value": "rent", "label": "The rent", "correct": true}, {"value": "door", "label": "The door"}]},
+	  {"type": "result", "key": "score", "when": "after_submit", "text": "You scored {{quiz_score}} out of {{quiz_max}}.",
+	   "logic": {"rules": [{"field": "quiz_score", "op": "gt", "value": 0}]}}]},
+	 "tests": [
+	  {"name": "all right", "answers": {"cover": "125", "changes": ["rent"]}, "expect": {"quiz_score": 2, "quiz_max": 2}},
+	  {"name": "half right", "answers": {"cover": "100", "changes": ["rent"]}, "expect": {"quiz_score": 1}},
+	  {"name": "all wrong", "answers": {"cover": "100", "changes": ["door"]}, "expect": {"quiz_score": 0}}]}`
+)
+
 // Each kind's own rules.
 func TestPrecheckBlock_KindRules(t *testing.T) {
 	publicResults := &opsapi.FormCapabilities{
@@ -258,6 +330,14 @@ func TestPrecheckBlock_KindRules(t *testing.T) {
 			"show the reader a result", nil},
 		{"survey", `{"form": {"title": "S", "fields": [{"type": "paragraph", "text": "Hi"}]}}`,
 			"a survey needs at least one question", nil},
+		{"quiz", twoQuestions, "mark each right answer", scoring},
+		{"quiz", markedQuestions, `show the score with a result whose "when" is "after_submit"`, scoring},
+		{"chart", `{"form": {"title": "C", "fields": [{"type": "calculation", "key": "a", "label": "A (ONS, 2026)", "formula": "3"}]}}`,
+			"a chart needs a chart field", charts},
+		{"chart", `{"form": {"title": "C", "fields": [{"type": "chart", "key": "c", "chart": "line",
+		  "series": [{"label": "S", "key": "later"}]}]}}`, "'later' must be the key of a question or calculation above it", charts},
+		{"other", `{"form": {"title": "O", "fields": [{"type": "image", "key": "pic", "alt": "A house"}]}}`,
+			"remove this image question", charts},
 	}
 	for _, c := range cases {
 		problems := precheckBlock(designOf(t, c.design), c.kind, c.caps)
@@ -273,6 +353,29 @@ func TestPrecheckBlock_KindRules(t *testing.T) {
 	// What a lead or newsletter collects is the pipeline's: no fields is fine.
 	if got := precheckBlock(designOf(t, `{"form": {"title": "News"}}`), "newsletter", nil); len(got) != 0 {
 		t.Errorf("newsletter: %v", got)
+	}
+	// A quiz scored on the server: its after-submit result and its examples
+	// read the score. An older OpsAPI can't score it, so there it needs its
+	// own calculation.
+	if got := precheckBlock(designOf(t, scoredQuiz), "quiz", scoring); len(got) != 0 {
+		t.Errorf("a quiz scored on the server: %v", got)
+	}
+	if got := strings.Join(precheckBlock(designOf(t, scoredQuiz), "quiz", nil), "\n"); !strings.Contains(got,
+		"score the answers with a calculation") || !strings.Contains(got, "'quiz_score' must be the key") {
+		t.Errorf("a server-scored quiz on an older OpsAPI: %v", got)
+	}
+	// A chart of sourced figures, and a sweep of a calculation as the rent
+	// changes.
+	chart := `{"form": {"title": "Rates", "fields": [
+	  {"type": "number", "key": "rent", "label": "Rent", "default": 950},
+	  {"type": "calculation", "key": "max_loan", "label": "Most you can borrow", "formula": "rent * 12 / 1.25 / 0.055"},
+	  {"type": "chart", "key": "sweep", "chart": "line", "sweep": {"input": "rent", "from": 500, "to": 2000, "step": 100},
+	   "series": [{"label": "Most you can borrow", "key": "max_loan"}]},
+	  {"type": "chart", "key": "history", "chart": "line", "series": [{"label": "Bank Rate",
+	   "points": [{"x": "Aug 2024", "y": 5}, {"x": "Dec 2026", "y": 4}]}],
+	   "source": {"title": "Bank Rate history", "url": "https://www.bankofengland.co.uk/", "checked_on": "2026-12-09"}}]}}`
+	if got := precheckBlock(designOf(t, chart), "chart", charts); len(got) != 0 {
+		t.Errorf("a chart: %v", got)
 	}
 }
 

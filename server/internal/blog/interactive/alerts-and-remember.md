@@ -1,6 +1,6 @@
-<!-- A copy of bwalia/opsapi skills/opsapi-interactive-content/references/alerts-and-remember.md. The Article
-     Writer designs calculators by it (internal/blog/tool.go): when the skill changes,
-     copy it here again, and keep tool.go's checks in step with it. -->
+<!-- A copy of bwalia/opsapi skills/opsapi-interactive-content/references/alerts-and-remember.md (OpsAPI 1.0.563). The Article
+     Writer designs blocks by it (internal/blog/tool.go): when the skill changes,
+     copy it here again, and keep block_rules.go's checks in step with it. -->
 
 # Rate alerts, remembering, sharing and links
 

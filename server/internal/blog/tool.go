@@ -893,7 +893,9 @@ reply with JSON, and the pipeline creates each form from it, runs your worked
 examples on the server and places the blocks in the article. The steps about
 create_post, content_meta, reporting back and publishing are the pipeline's. Where
 the skill says to add an email, a consent or alerts question, don't: the pipeline
-adds the reader's contact details and consent itself.`
+adds the reader's contact details and consent itself. Where it says to ask the
+person you work for (a file to download, a picture), you can't: leave it out. Its
+links to examples and other files aren't open to you; what you need is below.`
 
 // blocksPrompt asks for the article's blocks: every one the brief asks for,
 // and the writer's own where its settings allow.
@@ -928,7 +930,7 @@ func (r *Runner) blocksPrompt(
 	}
 	var kinds strings.Builder
 	for _, k := range blockKindOrder {
-		fmt.Fprintf(&kinds, "- %s: %s\n", k, blockKinds[k].about)
+		fmt.Fprintf(&kinds, "- %s: %s\n", k, kindRules(k, caps).about)
 	}
 	poll := ""
 	if caps.Has("public_results") {
