@@ -25,6 +25,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "key",
 		TabSlug:   "secrets",
 		Hint:      "Rotate secrets on HashiCorp Vault or WSLVault with a zero-downtime dual-version window.",
+		Examples:  []string{"Plan a rotation of my database passwords"},
 		ChatHint:  "To rotate secrets safely, call agent_execute on Secrets Rotation. Pass mount + path; prefer mode=plan first, then rotate. Works with WSLVault (vault.workstation.co.uk) and HashiCorp Vault. Optional propagation: cluster (kubeconfig NAME, e.g. k3s1), k8s_secrets / external_secrets (namespace/name), github_repo, rp_rings. Credentials are server-side and named — never ask for or pass a kubeconfig, token or password.",
 		Schema:    schema(),
 		Seed:      Seed,

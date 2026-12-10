@@ -41,6 +41,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameSkillGap,
 		Icon:     "graduation-cap",
 		Hint:     "Map skills to a target role. Pair with Career Agent and Course Generator.",
+		Examples: []string{"Find my skill gaps for a data engineer role"},
 		ChatHint: "To analyse skill gaps, call agent_execute on Skill Gap Analysis with target_role and optional current_skills. For JD scoring use Career Agent; for a course use Course Generator.",
 		Schema: agentschema.Schema{
 			Builtin: model.BuiltinSkillGap,

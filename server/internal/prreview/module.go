@@ -29,6 +29,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:     "git-pull-request",
 		TabSlug:  "review",
 		Hint:     "Queue an AI review of a GitHub pull request.",
+		Examples: []string{"Review my latest pull request for risky changes"},
 		ChatHint: "To review a GitHub pull request, call review_pull_request (or agent_execute on the PR Reviewer). Default dry_run=true so nothing is posted. Poll with review_run_get until status is completed or failed.",
 		Schema:   schema(),
 		Seed:     Seed,

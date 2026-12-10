@@ -21,6 +21,7 @@ func Module(client *Client) agentmodule.Module {
 		Icon:     "receipt",
 		TabSlug:  "simpro-payments",
 		Hint:     "Simpro AR mailbox, payment status, month-end, and UK F-Gas refrigerant reporting.",
+		Examples: []string{"List overdue Simpro invoices"},
 		ChatHint: "For Simpro invoicing, payments, or F-Gas refrigerant compliance — call agent_execute on the Simpro Payments and Invoicing Agent.",
 		Schema:   schema(),
 		Seed:     Seed,

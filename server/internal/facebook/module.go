@@ -36,6 +36,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "megaphone",
 		TabSlug:   "facebook",
 		Hint:      "Plan and write a Facebook content calendar for a connected Page. Review, schedule and publish the posts from this agent's tab.",
+		Examples:  []string{"Plan this week's Facebook posts"},
 		ChatHint:  "To plan Facebook posts, call agent_execute on the Facebook Page Manager; the Page, objective and facts to use (offers, events) are optional, but never invent offers, prices or testimonials — ask the user what is real. It writes drafts only; publishing happens on its tab after approval. It cannot create a Facebook Page (Meta does not allow it): tell the user to create it in Facebook and connect it.",
 		Schema:    schema(),
 		Seed:      Seed,

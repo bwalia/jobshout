@@ -26,6 +26,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "graduation-cap",
 		TabSlug:   "courses",
 		Hint:      "Research a subject and write a course: chapters, theory, visuals and a quiz per chapter, saved for review.",
+		Examples:  []string{"Create a beginner course on Kubernetes"},
 		ChatHint:  "To create a training course, call agent_execute on the Course Generator with a topic; add audience, level, chapters and language when the user gives them.",
 		Schema:    schema(),
 		Seed:      Seed,

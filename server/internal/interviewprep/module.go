@@ -52,6 +52,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameInterviewPrep,
 		Icon:     "message-square",
 		Hint:     "Draft interview prep notes. Nothing is sent for you.",
+		Examples: []string{"Prepare me for a product manager interview"},
 		ChatHint: "For interview prep, call agent_execute on Interview Prep with role and optional company / jd_notes. Pair with Career Agent for JD fit.",
 		Schema: agentschema.Schema{
 			Builtin: model.BuiltinInterviewPrep,

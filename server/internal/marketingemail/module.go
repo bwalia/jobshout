@@ -42,6 +42,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "send",
 		TabSlug:   TabSlug,
 		Hint:      "Give it a brief: it writes a marketing email, renders production HTML and publishes the browser version live on the website.",
+		Examples:  []string{"Write a launch email for our new feature"},
 		ChatHint:  "To write a marketing email, call agent_execute on the Marketing Email Writer with the brief; add audience, goal (announce, promote, nurture, newsletter), a call-to-action label and https URL, products, and tone when the user gives them. It publishes a live browser version and reports its URL; publish=draft files it unpublished.",
 		Schema:    schema(),
 		Seed:      Seed,

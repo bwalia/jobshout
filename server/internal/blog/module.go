@@ -29,6 +29,7 @@ func Module(w Writer) agentmodule.Module {
 		Icon:     "newspaper",
 		TabSlug:  "articles",
 		Hint:     "Give a topic and say who is reading. The writer picks its own title from sources.",
+		Examples: []string{"Write an article on edge AI for developers"},
 		ChatHint: "To write an article, call agent_execute on the Article Writer (or article_generate). Do not invent a topic. Ask who it is for — developers, a technote, or a business audience — rather than assuming developers.",
 		Schema:   schema(),
 		Seed:     Seed,

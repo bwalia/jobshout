@@ -1,15 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, CornerDownLeft, Slash, Square } from "lucide-react";
+import { ArrowUp, Slash, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
+// Questions about JobShout itself live here, out of the way of real work.
 const SLASH = [
   { cmd: "/help", hint: "What can you do?" },
   { cmd: "/agents", hint: "List my agents" },
-  { cmd: "/tasks", hint: "Show recent tasks" },
+  { cmd: "/allowed", hint: "What am I allowed to do?" },
   { cmd: "/board", hint: "Who is working on what?" },
+  { cmd: "/tasks", hint: "Show recent tasks" },
+  { cmd: "/usage", hint: "What's my usage this month?" },
 ];
+
+/** A specialist picked for this message, shown as a chip in the box. */
+export interface ComposerChip {
+  label: string;
+  emoji: string;
+  /** Icon tile classes (the agent's category colour). */
+  tile: string;
+  onRemove: () => void;
+}
 
 export function Composer({
   value,
@@ -23,6 +35,7 @@ export function Composer({
   onInputFocus,
   toolbar,
   below,
+  chip,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -39,6 +52,8 @@ export function Composer({
   toolbar?: React.ReactNode;
   /** Shown under the box (the "no access yet" note). */
   below?: React.ReactNode;
+  /** The specialist this message goes to, if one was picked. */
+  chip?: ComposerChip | null;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const matches =
@@ -47,6 +62,7 @@ export function Composer({
       : [];
   const showSlash = matches.length > 0;
   const [highlight, setHighlight] = useState(0);
+  const [focused, setFocused] = useState(false);
   const hero = variant === "hero";
   const canSend = Boolean(value.trim()) && !disabled;
 
@@ -116,11 +132,33 @@ export function Composer({
 
       <div
         className={cn(
-          "rounded-2xl border border-border bg-card transition-shadow duration-200",
-          "focus-within:border-primary/50 focus-within:shadow-card-hover",
-          hero ? "px-3.5 pb-2 pt-3 shadow-card" : "px-3 pb-2 pt-2.5"
+          "rounded-2xl border bg-white transition-[border-color,box-shadow] duration-200 dark:bg-card",
+          "border-[#e4e2dc] shadow-[0_2px_10px_rgba(31,53,80,0.06)] dark:border-border",
+          "focus-within:border-[#1f3550] focus-within:shadow-[0_6px_24px_rgba(31,53,80,0.12)] dark:focus-within:border-primary",
+          hero ? "px-4 pb-2.5 pt-3.5" : "px-3 pb-2 pt-2.5"
         )}
       >
+        {chip ? (
+          <div className="mb-1.5 flex">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#c9d4e3] bg-[#eef2f7] py-0.5 pl-1 pr-1 text-sm font-medium text-[#1f3550] dark:border-border dark:bg-primary-tint dark:text-primary">
+              <span aria-hidden className={cn("flex h-6 w-6 items-center justify-center rounded-full text-sm", chip.tile)}>
+                {chip.emoji}
+              </span>
+              <span className="truncate">{chip.label}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  chip.onRemove();
+                  ref.current?.focus();
+                }}
+                aria-label={`Remove ${chip.label}`}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-[#dbe3ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-muted"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </span>
+          </div>
+        ) : null}
         <label htmlFor="chat-composer" className="sr-only">
           Message JobShout
         </label>
@@ -131,16 +169,18 @@ export function Composer({
           value={value}
           placeholder={
             placeholder ??
-            (hero
-              ? "Describe a job — “Review PR 184”, “Chase the overdue invoices”…"
-              : "Reply, or ask for something else…")
+            (hero ? "Describe a job in plain English" : "Reply, or ask for something else…")
           }
           className={cn(
-            "w-full resize-none bg-transparent text-[0.9375rem] leading-7 outline-none placeholder:text-muted-foreground",
-            hero ? "min-h-[72px]" : "min-h-[24px]"
+            "w-full resize-none bg-transparent leading-7 outline-none placeholder:text-[#6b7280] dark:placeholder:text-muted-foreground",
+            hero ? "min-h-[72px] text-base" : "min-h-[24px] text-[0.9375rem]"
           )}
           onChange={(e) => onChange(e.target.value)}
-          onFocus={onInputFocus}
+          onFocus={() => {
+            setFocused(true);
+            onInputFocus?.();
+          }}
+          onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (showSlash) {
@@ -174,20 +214,12 @@ export function Composer({
 
         <div className="mt-1.5 flex items-center gap-2">
           {toolbar}
-          <p className="hidden min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground sm:flex">
-            <Kbd>
-              <CornerDownLeft className="h-2.5 w-2.5" />
-            </Kbd>
-            send
-            <span className="opacity-40">·</span>
-            <Kbd>Shift</Kbd>
-            <Kbd>
-              <CornerDownLeft className="h-2.5 w-2.5" />
-            </Kbd>
-            newline
-            <span className="opacity-40">·</span>
-            <Kbd>/</Kbd>
-            commands
+          {/* Key hints only while typing; otherwise just the way into commands. */}
+          <p
+            className="hidden min-w-0 flex-1 truncate text-xs text-[#4b5563] dark:text-muted-foreground sm:block"
+            aria-live="polite"
+          >
+            {focused ? "↵ send · Shift+↵ new line" : "Type / for commands"}
           </p>
           <span className="flex-1 sm:hidden" />
 
@@ -211,8 +243,8 @@ export function Composer({
                 "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-200 max-sm:h-11 max-sm:w-11",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
                 canSend
-                  ? "bg-primary text-primary-foreground hover:opacity-90"
-                  : "cursor-not-allowed bg-muted text-muted-foreground"
+                  ? "bg-[#1f3550] text-white hover:opacity-90 dark:bg-primary dark:text-primary-foreground"
+                  : "cursor-not-allowed bg-[#e4e2dc] text-[#6b7280] dark:bg-muted dark:text-muted-foreground"
               )}
             >
               <ArrowUp className="h-4 w-4" />
@@ -225,10 +257,3 @@ export function Composer({
   );
 }
 
-function Kbd({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-border bg-muted px-1 font-sans text-xs font-medium text-muted-foreground">
-      {children}
-    </kbd>
-  );
-}

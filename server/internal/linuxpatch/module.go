@@ -26,6 +26,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "server",
 		TabSlug:   "linux-patch",
 		Hint:      "SSH rolling patch with LLM planning — Couchbase, HC Vault, and WSLVault HA-aware.",
+		Examples:  []string{"Plan security patches for my Linux servers"},
 		ChatHint:  "To patch Linux hosts, call agent_execute on Linux Patch. Pass hosts and workload (wslvault|hashicorp_vault|couchbase|generic). Prefer mode=plan with use_llm first.",
 		Schema:    schema(),
 		Seed:      Seed,

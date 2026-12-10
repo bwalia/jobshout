@@ -28,6 +28,7 @@ func (h *AgentSchemaHandler) List(w http.ResponseWriter, r *http.Request) {
 		out[i].Icon = m.Icon
 		out[i].TabSlug = m.TabSlug
 		out[i].StayOnTab = m.StayOnTab
+		out[i].Examples = m.Examples
 		if m.PrefillMailbox && out[i].Prefill == "" {
 			out[i].Prefill = "mailbox"
 		}

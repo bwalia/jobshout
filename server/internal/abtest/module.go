@@ -23,6 +23,7 @@ func Module(client *Client) agentmodule.Module {
 		Icon:      "split",
 		TabSlug:   "ab-testing",
 		Hint:      "Manage wslproxy weighted / canary traffic splits and observe live assignment.",
+		Examples:  []string{"Send 10% of traffic to the canary"},
 		ChatHint:  "For A/B tests, canary weights, or traffic splits on wslproxy — call agent_execute on the AB Testing Agent.",
 		Schema:    schema(),
 		Seed:      Seed,

@@ -85,6 +85,8 @@ export interface WireSchema {
   tab_slug?: string;
   stay_on_tab?: boolean;
   prefill?: string;
+  /** Short tasks to hand this specialist, from its module (chat starters). */
+  examples?: string[];
   fields: {
     key: string;
     label: string;

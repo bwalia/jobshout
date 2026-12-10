@@ -27,6 +27,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "shield",
 		TabSlug:   "waf-lab",
 		Hint:      "Provision a before/after WAF pair on wslproxy and measure the attack matrix.",
+		Examples:  []string{"Measure how well the WAF blocks attacks on staging"},
 		ChatHint:  "To run a WAF efficacy lab, call agent_execute on the WAF Efficacy Lab. Do not invent hosts.",
 		Schema:    schema(),
 		Seed:      Seed,

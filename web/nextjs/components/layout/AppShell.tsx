@@ -11,7 +11,7 @@ import { ChatSidebar } from "./ChatSidebar";
 import { CommandPalette } from "./CommandPalette";
 import { MobileTabBar } from "./MobileTabBar";
 import { PanelFrame } from "./PanelFrame";
-import { NewMenu, NotificationsButton, RunTaskButton } from "./TopBarActions";
+import { NewChatButton, NewMenu, NotificationsButton, RecentChatsButton, RunTaskButton } from "./TopBarActions";
 import { useUiStore } from "@/lib/store/ui-store";
 import { cn } from "@/lib/utils/cn";
 
@@ -31,6 +31,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const gutter = needsLegacyGutter(pathname);
   const ownsHeaderActions = pathname === "/panel/agents";
+  // On Chat the message box is the way to run work: no Run a task, and
+  // "New" only ever means a new chat.
+  const onChat = pathname === "/chat";
 
   return (
     <div className="flex h-[100dvh] flex-col bg-background lg:h-screen">
@@ -62,9 +65,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto" />
           <NotificationsButton />
           {/* The Agents page carries New agent and Run a task in its own header. */}
-          {!ownsHeaderActions && <NewMenu />}
+          {onChat && <RecentChatsButton />}
+          {onChat && <NewChatButton />}
+          {!ownsHeaderActions && !onChat && <NewMenu />}
           {/* One way to run any agent, from every screen. On phones it lives in the tab bar. */}
-          {!ownsHeaderActions && <RunTaskButton className="hidden md:inline-flex" />}
+          {!ownsHeaderActions && !onChat && <RunTaskButton className="hidden md:inline-flex" />}
         </header>
 
         <main className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] scrollbar-thin md:pb-0">

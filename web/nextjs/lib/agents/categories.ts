@@ -31,7 +31,7 @@ const RULES: { category: AgentCategory; keywords: string[] }[] = [
   },
   {
     category: { name: "HR & Careers", emoji: "🧑‍💼", tile: "bg-violet-100 dark:bg-violet-500/20" },
-    keywords: ["hiring", "career", "freelance", "recruit", "job", "cv"],
+    keywords: ["hiring", "career", "freelance", "recruit", "job", "cv", "talent", "team", "interview", "skill", "proposal"],
   },
   {
     category: { name: "Finance", emoji: "💷", tile: "bg-emerald-100 dark:bg-emerald-500/20" },
@@ -48,6 +48,10 @@ const RULES: { category: AgentCategory; keywords: string[] }[] = [
   {
     category: { name: "Testing", emoji: "🧪", tile: "bg-lime-100 dark:bg-lime-500/20" },
     keywords: ["test", "canary", "qa"],
+  },
+  {
+    category: { name: "Engineering", emoji: "🛠️", tile: "bg-indigo-100 dark:bg-indigo-500/20" },
+    keywords: ["code", "pull request", "review", "patch", "secret", "deploy", "engineer", "developer", "devops", "linux", "waf", "security", "pentest"],
   },
   {
     category: { name: "Support", emoji: "🎧", tile: "bg-teal-100 dark:bg-teal-500/20" },

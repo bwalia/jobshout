@@ -29,6 +29,7 @@ func Module(gen Generator) agentmodule.Module {
 		Icon:     "image",
 		TabSlug:  "images",
 		Hint:     "Generate one image from a prompt. The board task stores the result.",
+		Examples: []string{"Draw a hero image for our pricing page"},
 		ChatHint: "To generate an image as an agent run, call agent_execute on the Image Generator. To draw a picture that is not an agent run, call image_generate with the prompt.",
 		Schema:   schema(),
 		Seed:     Seed,

@@ -27,6 +27,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:     "search",
 		TabSlug:  "seo",
 		Hint:     "Audit URLs or GitHub site files against a keyword set; propose meta/frontmatter fixes and open a PR via a named connection.",
+		Examples: []string{"Audit the SEO of my homepage"},
 		ChatHint: "To analyse SEO, call agent_execute on the SEO Analyst. Pass source=urls with urls + keywords, or source=github with github_connection (named credential) + keywords and optional path_glob / max_pages. Never paste a GitHub token.",
 		Schema:   schema(),
 		Seed:     Seed,

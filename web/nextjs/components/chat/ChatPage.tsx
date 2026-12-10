@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { streamChatMessage } from "@/lib/api/chat";
 import { ModelErrorNotice } from "@/components/ai/ModelErrorNotice";
 import { AccessDialog } from "@/components/ai/AccessDialog";
-import { ModelSelect, useTextModelAccess } from "@/components/ai/ModelSelect";
+import { ModelPill, useTextModelAccess } from "@/components/ai/ModelSelect";
 import { chatDraft, lastModel, pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
 import { CHAT_ACCESS, MODEL_ERROR } from "@/lib/strings/ai";
 import type { ModelError } from "@/lib/types/model-access";
@@ -25,6 +25,7 @@ import { Composer } from "./Composer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatEmptyState } from "./ChatEmptyState";
 import { ChatContextRail } from "./ChatContextRail";
+import { addressTo, placeholderFor, useSpecialists, type Specialist } from "./specialists";
 import { cn } from "@/lib/utils/cn";
 
 export function ChatPage({ className }: { className?: string }) {
@@ -72,6 +73,10 @@ export function ChatPage({ className }: { className?: string }) {
   const turnStartedAtRef = useRef(0);
   const sessionIdRef = useRef<string | null>(sessionFromUrl);
   const lastSentRef = useRef<string | null>(null);
+  const roster = useSpecialists();
+  /** The specialist picked in the box (a card, a starter or the rail). */
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = roster.specialists.find((s) => s.agent.id === selectedId) ?? null;
 
   useEffect(() => {
     // New-chat first send sets the id, then the URL — don't treat that as a switch.
@@ -94,6 +99,7 @@ export function ChatPage({ className }: { className?: string }) {
     chosenRef.current = m;
     setChosen(m);
     setDraft("");
+    setSelectedId(null);
   }, [sessionFromUrl]);
 
   // Agent profile "Ask in chat" lands here with ?ask=… — prefill once, then drop
@@ -205,9 +211,27 @@ export function ChatPage({ className }: { className?: string }) {
   );
 
   const doSend = () => {
-    const text = draft;
+    // A picked specialist is named in the message, so the chat hands it over.
+    const text = addressTo(selected, draft);
     setDraft("");
+    setSelectedId(null);
     void send(text);
+  };
+
+  const focusComposer = () =>
+    requestAnimationFrame(() => document.getElementById("chat-composer")?.focus());
+
+  /** A card: pick it for the box, or un-pick it when it already is. */
+  const selectSpecialist = (s: Specialist) => {
+    setSelectedId((id) => (id === s.agent.id ? null : s.agent.id));
+    focusComposer();
+  };
+
+  /** A starter: pick its specialist and put the example in the box. */
+  const trySpecialist = (s: Specialist, example: string) => {
+    setSelectedId(s.agent.id);
+    setDraft(example);
+    focusComposer();
   };
 
   /** Pop-up when the chosen model can't be used — unless it was dismissed. */
@@ -389,21 +413,6 @@ export function ChatPage({ className }: { className?: string }) {
     </div>
   ) : null;
 
-  /** Prompts ending in a space are a starter to finish, not a command to
-   *  fire — put those in the box instead of sending them. */
-  const onPick = useCallback(
-    (prompt: string) => {
-      if (prompt.endsWith(" ")) {
-        setDraft(prompt);
-        document.getElementById("chat-composer")?.focus();
-        return;
-      }
-      setDraft("");
-      void send(prompt);
-    },
-    [send]
-  );
-
   const composer = (
     <Composer
       value={draft}
@@ -417,9 +426,8 @@ export function ChatPage({ className }: { className?: string }) {
           <label htmlFor="chat-model" className="sr-only">
             {CHAT_ACCESS.modelLabel}
           </label>
-          <ModelSelect
+          <ModelPill
             id="chat-model"
-            compact
             value={modelAccess.selected}
             onChange={pickModel}
             state={modelAccess}
@@ -450,6 +458,31 @@ export function ChatPage({ className }: { className?: string }) {
       streaming={inFlight}
       disabled={inFlight}
       variant={isEmpty ? "hero" : "docked"}
+      placeholder={isEmpty || selected ? placeholderFor(selected, roster.specialists) : undefined}
+      chip={
+        selected
+          ? {
+              label: selected.agent.name,
+              emoji: selected.category.emoji,
+              tile: selected.category.tile,
+              onRemove: () => setSelectedId(null),
+            }
+          : null
+      }
+    />
+  );
+
+  const rail = (
+    <ChatContextRail
+      messages={messages}
+      liveModel={model}
+      specialists={isEmpty ? undefined : roster.specialists}
+      onPickSpecialist={isEmpty ? undefined : selectSpecialist}
+      className={
+        isEmpty
+          ? "w-full lg:min-h-full lg:w-[300px] lg:border-l lg:border-[#e4e2dc] dark:lg:border-border"
+          : "scrollbar-thin hidden w-[300px] overflow-y-auto border-l border-[#e4e2dc] dark:border-border xl:flex"
+      }
     />
   );
 
@@ -480,20 +513,32 @@ export function ChatPage({ className }: { className?: string }) {
           if (sendNow) doSend();
         }}
       />
-      {/* The transcript takes the whole column rather than a centred strip;
-          the rail beside it is what used to be empty margin. */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {isEmpty ? (
-          <div className="scrollbar-thin flex flex-1 flex-col justify-center overflow-y-auto px-6 py-8">
-            <div className="mx-auto flex w-full max-w-5xl flex-col">
-              <ChatEmptyState onPick={onPick} />
-              <div className="mt-5">
-                {errorBanner}
-                {composer}
-              </div>
-            </div>
+      {isEmpty ? (
+        // One scroll area: the main column, then the panel beside it on a
+        // desktop and below it on smaller screens.
+        <div className="scrollbar-thin flex min-w-0 flex-1 flex-col overflow-y-auto bg-[#f6f5f1] dark:bg-background lg:flex-row">
+          <div className="min-w-0 flex-1 px-4 pb-10 pt-6 sm:px-6 lg:pt-8">
+            <ChatEmptyState
+              composer={
+                <>
+                  {errorBanner}
+                  {composer}
+                </>
+              }
+              specialists={roster.specialists}
+              total={roster.total}
+              loading={roster.isLoading}
+              selectedId={selectedId}
+              onSelect={selectSpecialist}
+              onTry={trySpecialist}
+            />
           </div>
-        ) : (
+          {rail}
+        </div>
+      ) : (
+        // The transcript takes the whole column rather than a centred strip;
+        // the rail beside it is what used to be empty margin.
+        <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 w-full flex-1 flex-col px-5 sm:px-6">
             <ChatHeader
               title={title}
@@ -525,16 +570,10 @@ export function ChatPage({ className }: { className?: string }) {
               {composer}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      <ChatContextRail
-        messages={messages}
-        onPick={onPick}
-        liveModel={model}
-        showSpecialists={!isEmpty}
-        className="hidden xl:flex"
-      />
+      {isEmpty ? null : rail}
     </div>
   );
 }
