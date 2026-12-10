@@ -588,8 +588,8 @@ func TestBlocks_SeveralInOneArticle(t *testing.T) {
 	if !(one < c && c < two && two < p) || strings.Count(a.HTML, "data-opsapi-form") != 2 {
 		t.Errorf("each block should be once at the end of its section:\n%s", a.HTML)
 	}
-	// The poll keeps its votes and collects nothing about the reader.
-	if s := forms.created[1]["settings"].(map[string]any); s["submit"] != true || s["captcha"] != nil {
+	// The poll keeps its votes, collects nothing about the reader, and has spam protection.
+	if s := forms.created[1]["settings"].(map[string]any); s["submit"] != true || s["captcha"] != true {
 		t.Errorf("poll settings = %v", s)
 	}
 }
@@ -672,10 +672,11 @@ func quizValues(_ string, a map[string]any, _ int) map[string]any {
 	return map[string]any{"quiz_score": score, "quiz_max": 2.0}
 }
 
-// "Email me" is an extra on a quiz: without the website's privacy page or its
-// spam protection the quiz is built without it, and the run says what to set
-// up. The client's "No email" turns it off whatever the design says, and a
-// repair never turns it back on.
+// "Email me" is an extra on a quiz: without the website's privacy page the
+// quiz is built without it, and the run says what to set up. A quiz still
+// sends its answers, so without spam protection it isn't built at all. The
+// client's "No email" turns it off whatever the design says, and a repair
+// never turns it back on.
 func TestBlocks_EmailMeIsAnExtra(t *testing.T) {
 	quiz := strings.Replace(scoredQuiz, `{"form":`, `{"kind": "quiz", "request": 1, "collect": true, "form":`, 1)
 	const request = "Quiz: are you ready to be a landlord? 5 questions, scored when the reader sends, showing the score."
@@ -693,7 +694,7 @@ func TestBlocks_EmailMeIsAnExtra(t *testing.T) {
 		for _, body := range append(append([]map[string]any{}, forms.created...), forms.updated...) {
 			s := body["settings"].(map[string]any)
 			if fieldByKey(body, "your_email") != nil || fieldByKey(body, "contact_heading") != nil ||
-				s["captcha"] != nil || s["auto_reply"] != nil || s["submit"] != true {
+				s["captcha"] != true || s["auto_reply"] != nil || s["submit"] != true {
 				t.Errorf("sent with contact details: %s, %v", fieldKeys(body), s)
 			}
 		}
@@ -710,13 +711,30 @@ func TestBlocks_EmailMeIsAnExtra(t *testing.T) {
 	})
 
 	t.Run("no spam protection", func(t *testing.T) {
+		// A scored quiz sends its answers with or without "email me": it needs spam protection either way.
+		forms := &fakeForms{noTurnstile: true, caps: `{"version":1,"features":{"quiz_scoring":true}}`, values: quizValues}
+		a, stub, notes := blockRun(t, forms, model.BlogBrief{Blocks: []string{request}}, siteSettings, blocksReply(quiz))
+		if b := blockOf(a.Blocks, "quiz"); b == nil || b.Status != model.BlockNotBuilt || b.Reason != spamReason {
+			t.Errorf("no spam protection: %+v", a.Blocks)
+		}
+		if len(forms.created) != 0 || len(promptsWith(stub, promptBlockRepair)) != 0 || hasNote(notes, `without "email me"`) {
+			t.Errorf("created %d, notes %v: nothing is made, and a person sets it up", len(forms.created), notes)
+		}
+	})
+
+	t.Run("no spam protection, calculator", func(t *testing.T) {
+		// Without "email me" a calculator sends nothing, so it is built without it.
+		calc := strings.Replace(calcBlock, `"request": 0,`, `"request": 0, "collect": true,`, 1)
 		forms := &fakeForms{noTurnstile: true}
-		stub, notes := run(t, forms, request, siteSettings)
-		if !hasNote(notes, `Building the quiz for Rent without "email me": set up the website's spam protection`) {
+		a, _, notes := blockRun(t, forms, model.BlogBrief{}, siteSettings, blocksReply(calc))
+		if b := blockOf(a.Blocks, "calculator"); b == nil || b.Status != model.BlockBuilt {
+			t.Fatalf("the calculator should be built: %+v", a.Blocks)
+		}
+		if !hasNote(notes, `without "email me": set up the website's spam protection`) {
 			t.Errorf("notes = %v", notes)
 		}
-		if len(forms.created) != 1 || len(promptsWith(stub, promptBlockRepair)) != 0 {
-			t.Errorf("created %d: the quiz is made again without it, with no repair", len(forms.created))
+		if s := forms.created[0]["settings"].(map[string]any); s["submit"] != false || s["captcha"] != nil {
+			t.Errorf("calculator settings = %v", s)
 		}
 	})
 

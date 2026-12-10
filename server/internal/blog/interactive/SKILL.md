@@ -1,4 +1,4 @@
-<!-- A copy of bwalia/opsapi skills/opsapi-interactive-content/SKILL.md (OpsAPI 1.0.563). The Article
+<!-- A copy of bwalia/opsapi skills/opsapi-interactive-content/SKILL.md (OpsAPI 1.0.563 + opsapi#1146). The Article
      Writer designs blocks by it (internal/blog/tool.go): when the skill changes,
      copy it here again, and keep block_rules.go's checks in step with it. -->
 
@@ -160,7 +160,7 @@ quiz when the reader presses the button; results with `"when": "after_submit"` s
 ```json
 create_form {
   "title": "Quiz: the buy-to-let rent test", "kind": "quiz",
-  "settings": { "theme": { "submit_label": "See my score" } },
+  "settings": { "captcha": true, "theme": { "submit_label": "See my score" } },
   "fields": [
     { "type": "radio", "key": "cover", "label": "Most lenders want the rent to cover the interest by…",
       "required": true, "options": [ { "value": "100", "label": "100%" },
@@ -220,6 +220,11 @@ test_form { "form_uuid": "<uuid>", "cases": [
 ## Rules for every block
 
 **Always**
+- **Spam protection on every block that sends.** A block with the Send button (anything without
+  `"submit": false`) has `"captcha": true` in its `settings`, so bots can't fill it in; when you change an older
+  block that sends, add it too. If `create_form` or `update_form` answers `captcha needs Turnstile keys first`,
+  the site's spam protection isn't set up: stop and ask the person to add Turnstile keys (Forms → Spam
+  protection). Never leave `captcha` out to get past it.
 - Keys are `lower_snake_case`, short and meaningful (`monthly_rent`, not `field_3`); give every field a key.
 - Every question has a clear `label`, and `help` when the reader might not know what to enter.
 - **A choice in a sentence shows its option's label**, and a sentence has no if/else. `{{move}}` in a result
@@ -274,6 +279,7 @@ test_form { "form_uuid": "<uuid>", "cases": [
 | `field '…': '…' must be the key of a question or calculation above it` | a formula, `{{key}}`, bar, chart or rule uses a field below it, or a key that doesn't exist | move the field up, or fix the key |
 | `formula: …` (e.g. `there is no function called …`, `unexpected …`, `the formula ends early`) | the formula doesn't parse | see [formulas.md](references/formulas.md) |
 | `unknown type 'nps'` (or `'chart'`, `'poll_results'`, …) | the server is older than blocks | leave that block out; tell the person |
+| `captcha needs Turnstile keys first (Forms → Spam protection)` | the site's spam protection isn't set up | stop; ask the person to add Turnstile keys in Forms → Spam protection. Never drop `captcha` |
 | `a slider needs validation.min and validation.max` | a slider without a range | add both |
 | `a chart of its own figures needs its source { title, url, checked_on }` | a chart without its source | add the source and the date you checked it |
 | `min_votes must be a whole number from 5 to 100000` | a poll's minimum is too low | 10 or more |

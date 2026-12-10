@@ -750,12 +750,13 @@ func blockBody(d blockDesign, kind string, ws model.BlockSettings, caps *opsapi.
 		}
 	}
 	if submit {
+		// Turnstile on every block that sends, so bots can't fill it in,
+		// failing closed: a website without its keys refuses the form
+		// (errNoSpamCheck).
+		added["captcha"] = true
 		added["retention_days"] = retention(ws)
 	}
 	if contact {
-		// Turnstile on any block that collects contact details, failing
-		// closed: a website without its keys refuses the form (errNoSpamCheck).
-		added["captcha"] = true
 		added["auto_reply"] = autoReply(kind, str(form["title"]), visible, ws, caps)
 	}
 	for k, v := range added {

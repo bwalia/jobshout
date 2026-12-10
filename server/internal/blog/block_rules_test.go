@@ -122,7 +122,7 @@ func TestBlockBody_ByKind(t *testing.T) {
 		if got := fieldKeys(body); got != "abroad" {
 			t.Errorf("fields = %s: a vote needs no contact details", got)
 		}
-		if s["submit"] != true || s["retention_days"] != model.DefaultRetentionDays || s["captcha"] != nil ||
+		if s["submit"] != true || s["retention_days"] != model.DefaultRetentionDays || s["captcha"] != true ||
 			s["once"] != "device" || s["kind"] != "poll" {
 			t.Errorf("settings = %v", s)
 		}
