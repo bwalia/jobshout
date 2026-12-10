@@ -18,11 +18,13 @@ export function Breadcrumbs() {
   const root: Crumb | null = pathname.startsWith("/chat")
     ? { label: "Chat", href: "/chat" }
     : item
-      ? { label: item.label, href: item.href }
+      ? { label: item.crumb ?? item.label, href: item.href }
       : null;
   const page = [...(root ? [root] : []), ...trail];
   if (page.length === 0) return null;
-  const crumbs: Crumb[] = [{ label: "Workspace", href: "/panel/dashboard" }, ...page];
+  // Home is the root of every trail, so Home itself is not repeated.
+  const home: Crumb = { label: "Home", href: "/panel/dashboard" };
+  const crumbs: Crumb[] = page[0]?.href === home.href ? page : [home, ...page];
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
@@ -30,7 +32,7 @@ export function Breadcrumbs() {
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (
-            <li key={`${c.label}-${i}`} className={cn("flex min-w-0 items-center gap-1.5", i === 0 && "hidden sm:flex")}>
+            <li key={`${c.label}-${i}`} className={cn("flex min-w-0 items-center gap-1.5", i === 0 && crumbs.length > 1 && "hidden sm:flex")}>
               {i > 0 && <span aria-hidden className={cn("shrink-0 text-muted-foreground/70", i === 1 && "hidden sm:inline")}>/</span>}
               {last || !c.href ? (
                 <span

@@ -16,7 +16,7 @@ test.describe("Navigation & Layout", () => {
     { href: "/panel/dashboard", heading: /Good (morning|afternoon|evening)/ },
     { href: "/panel/projects", heading: /Projects/ },
     { href: "/panel/tasks", heading: /Tasks/ },
-    { href: "/panel/agents", heading: /All agents/ },
+    { href: "/panel/agents", heading: /^Agents$/ },
     { href: "/panel/artifacts", heading: /Outputs/ },
     { href: "/panel/workflows", heading: /Workflows/ },
     { href: "/panel/llm-providers", heading: /Models & providers/ },

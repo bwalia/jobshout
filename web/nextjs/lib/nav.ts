@@ -40,6 +40,8 @@ export interface NavItem {
    * such as /panel/agents/123 highlight "All agents". Defaults to [href].
    */
   match?: string[];
+  /** The breadcrumb's name for the page, when it differs from the nav label. */
+  crumb?: string;
   /** Words the command palette also matches on. */
   keywords?: string[];
   /** Failures, shown in red in place of the count. */
@@ -120,6 +122,7 @@ export const NAV_SECTIONS: NavSection[] = [
         id: "agents",
         label: "All agents",
         href: "/panel/agents",
+        crumb: "Agents",
         icon: Bot,
         // /panel/task-manager is a legacy redirect into an agent Workspace;
         // keep it active so old bookmarks still highlight All agents.

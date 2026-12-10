@@ -2,74 +2,40 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Bot, CheckCircle2, Cpu, Download, Loader2, MessageSquare, Plus, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, Bot, Download, LayoutGrid, List, Loader2, MessageSquare, Play, Plus, Search } from "lucide-react";
 import { CreateAgentDialog } from "@/components/agent/CreateAgentDialog";
 import { ImportAgentPackageDialog } from "@/components/agent/ImportAgentPackageDialog";
-import { providerName } from "@/components/agent/ModelPicker";
+import { AgentCard, modelBadge } from "@/components/agents/AgentCard";
+import { categoryOf, type AgentCategory } from "@/lib/agents/categories";
 import { agentHref } from "@/lib/agents/links";
 import { hasAgentClient } from "@/lib/agents/specialist";
 import { useAgents } from "@/lib/hooks/useAgents";
-import { useBlogConfig } from "@/lib/hooks/useBlog";
-import { useRunFailures, type AgentRunStats } from "@/lib/hooks/useRunFailures";
+import { usePinnedAgents } from "@/lib/hooks/usePinnedAgents";
+import { useRunFailures } from "@/lib/hooks/useRunFailures";
+import { useUiStore } from "@/lib/store/ui-store";
 import type { Agent } from "@/lib/types/agent";
 import { cn } from "@/lib/utils/cn";
-import { useRouter } from "next/navigation";
 
-/** The engine_config key the server reads the structured model from. */
-const STRUCTURED_MODEL_KEY = "structured_model";
+type SortKey = "recent" | "name" | "failures";
+type View = "cards" | "list";
 
-function isLive(agent: Agent): boolean {
-  return agent.status === "active" || agent.status === "idle";
-}
+const VIEW_KEY = "jobshout.agents-view";
 
-function modelLabel(provider: string | null, model: string | null, inherited?: string): string {
-  if (provider === "auto") return "Automatic";
-  if (!provider && !model) return inherited ? `Platform default → ${inherited}` : "Platform default";
-  return [providerName(provider ?? ""), model || "provider default"].filter(Boolean).join(" · ");
-}
+const secondaryBtn =
+  "inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#e4e2dc] bg-white px-3.5 text-sm font-medium text-[#1f3550] hover:bg-[#f6f5f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-border dark:bg-card dark:text-foreground dark:hover:bg-muted";
+const primaryBtn =
+  "inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1f3550] px-3.5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 dark:bg-primary dark:text-primary-foreground";
 
-function relative(at: string): string {
-  const mins = Math.round((Date.now() - Date.parse(at)) / 60000);
-  if (Number.isNaN(mins)) return "";
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
-
-function LastRunCell({ stats }: { stats?: AgentRunStats }) {
-  const last = stats?.last;
-  if (!last) return <span className="text-muted-foreground">No runs yet</span>;
-  const when = relative(last.at);
-  if (last.status === "failed") {
-    return (
-      <span className="inline-flex items-center gap-1 text-destructive" title={last.error}>
-        <AlertTriangle className="h-3.5 w-3.5" /> Failed {when}
-      </span>
-    );
-  }
-  if (last.status === "running") {
-    return (
-      <span className="inline-flex items-center gap-1 text-signal-live">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Running
-      </span>
-    );
-  }
-  if (last.status === "completed") {
-    return (
-      <span className="inline-flex items-center gap-1 text-status-done">
-        <CheckCircle2 className="h-3.5 w-3.5" /> Succeeded {when}
-      </span>
-    );
-  }
-  return <span className="text-muted-foreground">{when}</span>;
-}
+// Four columns at most, never narrower than 280px: 4 on desktop, 2 on a
+// tablet, 1 on a phone.
+const GRID =
+  "grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(max(280px,calc((100%_-_3rem)/4)),1fr))]";
 
 /**
- * All agents: one searchable list, so an agent is never more than one click
- * from the sidebar. Each row opens the agent's profile; the model cell opens
- * its Models tab.
+ * Agents: every agent as a card (or a compact row), built from the agents
+ * data alone. Categories are detected, never listed per agent; Run, Chat and
+ * the Workspace are one click from each card.
  */
 function profileHref(agent: Agent): string {
   // Specialists with a Workspace client open there so work starts in ≤2 clicks.
@@ -81,9 +47,13 @@ function profileHref(agent: Agent): string {
 export default function AgentsPage() {
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useAgents({ per_page: 100 });
-  const { data: blogConfig } = useBlogConfig();
   const { byAgent } = useRunFailures();
+  const { pinned, toggle } = usePinnedAgents();
+  const openRunDialog = useUiStore((s) => s.openRunDialog);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("All");
+  const [sort, setSort] = useState<SortKey>("recent");
+  const [view, setView] = useState<View>("cards");
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -95,211 +65,257 @@ export default function AgentsPage() {
     const q = new URLSearchParams(window.location.search);
     if (q.get("new") === "1") setCreateOpen(true);
     if (q.get("import") === "1") setImportOpen(true);
+    try {
+      if (window.localStorage.getItem(VIEW_KEY) === "list") setView("list");
+    } catch {
+      // No storage: cards, the default.
+    }
   }, []);
 
-  const agents = useMemo(() => {
+  function chooseView(v: View) {
+    setView(v);
+    try {
+      window.localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // Private mode: the choice lasts until the page closes.
+    }
+  }
+
+  const all = useMemo(() => data?.data ?? [], [data]);
+  const categories = useMemo(() => {
+    const m = new Map<string, AgentCategory>();
+    for (const a of all) m.set(a.id, categoryOf(a));
+    return m;
+  }, [all]);
+
+  // Chips: every category present, most agents first, Other last.
+  const chips = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of Array.from(categories.values())) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
+    const list = Array.from(counts.entries()).sort((a, b) => {
+      if (a[0] === "Other") return 1;
+      if (b[0] === "Other") return -1;
+      return b[1] - a[1] || a[0].localeCompare(b[0]);
+    });
+    return [["All", all.length] as [string, number], ...list];
+  }, [categories, all.length]);
+
+  // A chip that no longer exists (its last agent deleted) falls back to All.
+  const activeCategory = chips.some(([name]) => name === category) ? category : "All";
+
+  const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = [...(data?.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-    if (!q) return all;
-    return all.filter((a) =>
-      [a.name, a.role, a.model_name ?? "", a.model_provider ?? "", a.metadata?.builtin ?? ""]
+    const filtered = all.filter((a) => {
+      const cat = categories.get(a.id)?.name ?? "Other";
+      if (activeCategory !== "All" && cat !== activeCategory) return false;
+      if (!q) return true;
+      return [a.name, a.role, a.description ?? "", cat, modelBadge(a), a.model_name ?? "", a.model_provider ?? ""]
         .join(" ")
         .toLowerCase()
-        .includes(q)
+        .includes(q);
+    });
+    const lastAt = (a: Agent) => byAgent.get(a.id)?.last?.at ?? "";
+    return filtered.sort((a, b) => {
+      if (sort === "failures") {
+        const d = (byAgent.get(b.id)?.failed ?? 0) - (byAgent.get(a.id)?.failed ?? 0);
+        if (d) return d;
+      } else if (sort === "recent") {
+        const d = lastAt(b).localeCompare(lastAt(a));
+        if (d) return d;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [all, categories, activeCategory, query, sort, byAgent]);
+
+  const pinnedAgents = visible.filter((a) => pinned.has(a.id));
+  const rest = visible.filter((a) => !pinned.has(a.id));
+  const filtering = query.trim() !== "" || activeCategory !== "All";
+
+  function clearFilters() {
+    setQuery("");
+    setCategory("All");
+  }
+
+  function section(title: string, agents: Agent[]) {
+    if (agents.length === 0) return null;
+    return (
+      <section aria-label={title} className="space-y-3">
+        <h2 className="text-sm font-semibold text-[#1f2937] dark:text-foreground">{title}</h2>
+        <ul className={view === "cards" ? GRID : "space-y-2"}>
+          {agents.map((a) => (
+            <AgentCard
+              key={a.id}
+              agent={a}
+              category={categories.get(a.id) ?? categoryOf(a)}
+              stats={byAgent.get(a.id)}
+              href={profileHref(a)}
+              pinned={pinned.has(a.id)}
+              onTogglePin={() => toggle(a.id)}
+              onRun={() => openRunDialog(a.id)}
+              layout={view === "cards" ? "card" : "row"}
+            />
+          ))}
+        </ul>
+      </section>
     );
-  }, [data, query]);
+  }
 
   return (
-    <div className="space-y-5 p-6">
+    <div className="min-h-full space-y-5 bg-[#f6f5f1] p-4 sm:p-6 dark:bg-background">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl">All agents</h1>
-          <p className="text-sm text-muted-foreground">
-            Open an agent to Run it, open its Workspace, or Ask in chat. Specialists open on Workspace.
+          <h1 className="text-2xl">Agents</h1>
+          <p className="mt-1 text-sm text-[#4b5563] dark:text-muted-foreground">
+            Pick an agent and press Run to give it a task, or Chat to ask it questions.
           </p>
         </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted"
-          >
-            <Download className="h-4 w-4" /> Import
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setImportOpen(true)} className={secondaryBtn}>
+            <Download className="h-4 w-4" aria-hidden /> Import
           </button>
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> New agent
+          <button type="button" onClick={() => openRunDialog()} className={secondaryBtn}>
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden /> Run a task
+          </button>
+          <button type="button" onClick={() => setCreateOpen(true)} className={primaryBtn}>
+            <Plus className="h-4 w-4" aria-hidden /> New agent
           </button>
         </div>
       </div>
 
-      <label className="relative block max-w-md">
-        <span className="sr-only">Search agents</span>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by name, role or model"
-          className="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </label>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative min-w-[240px] flex-1 sm:max-w-md">
+            <span className="sr-only">Search agents</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4b5563] dark:text-muted-foreground" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder='Search agents, e.g. "invoices" or "blog post"'
+              className="h-10 w-full rounded-lg border border-[#e4e2dc] bg-white pl-9 pr-3 text-sm placeholder:text-[#6b7280] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-input dark:bg-background"
+            />
+          </label>
+          <span className="text-sm text-[#4b5563] dark:text-muted-foreground" aria-live="polite">
+            {visible.length} of {all.length} agents
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <label className="flex items-center gap-2 text-sm text-[#4b5563] dark:text-muted-foreground">
+              Sort
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as SortKey)}
+                className="h-10 rounded-lg border border-[#e4e2dc] bg-white px-2 text-sm text-foreground dark:border-input dark:bg-background"
+              >
+                <option value="recent">Recently used</option>
+                <option value="name">Name A–Z</option>
+                <option value="failures">Most failures</option>
+              </select>
+            </label>
+            <div role="group" aria-label="View" className="flex rounded-lg border border-[#e4e2dc] bg-white p-0.5 dark:border-border dark:bg-card">
+              {(
+                [
+                  ["cards", "Cards", LayoutGrid],
+                  ["list", "List", List],
+                ] as const
+              ).map(([v, label, Icon]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => chooseView(v)}
+                  aria-pressed={view === v}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium",
+                    view === v
+                      ? "bg-[#1f3550] text-white dark:bg-primary dark:text-primary-foreground"
+                      : "text-[#4b5563] hover:bg-[#f6f5f1] dark:text-muted-foreground dark:hover:bg-muted"
+                  )}
+                >
+                  <Icon className="h-4 w-4" aria-hidden /> {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {all.length > 0 && (
+          <div role="group" aria-label="Categories" className="flex flex-wrap gap-2">
+            {chips.map(([name, count]) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setCategory(name)}
+                aria-pressed={activeCategory === name}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium",
+                  activeCategory === name
+                    ? "border-[#1f3550] bg-[#1f3550] text-white dark:border-primary dark:bg-primary dark:text-primary-foreground"
+                    : "border-[#e4e2dc] bg-white text-[#374151] hover:border-[#1f3550]/50 dark:border-border dark:bg-card dark:text-foreground"
+                )}
+              >
+                {name}
+                <span className={activeCategory === name ? "opacity-80" : "text-[#4b5563] dark:text-muted-foreground"}>{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {isLoading ? (
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       ) : isError ? (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-10 text-center">
+        <div className="rounded-[14px] border border-destructive/40 bg-destructive/5 p-10 text-center">
           <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-destructive" />
           <p className="text-sm font-medium text-foreground">Couldn&apos;t load agents.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-[#4b5563] dark:text-muted-foreground">
             Try again, or ask in Chat while we sort this out.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-            >
+            <button type="button" onClick={() => void refetch()} className={primaryBtn}>
               Try again
             </button>
-            <Link
-              href="/chat"
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted"
-            >
-              <MessageSquare className="h-4 w-4" /> Open Chat
+            <Link href="/chat" className={secondaryBtn}>
+              <MessageSquare className="h-4 w-4" aria-hidden /> Open Chat
             </Link>
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted"
-            >
-              <Plus className="h-4 w-4" /> New agent
+            <button type="button" onClick={() => setCreateOpen(true)} className={secondaryBtn}>
+              <Plus className="h-4 w-4" aria-hidden /> New agent
             </button>
           </div>
         </div>
-      ) : agents.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border p-10 text-center">
-          <Bot className="mx-auto mb-2 h-6 w-6 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            {query ? `No agent matches “${query}”.` : "No agents yet. Create one, or ask Chat to help you get started."}
+      ) : all.length === 0 ? (
+        <div className="rounded-[14px] border border-dashed border-[#e4e2dc] bg-white p-10 text-center dark:border-border dark:bg-card">
+          <Bot className="mx-auto mb-2 h-6 w-6 text-[#4b5563] dark:text-muted-foreground" />
+          <p className="text-sm text-[#4b5563] dark:text-muted-foreground">
+            No agents yet. Create one, or ask Chat to help you get started.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-              >
-                Clear search
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-                >
-                  <Plus className="h-4 w-4" /> New agent
-                </button>
-                <Link
-                  href="/chat"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted"
-                >
-                  <MessageSquare className="h-4 w-4" /> Ask in Chat
-                </Link>
-              </>
-            )}
+            <button type="button" onClick={() => setCreateOpen(true)} className={primaryBtn}>
+              <Plus className="h-4 w-4" aria-hidden /> New agent
+            </button>
+            <Link href="/chat" className={secondaryBtn}>
+              <MessageSquare className="h-4 w-4" aria-hidden /> Ask in Chat
+            </Link>
           </div>
         </div>
+      ) : visible.length === 0 ? (
+        <div className="rounded-[14px] border border-dashed border-[#e4e2dc] bg-white p-10 text-center dark:border-border dark:bg-card">
+          <p className="text-base font-medium text-foreground">No agents match that.</p>
+          <p className="mt-1 text-sm text-[#4b5563] dark:text-muted-foreground">
+            Try another word, or pick a different category.
+          </p>
+          {filtering && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-3 text-sm font-semibold text-[#1f3550] underline underline-offset-2 hover:no-underline dark:text-primary"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th scope="col" className="px-4 py-2.5 font-semibold">Agent</th>
-                <th scope="col" className="px-4 py-2.5 font-semibold">Status</th>
-                <th scope="col" className="px-4 py-2.5 font-semibold">Models</th>
-                <th scope="col" className="px-4 py-2.5 font-semibold">Last run</th>
-                <th scope="col" className="px-4 py-2.5 text-right font-semibold">Failed runs</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {agents.map((a) => {
-                const writer = a.metadata?.builtin === "article_writer";
-                const structured =
-                  typeof a.engine_config?.[STRUCTURED_MODEL_KEY] === "string"
-                    ? (a.engine_config[STRUCTURED_MODEL_KEY] as string)
-                    : "";
-                const stats = byAgent.get(a.id);
-                return (
-                  <tr
-                    key={a.id}
-                    onClick={() => router.push(profileHref(a))}
-                    className="cursor-pointer hover:bg-muted/40"
-                  >
-                    <td className="px-4 py-3">
-                      <Link
-                        href={profileHref(a)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {a.name}
-                      </Link>
-                      <div className="text-xs text-muted-foreground">{a.role}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
-                          isLive(a) ? "bg-status-done/10 text-status-done" : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        <span className={cn("h-1.5 w-1.5 rounded-full", isLive(a) ? "bg-status-done" : "bg-muted-foreground")} />
-                        {isLive(a) ? "Live" : a.status === "paused" ? "Paused" : "Offline"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={agentHref(a.id, "models")}
-                        onClick={(e) => e.stopPropagation()}
-                        title="Change model"
-                        className="group inline-flex flex-col text-xs hover:text-foreground"
-                      >
-                        <span className="inline-flex items-center gap-1 text-foreground group-hover:underline">
-                          <Cpu className="h-3 w-3 text-muted-foreground" />
-                          {writer && <span className="text-muted-foreground">Writing:</span>}
-                          {modelLabel(a.model_provider, a.model_name, writer ? blogConfig?.effective_models?.prose : undefined)}
-                        </span>
-                        {writer && (
-                          <span className="ml-4 text-muted-foreground group-hover:underline">
-                            Structured:{" "}
-                            {structured
-                              ? `${providerName(blogConfig?.provider ?? "")} · ${structured}`
-                              : modelLabel(null, null, blogConfig?.effective_models?.structured)}
-                          </span>
-                        )}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <LastRunCell stats={stats} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {stats?.failed ? (
-                        <span className="inline-flex min-w-6 justify-center rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-destructive-foreground">
-                          {stats.failed}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">0</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="space-y-6">
+          {section("⭐ Pinned", pinnedAgents)}
+          {section("All agents", rest)}
         </div>
       )}
 
