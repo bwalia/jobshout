@@ -69,6 +69,8 @@ func schema() agentschema.Schema {
 			},
 			{Key: "industry", Label: "Industry (optional)", Type: "text", Placeholder: "e.g. NHS trusts, 3PL logistics, commercial property", Help: "Frames the examples and consequences for one sector."},
 			{Key: "context", Label: "Context (optional)", Type: "textarea", Placeholder: "Angle, points to cover or avoid"},
+			{Key: "blocks", Label: "Interactive blocks (optional)", Type: "textarea", Placeholder: "Poll: would you buy abroad?\nCallback form with name, email and phone", Help: "One per line. Each one asked for is built, or the run says why not."},
+			{Key: "form_uuid", Label: "Existing form (optional)", Type: "text", Placeholder: "form UUID", Help: "One of the website's own forms to put in the article as it is."},
 			{
 				// FormDefault, not Default: launches apply Default server-side,
 				// and chat or API launches that name no website must keep
@@ -155,8 +157,10 @@ func launch(w Writer) agentmodule.LaunchFunc {
 		run, err := w.Generate(ctx, in.OrgID, &uid, in.Source, model.GenerateBlogRequest{
 			AgentID: agentID,
 			Briefs: []model.BlogBrief{{
-				Topic:   strings.TrimSpace(in.Values["topic"]),
-				Context: strings.TrimSpace(in.Values["context"]),
+				Topic:    strings.TrimSpace(in.Values["topic"]),
+				Context:  strings.TrimSpace(in.Values["context"]),
+				Blocks:   launchLines(in.Values["blocks"]),
+				FormUUID: strings.TrimSpace(in.Values["form_uuid"]),
 			}},
 			Audience: strings.TrimSpace(in.Values["audience"]),
 			Industry: strings.TrimSpace(in.Values["industry"]),
@@ -197,4 +201,15 @@ func launchFlag(v string) (bool, error) {
 		return true, nil
 	}
 	return false, fmt.Errorf("want true or false, got %q", v)
+}
+
+// launchLines reads a one-per-line launch value, dropping blank lines.
+func launchLines(v string) []string {
+	var out []string
+	for _, line := range strings.Split(v, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }

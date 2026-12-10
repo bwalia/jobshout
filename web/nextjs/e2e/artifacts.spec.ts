@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { registerViaAPI, loginViaUI, navigateTo } from "./helpers";
+import { createProjectViaAPI, registerViaAPI, loginViaUI, navigateTo } from "./helpers";
+
+const API_URL = process.env.E2E_API_URL ?? "http://localhost:8090/api/v1";
 
 let creds: { email: string; password: string; token: string };
 
@@ -32,6 +34,27 @@ test.describe("Artifacts", () => {
     await expect(page.getByText("No images yet.")).toBeVisible();
   });
 
+  // Write on Outputs starts the run through the task launcher, so each
+  // article is a board task (and shows on Tasks), not a run on its own.
+  test("an article written from Outputs is a task on the board", async ({ page }) => {
+    const projectId = await createProjectViaAPI(creds.token, { name: "Outputs launch" });
+    await navigateTo(page, "/panel/artifacts");
+    await page.getByRole("button", { name: "Write articles" }).click();
+    await page.getByLabel("Project").selectOption(projectId);
+    await page.getByLabel("Topic").first().fill("Board-visible article");
+    await page.getByRole("button", { name: "Write", exact: true }).click();
+    await page.waitForURL(/\/articles\/[0-9a-f-]{36}/, { timeout: 15_000 });
+
+    const res = await fetch(`${API_URL}/projects/${projectId}/tasks`, {
+      headers: { Authorization: `Bearer ${creds.token}` },
+    });
+    const body = await res.json();
+    const tasks: { title: string; metadata?: Record<string, unknown> }[] = body.data ?? body;
+    const task = tasks.find((t) => t.title === "Write: Board-visible article");
+    expect(task).toBeTruthy();
+    expect(task?.metadata?.run_id).toBeTruthy();
+  });
+
   test("/artifacts redirects to the panel", async ({ page }) => {
     await page.goto("/artifacts");
     await page.waitForURL("**/panel/artifacts**", { timeout: 10_000 });
@@ -39,7 +62,6 @@ test.describe("Artifacts", () => {
   });
 
   test("a started article run appears in the library", async ({ page }) => {
-    const API_URL = process.env.E2E_API_URL ?? "http://localhost:8090/api/v1";
     const start = await fetch(`${API_URL}/blogs/generate`, {
       method: "POST",
       headers: {

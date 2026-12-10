@@ -2,9 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { GenerateBlogRequest } from "@/lib/types/blog";
 import {
-  generateBlog,
   getBlogArticles,
   getBlogConfig,
   getBlogRun,
@@ -18,6 +16,8 @@ import {
   deleteBlogRun,
 } from "@/lib/api/blog";
 import { apiErrorMessage } from "@/lib/api/client";
+import { launchAgent, type LaunchResult } from "@/lib/agents/launch";
+import { taskKeys } from "@/lib/hooks/useTasks";
 
 export const blogKeys = {
   all: ["blogs"] as const,
@@ -83,19 +83,52 @@ export function useBlogArticles(runId: string, enabled = true, poll = false) {
   });
 }
 
-export function useGenerateBlog() {
+/** One writer launch: a board task plus its run, like New task / Run task. */
+export interface WriterLaunch {
+  agentId: string;
+  projectId: string;
+  values: Record<string, string>;
+}
+
+/**
+ * Starts writer runs through POST /tasks/launch, one board task per launch, so
+ * they show on the Tasks board as well as in Outputs. Launches go one at a
+ * time: if one fails, the ones before it have started and are reported.
+ */
+export function useLaunchWriter() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: GenerateBlogRequest) => generateBlog(payload),
-    onSuccess: (_run, payload) => {
-      qc.invalidateQueries({ queryKey: blogKeys.lists() });
-      // Name the writer that was launched; omitted `writer` is the Article Writer.
-      const name =
-        payload.writer === "jobshout_com_writer" ? "JobShout.com Content Writer" : "Article Writer";
-      toast.success(`${name} is working on it`);
+    mutationFn: async (launches: WriterLaunch[]) => {
+      const results: LaunchResult[] = [];
+      for (const l of launches) {
+        try {
+          results.push(
+            await launchAgent({
+              agent: { id: l.agentId },
+              projectId: l.projectId,
+              values: l.values,
+            })
+          );
+        } catch (e) {
+          if (results.length === 0) throw e;
+          toast.error(
+            `${results.length} of ${launches.length} started. ${apiErrorMessage(e, "The rest failed to start")}`
+          );
+          break;
+        }
+      }
+      return results;
     },
-    onError: (e) =>
-      toast.error(apiErrorMessage(e, "Failed to start generation")),
+    onSuccess: (results) => {
+      qc.invalidateQueries({ queryKey: blogKeys.lists() });
+      qc.invalidateQueries({ queryKey: taskKeys.all });
+      toast.success(
+        results.length === 1
+          ? "Started, and added to Tasks"
+          : `${results.length} articles started, each a task on Tasks`
+      );
+    },
+    onError: (e) => toast.error(apiErrorMessage(e, "Failed to start generation")),
   });
 }
 

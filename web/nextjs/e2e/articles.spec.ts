@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { registerViaAPI, loginViaUI, navigateTo } from "./helpers";
+import { createProjectViaAPI, registerViaAPI, loginViaUI, navigateTo } from "./helpers";
 
 const API_URL = process.env.E2E_API_URL ?? "http://localhost:8090/api/v1";
 
@@ -8,6 +8,8 @@ let creds: { email: string; password: string; token: string };
 test.describe("Articles", () => {
   test.beforeAll(async () => {
     creds = await registerViaAPI("articles");
+    // Each article launched from the dialog is a task filed under a project.
+    await createProjectViaAPI(creds.token);
   });
 
   test.beforeEach(async ({ page }) => {

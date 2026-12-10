@@ -17,10 +17,11 @@ import {
   useBlogArticles,
   useBlogConfig,
   useBlogRuns,
-  useGenerateBlog,
+  useLaunchWriter,
   usePublishBlogRunLive,
 } from "@/lib/hooks/useBlog";
 import { cn } from "@/lib/utils/cn";
+import { useLaunchProject } from "@/lib/hooks/useLaunchProject";
 import { newTaskHref } from "@/lib/agents/links";
 import { blogRunTitle, type BlogRun } from "@/lib/types/blog";
 
@@ -164,13 +165,18 @@ export function InsightsWriterClient() {
   const agentId = useParams<{ id?: string }>()?.id;
   const { data, isLoading } = useBlogRuns({ per_page: 50, writer: WRITER });
   const { data: config } = useBlogConfig();
-  const generate = useGenerateBlog();
+  const generate = useLaunchWriter();
+  const { projectId } = useLaunchProject();
   const runs = data?.data ?? [];
   const canPublishLive = Boolean(config?.can_publish_live);
   const siteURL = config?.insights_site_url ?? "";
 
-  const writeTrending = () =>
-    generate.mutate({ briefs: [], writer: WRITER, trending: true, trending_count: 1, auto_publish: true });
+  // No topic: the writer picks what is trending. Launched like New task, so
+  // the run is a task on the board too. The newest (or last used) project.
+  const writeTrending = () => {
+    if (!agentId || !projectId) return;
+    generate.mutate([{ agentId, projectId, values: {} }]);
+  };
 
   return (
     <div className="space-y-4">
@@ -183,7 +189,8 @@ export function InsightsWriterClient() {
         <button
           type="button"
           onClick={writeTrending}
-          disabled={generate.isPending}
+          disabled={generate.isPending || !agentId || !projectId}
+          title={!projectId ? "Create a project first: the run is filed as a task under one." : undefined}
           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
         >
           {generate.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}

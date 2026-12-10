@@ -160,6 +160,24 @@ func TestArticleLaunch(t *testing.T) {
 	if w.last.Destination != "jobshout" {
 		t.Fatalf("destination = %q, want jobshout", w.last.Destination)
 	}
+
+	// Outputs' Write dialog launches here too: its interactive blocks (one
+	// per line) and chosen form reach the brief.
+	in = launchIn(map[string]string{
+		"topic":     "edge AI",
+		"blocks":    "Poll: would you buy abroad?\n\n  Callback form  \n",
+		"form_uuid": " f-123 ",
+	}, "task_manager")
+	if _, err := blog.Module(w).Launch(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	b := w.last.Briefs[0]
+	if len(b.Blocks) != 2 || b.Blocks[0] != "Poll: would you buy abroad?" || b.Blocks[1] != "Callback form" {
+		t.Fatalf("blocks = %q", b.Blocks)
+	}
+	if b.FormUUID != "f-123" {
+		t.Fatalf("form_uuid = %q", b.FormUUID)
+	}
 }
 
 // auto_publish is off unless a launch asks for it, and an unreadable value is
