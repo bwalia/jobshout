@@ -12,9 +12,10 @@ import (
 
 // The figures checklist. Every figure in an article should come from a
 // verified finding or from a block's checked value; the draft is told so and
-// the review checks it, but a model still writes numbers from memory. This
-// lists the figures nothing supports, for a person to check before the post
-// goes live. It never changes the article.
+// the review checks it, but a model still writes numbers from memory, in the
+// prose and in the blocks it designs. This lists the figures nothing
+// supports, for a person to check before the post goes live. It never changes
+// the article.
 
 // maxUncheckedFigures is the most the checklist lists.
 const maxUncheckedFigures = 30
@@ -90,14 +91,19 @@ func figuresIn(text string, all bool) []figure {
 	return out
 }
 
-// uncheckedFigures lists the article's figures that no finding and no
-// block's checked value supports, each with the words around it, first
-// mention only, at most maxUncheckedFigures.
+// uncheckedFigures lists the figures in the article's prose and in the
+// blocks the writer built that no finding and no block's checked value
+// supports, each with the words around it (and a block's title, so the
+// reviewer knows where it is), first mention in each place only, at most
+// maxUncheckedFigures.
 //
 // A figure is supported by a number within 0.5% of it, or one that rounds
 // to it as written ("about 5%" for 4.97%, "£1.4bn" for £1,362m).
-func uncheckedFigures(markdown string, rb *research.Brief, blockValues []float64) []string {
-	known := append([]float64{}, blockValues...)
+func uncheckedFigures(markdown string, rb *research.Brief, blocks []articleBlock) []string {
+	var known []float64
+	for _, b := range blocks {
+		known = append(known, b.values...)
+	}
 	if rb != nil {
 		for _, f := range rb.Findings {
 			for _, n := range figuresIn(f.Claim+" \n "+f.Quote, true) {
@@ -111,17 +117,43 @@ func uncheckedFigures(markdown string, rb *research.Brief, blockValues []float64
 	}
 	var out []string
 	seen := map[string]bool{}
-	for _, f := range figuresIn(text, false) {
-		if seen[f.text] || supported(f, known) {
-			continue
+	list := func(text, where string) {
+		for _, f := range figuresIn(text, false) {
+			if len(out) == maxUncheckedFigures {
+				return
+			}
+			if seen[where+f.text] || supported(f, known) {
+				continue
+			}
+			seen[where+f.text] = true
+			out = append(out, fmt.Sprintf("%s: %s“%s”", f.text, where, around(text, f.at, len(f.text))))
 		}
-		seen[f.text] = true
-		if len(out) == maxUncheckedFigures {
-			break
-		}
-		out = append(out, fmt.Sprintf("%s: “%s”", f.text, around(text, f.at, len(f.text))))
+	}
+	list(text, "")
+	for _, b := range blocks {
+		list(b.text, fmt.Sprintf("in the block “%s”: ", b.Title))
 	}
 	return out
+}
+
+// blockText is what the reader reads in a block the writer designed, a line
+// a piece: its title and description, and its fields' labels, help, text
+// (paragraphs and results) and option labels. The contact section and the
+// disclaimer are the pipeline's, not the design's.
+func blockText(form map[string]any) string {
+	lines := []string{str(form["title"]), str(form["description"])}
+	for _, raw := range designFields(form) {
+		f, _ := raw.(map[string]any)
+		lines = append(lines, str(f["label"]), str(f["help"]), str(f["text"]))
+		opts, _ := f["options"].([]any)
+		for _, o := range opts {
+			if m, ok := o.(map[string]any); ok {
+				o = m["label"]
+			}
+			lines = append(lines, str(o))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func supported(f figure, known []float64) bool {
