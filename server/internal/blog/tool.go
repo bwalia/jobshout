@@ -762,7 +762,10 @@ func checkTool(ctx context.Context, forms FormsAuthor, formUUID string, tests []
 			}
 		}
 		for _, key := range sortedKeys(t.ExpectText) {
-			if got, want := ev.Texts[key], t.ExpectText[key]; !strings.Contains(got, want) {
+			// The server's text is the words alone; the reader sees **bold**,
+			// and a model writes its expectation with the markers.
+			if got, want := ev.Texts[key], t.ExpectText[key]; !strings.Contains(
+				strings.ReplaceAll(got, "**", ""), strings.ReplaceAll(want, "**", "")) {
 				bad = append(bad, fmt.Sprintf("%s says %q, expected it to contain %q", key, got, want))
 			}
 		}

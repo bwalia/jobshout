@@ -542,6 +542,31 @@ func TestCheckedForms_SpreadsChecks(t *testing.T) {
 	}
 }
 
+// A worked example's words match the server's text whether or not the model
+// wrote them with **bold** (10 Dec: a quiz failed "You scored 5 out of 5."
+// against "You scored **5 out of 5**."); other words still fail.
+func TestCheckTool_ExpectTextIgnoresBold(t *testing.T) {
+	forms := scoredText{text: "You scored 5 out of 5."}
+	ok := []toolTest{{Name: "All correct", ExpectText: map[string]string{"score": "You scored **5 out of 5**."}}}
+	if problems, _ := checkTool(context.Background(), forms, "form-1", ok); len(problems) != 0 {
+		t.Errorf("bold markers failed the check: %v", problems)
+	}
+	bad := []toolTest{{Name: "All wrong", ExpectText: map[string]string{"score": "You scored **0 out of 5**."}}}
+	if problems, _ := checkTool(context.Background(), forms, "form-1", bad); len(problems) != 1 {
+		t.Errorf("different words passed the check: %v", problems)
+	}
+}
+
+// scoredText answers every check with one result text.
+type scoredText struct {
+	FormsAuthor
+	text string
+}
+
+func (s scoredText) EvaluateForm(context.Context, string, map[string]any) (*opsapi.Evaluation, error) {
+	return &opsapi.Evaluation{Texts: map[string]string{"score": s.text}}, nil
+}
+
 // evaluateOnly answers checks; the blocks step's other calls are not used.
 type evaluateOnly struct{ FormsAuthor }
 
