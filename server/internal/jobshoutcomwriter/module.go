@@ -48,6 +48,7 @@ func Module(w Writer) agentmodule.Module {
 		Icon:      "newspaper",
 		TabSlug:   "insights-writer",
 		Hint:      "Long-form AI-trends articles for jobshout.com. Leave the topic empty to write about what is trending.",
+		Examples:  []string{"Write an Insights article on a trending AI topic"},
 		ChatHint:  "To write a long-form article for jobshout.com Insights, call agent_execute on the JobShout.com Content Writer; a topic is optional — without one it picks a trending AI subject. It files a CMS draft; publishing live happens on its tab.",
 		Schema:    schema(),
 		Seed:      Seed,

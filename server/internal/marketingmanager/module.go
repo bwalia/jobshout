@@ -33,10 +33,11 @@ import (
 // All specialists are wired this way: own package, then one Register call.
 func Module(svc *Service) agentmodule.Module {
 	return agentmodule.Module{
-		Builtin: model.BuiltinMarketingManager,
-		Label:   model.AgentNameMarketingMgr,
-		Icon:    "megaphone",
-		Hint:    "Runs your OpsAPI Marketing Cloud: templates, contacts and lists, campaigns and sends. Run it for a review of recent campaign results.",
+		Builtin:  model.BuiltinMarketingManager,
+		Label:    model.AgentNameMarketingMgr,
+		Icon:     "megaphone",
+		Hint:     "Runs your OpsAPI Marketing Cloud: templates, contacts and lists, campaigns and sends. Run it for a review of recent campaign results.",
+		Examples: []string{"Show the results of my last email campaign"},
 		ChatHint: "For email marketing in OpsAPI — templates, contacts, lists and segments, campaigns, sending, delivery/open/click results — use the marketing_read, marketing_write and marketing_send tools (find them with catalog_search \"marketing\"). " +
 			"Read status first: it says whether the workspace is in test mode. Sends, imports and consent changes always need the user's confirmation; never claim a send went out unless the tool result says so. " +
 			"For a written review of campaign results, call agent_execute on the Marketing Manager.",

@@ -54,6 +54,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "newspaper",
 		TabSlug:   "linkedin",
 		Hint:      "Draft LinkedIn posts from a published article: a technical one and a business one. Review and post them from this agent's tab.",
+		Examples:  []string{"Turn my latest article into LinkedIn posts"},
 		ChatHint:  "To turn a published article into LinkedIn posts, call agent_execute on the LinkedIn Poster; an article ID or title words are optional — without them it drafts for the latest published article. It writes drafts only; posting happens on its tab after review.",
 		Schema:    schema(),
 		Seed:      Seed,

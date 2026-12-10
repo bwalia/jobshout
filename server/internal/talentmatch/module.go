@@ -33,6 +33,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameTalentMatchmaker,
 		Icon:     "users",
 		Hint:     "Rank talent for a brief with reasons. You invite or hire — AI never messages candidates.",
+		Examples: []string{"Screen 20 CVs for a sales role"},
 		ChatHint: "To match talent, call agent_execute on the Talent Matchmaker with brief and optional required_skills / candidate_notes. Never message or hire — the human decides.",
 		Schema:   schema(),
 		Seed:     Seed,

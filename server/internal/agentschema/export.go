@@ -35,6 +35,7 @@ type WireSchema struct {
 	TabSlug        string         `json:"tab_slug,omitempty"`
 	StayOnTab      bool           `json:"stay_on_tab,omitempty"`
 	Prefill        string         `json:"prefill,omitempty"`
+	Examples       []string       `json:"examples,omitempty"`
 	Fields         []WireField    `json:"fields"`
 	TitleRules     []TitleRule    `json:"title_rules,omitempty"`
 	DescRules      []DescRule     `json:"desc_rules,omitempty"`

@@ -24,6 +24,10 @@ type Module struct {
 	TabSlug  string // URL ?agent= — empty means no rail tab
 	Hint     string // form blurb
 	ChatHint string
+	// Examples are short tasks a person could hand this specialist, in their
+	// words ("Write a job post for a senior product designer"). Chat offers
+	// them as starters and as the message box's placeholder. One is enough.
+	Examples []string
 
 	Schema agentschema.Schema
 	Seed   func(orgID uuid.UUID) *model.Agent

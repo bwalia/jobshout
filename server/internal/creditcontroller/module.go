@@ -24,6 +24,7 @@ func Module(client *Client) agentmodule.Module {
 		Icon:      "landmark",
 		TabSlug:   "credit-controller",
 		Hint:      "AP invoice mailbox, AI weekly/monthly batches, triage → approve → audit.",
+		Examples:  []string{"Triage this month's supplier invoices"},
 		ChatHint:  "For AP invoice work — mailbox, AI sample generation, triage, or credit-controller month-end — call agent_execute on the Credit Controller Agent.",
 		Schema:    schema(),
 		Seed:      Seed,

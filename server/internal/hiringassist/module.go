@@ -39,6 +39,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameHiringAssistant,
 		Icon:     "user-plus",
 		Hint:     "Draft JDs and hiring outreach. You publish and invite.",
+		Examples: []string{"Write a job post for a senior product designer"},
 		ChatHint: "To draft hiring copy, call agent_execute on Hiring Assistant with role and optional notes. Never invite candidates.",
 		Schema: agentschema.Schema{
 			Builtin: model.BuiltinHiringAssistant,

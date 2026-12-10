@@ -33,6 +33,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameProjectBreakdown,
 		Icon:     "list",
 		Hint:     "Turn a rough idea into milestones, skills and a budget band. You review before posting.",
+		Examples: []string{"Break my app idea into milestones"},
 		ChatHint: "To break down a project idea, call agent_execute on Project Breakdown with idea and optional budget_hint / preferred_stack. Never publish the project — the human posts.",
 		Schema:   schema(),
 		Seed:     Seed,

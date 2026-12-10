@@ -135,3 +135,68 @@ export function ModelSelect({
     </select>
   );
 }
+
+/** Short names for the pill; the full model id is in its tooltip. */
+const FRIENDLY: Record<string, string> = {
+  ollama: "JobShout model",
+  claude: "Claude",
+  bedrock: "Claude (AWS)",
+  openai: "OpenAI",
+  gemini: "Gemini",
+  grok: "Grok",
+};
+
+/** Why a model is locked, in words, or "" when it isn't. */
+function lockReason(state: ReturnType<typeof useTextModelAccess>, provider: string, model: string): string {
+  const d = state.locks.get(lockKey({ kind: "text", provider, model }));
+  if (!d || d.allowed) return "";
+  return d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID"
+    ? `Locked: ${ASK_AI.lockedNoKey}`
+    : `Locked: ${ASK_AI.lockedPlan(planName(state.access?.plans ?? [], d.required_plan))}`;
+}
+
+/**
+ * The model picker as a short, friendly pill ("⚡ Fast model", plus 🔒 when
+ * it is locked). The native select sits over it, invisible, so picking works
+ * exactly as before — keyboard, screen readers and all — and a long model id
+ * is never cut off: it is in the tooltip with the reason for any lock.
+ */
+export function ModelPill({
+  id,
+  value,
+  onChange,
+  state,
+  describedBy,
+}: {
+  id: string;
+  value: ChosenModel | null;
+  onChange: (m: ChosenModel | null) => void;
+  state: ReturnType<typeof useTextModelAccess>;
+  describedBy?: string;
+}) {
+  const target = value ?? DEFAULT_CHAT_MODEL;
+  const name = value ? FRIENDLY[value.provider] ?? providerName(value.provider) : "Fast model";
+  const icon = value ? "✨" : "⚡";
+  const reason = lockReason(state, target.provider, target.model);
+  const full = value ? `${providerName(value.provider)} · ${value.model}` : ASK_AI.defaultModel;
+  const tip = [full, reason].filter(Boolean).join(" — ");
+  return (
+    <span
+      title={tip}
+      className="relative inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[#e4e2dc] bg-[#f6f5f1] px-2.5 text-xs font-medium text-[#1f3550] focus-within:ring-2 focus-within:ring-ring hover:bg-[#efede7] dark:border-border dark:bg-muted dark:text-foreground"
+    >
+      <span aria-hidden>{icon}</span>
+      <span className="whitespace-nowrap">{state.isLoading ? "Loading…" : name}</span>
+      {reason ? <span aria-hidden>🔒</span> : null}
+      <ModelSelect
+        id={id}
+        value={value}
+        onChange={onChange}
+        state={state}
+        describedBy={describedBy}
+        className="absolute inset-0 h-full w-full max-w-none cursor-pointer opacity-0"
+        compact
+      />
+    </span>
+  );
+}

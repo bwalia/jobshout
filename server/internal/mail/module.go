@@ -31,6 +31,7 @@ func Module(svc Launcher) agentmodule.Module {
 		Icon:           "mail",
 		TabSlug:        "mail",
 		Hint:           "Saves who to watch and how to answer, then syncs Gmail. Connect Gmail on Mail Agent first if you have not. Nothing is sent until you Approve a draft. Links inside incoming mail are researched automatically.",
+		Examples:       []string{"Draft replies to today's unread emails"},
 		ChatHint:       "For mailbox drafts, call mail_list_drafts. To sync and draft, call mail_sync or agent_execute on the Mail Agent. Never claim an email was sent; only Approve in the Mail Agent UI sends.",
 		Schema:         schema(),
 		Seed:           Seed,

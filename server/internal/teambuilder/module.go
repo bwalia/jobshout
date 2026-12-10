@@ -31,6 +31,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameTeamBuilder,
 		Icon:     "users",
 		Hint:     "Suggest a human+agent team for a brief. You invite.",
+		Examples: []string{"Suggest a team to launch a mobile app"},
 		ChatHint: "To propose a team, call agent_execute on Team Builder with brief. Never invite members.",
 		Schema: agentschema.Schema{
 			Builtin: model.BuiltinTeamBuilder,

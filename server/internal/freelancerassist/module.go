@@ -44,6 +44,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameFreelancerAssistant,
 		Icon:     "briefcase",
 		Hint:     "Draft outreach and weekly freelance actions. You send.",
+		Examples: []string{"Help me raise my freelance rates"},
 		ChatHint: "To get freelancer coaching, call agent_execute on Freelancer Assistant with goal and optional context. Never send messages for the user.",
 		Schema: agentschema.Schema{
 			Builtin: model.BuiltinFreelancerAssistant,

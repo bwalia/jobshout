@@ -25,6 +25,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameCompanyWeb,
 		Icon:     "globe",
 		Hint:     "Search the web for a company’s official website.",
+		Examples: []string{"Find the official website of a company"},
 		ChatHint: "To find a company website, call agent_execute on the Company Website Finder with company_name. Do not invent a URL.",
 		Schema:   schema(),
 		Seed:     Seed,

@@ -29,6 +29,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:    "search",
 		// No TabSlug: Research lives in the agents list, not the Task Manager rail.
 		Hint:     "Research a subject and return cited findings.",
+		Examples: []string{"Research the state of on-device AI, with sources"},
 		ChatHint: "To research a subject, call agent_execute on the Research Agent (or research_run). Do not invent a topic.",
 		Schema:   schema(),
 		Seed:     Seed,

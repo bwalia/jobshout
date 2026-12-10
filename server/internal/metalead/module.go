@@ -62,6 +62,7 @@ func Module(run Runner) agentmodule.Module {
 		Icon:      "users",
 		TabSlug:   TabSlug,
 		Hint:      "Find leads in Instagram and Facebook DMs, comments, mentions, tags and Lead Ads forms, qualify them, and sync contacts into OpsAPI CRM.",
+		Examples:  []string{"Backfill last month's Instagram and Facebook leads"},
 		ChatHint:  "The Meta Lead Analyst qualifies Instagram and Facebook DMs, comments and @mentions as they arrive by webhook (nothing to launch) and lists them in its tab. To backfill past DMs, comments, tags and Lead Ads form leads and push them into OpsAPI CRM, call agent_execute on it with connection (the named Page connection); optional include (all, forms or inbox), form, since, limit, focus, website, and push_to_crm.",
 		Schema:    schema(),
 		Seed:      Seed,

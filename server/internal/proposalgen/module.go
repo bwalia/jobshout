@@ -35,6 +35,7 @@ func Module(run Runner) agentmodule.Module {
 		Label:    model.AgentNameProposalGenerator,
 		Icon:     "file-text",
 		Hint:     "Draft a project proposal from the brief and your profile. You edit and submit.",
+		Examples: []string{"Draft a proposal for a freelance web project"},
 		ChatHint: "To draft a freelance proposal, call agent_execute on the Proposal Generator with project_title, project_description, and optional skills / freelancer_profile / tone. Never submit a bid — the human confirms.",
 		Schema:   schema(),
 		Seed:     Seed,
