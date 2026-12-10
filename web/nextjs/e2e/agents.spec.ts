@@ -16,7 +16,7 @@ test.describe("Agents (All agents + profile)", () => {
   test("old /agents route lands on All agents", async ({ page }) => {
     await navigateTo(page, "/agents");
     await page.waitForURL("**/panel/agents**", { timeout: 10_000 });
-    await expect(page.locator("h1")).toContainText("All agents");
+    await expect(page.locator("h1")).toContainText("Agents");
   });
 
   test("create agent via dialog", async ({ page }) => {
@@ -47,7 +47,7 @@ test.describe("Agents (All agents + profile)", () => {
       timeout: 5_000,
     });
 
-    // Agent should appear in the All agents table
+    // Agent should appear on the Agents page
     await expect(
       page.locator("text=Playwright Test Agent").first(),
     ).toBeVisible({ timeout: 5_000 });
@@ -144,6 +144,44 @@ test.describe("Agents (All agents + profile)", () => {
 
     await page.getByRole("link", { name: "Playwright Test Agent" }).first().click();
     await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
+  });
+
+  test("agents page: cards, categories, search, pins and list view", async ({ page }) => {
+    await navigateTo(page, "/panel/agents");
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Home");
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Agents");
+    // The page has its own New agent and Run a task; the top bar's "+ New" is gone here.
+    await expect(page.getByRole("button", { name: "New: chat, agent or task" })).toHaveCount(0);
+
+    // Seeded agents are categorised from their names: the Article Writer is Content.
+    const chips = page.getByRole("group", { name: "Categories" });
+    await expect(chips.getByRole("button", { name: /^All \d+$/ })).toHaveAttribute("aria-pressed", "true");
+    await chips.getByRole("button", { name: /^Content \d+$/ }).click();
+    await expect(page.getByRole("link", { name: "Article Writer", exact: true })).toBeVisible();
+
+    // An empty result offers Clear filters, which resets search and category.
+    await page.getByPlaceholder('Search agents, e.g. "invoices" or "blog post"').fill("zzz-no-such-agent");
+    await expect(page.getByText("No agents match that.")).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.getByText(/^\d+ of \d+ agents$/)).toBeVisible();
+    await expect(chips.getByRole("button", { name: /^All \d+$/ })).toHaveAttribute("aria-pressed", "true");
+
+    // A never-run agent invites a first try.
+    await expect(page.getByText("✨ New — try it").first()).toBeVisible();
+
+    // Pinning moves an agent into the Pinned section, and it survives a reload.
+    await page.getByRole("button", { name: "Pin Playwright Test Agent" }).click();
+    const pinnedSection = page.getByRole("region", { name: "⭐ Pinned" });
+    await expect(pinnedSection.getByRole("link", { name: "Playwright Test Agent" })).toBeVisible();
+    await page.reload();
+    await expect(pinnedSection.getByRole("link", { name: "Playwright Test Agent" })).toBeVisible();
+    await page.getByRole("button", { name: "Unpin Playwright Test Agent" }).click();
+    await expect(pinnedSection).toHaveCount(0);
+
+    // List view shows the same agents, one row each.
+    await page.getByRole("button", { name: "List" }).click();
+    await expect(page.getByRole("link", { name: "Playwright Test Agent" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Cards" }).click();
   });
 
   test("export downloads a package without org_id or secrets", async ({

@@ -29,7 +29,7 @@ test.describe("Full E2E Flow", () => {
 
     // ── Step 2: All agents — create agent ──
     await page.goto("/panel/agents");
-    await expect(page.locator("h1").first()).toContainText("All agents");
+    await expect(page.locator("h1").first()).toContainText("Agents");
 
     await page.click('button:has-text("New agent")');
     await expect(page.locator('[role="dialog"]')).toBeVisible();

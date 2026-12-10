@@ -30,6 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { sidebarCollapsed, setMobileSidebarOpen } = useUiStore();
   const pathname = usePathname();
   const gutter = needsLegacyGutter(pathname);
+  const ownsHeaderActions = pathname === "/panel/agents";
 
   return (
     <div className="flex h-[100dvh] flex-col bg-background lg:h-screen">
@@ -60,9 +61,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Suspense>
           <div className="ml-auto" />
           <NotificationsButton />
-          <NewMenu />
+          {/* The Agents page carries New agent and Run a task in its own header. */}
+          {!ownsHeaderActions && <NewMenu />}
           {/* One way to run any agent, from every screen. On phones it lives in the tab bar. */}
-          <RunTaskButton className="hidden md:inline-flex" />
+          {!ownsHeaderActions && <RunTaskButton className="hidden md:inline-flex" />}
         </header>
 
         <main className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] scrollbar-thin md:pb-0">
