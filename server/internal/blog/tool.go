@@ -517,6 +517,11 @@ func (r *Runner) buildBlocks(
 			} else {
 				note("No %s in %s: %s", kind, plan.Title, reason)
 				ownFailure = reason
+				// Its draft stays on the website: list it, so the reviewer
+				// knows it is there to delete.
+				if strings.Contains(reason, draftLeft) {
+					notBuilt(kind, "The writer's own "+kind, reason)
+				}
 			}
 			continue
 		}
@@ -827,6 +832,9 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
+// draftLeft is in the reason of a block whose draft could not be deleted.
+const draftLeft = "is left in the website's Forms"
+
 // dropTool deletes a form the article will not use. Best effort: the
 // "Interactive website content" key may not delete, and a draft form is not
 // on the website anyway, so a refusal only leaves it in the website's Forms
@@ -838,7 +846,7 @@ func (r *Runner) dropTool(ctx context.Context, forms FormsAuthor, form *opsapi.F
 	if err := forms.DeleteForm(context.WithoutCancel(ctx), form.UUID); err != nil {
 		r.logger.Warn("blog: could not delete an unused form, leaving the draft",
 			zap.String("form_uuid", form.UUID), zap.Error(err))
-		return fmt.Sprintf(". Its draft %q is left in the website's Forms: delete it there", form.Title)
+		return fmt.Sprintf(". Its draft %q "+draftLeft+": delete it there", form.Title)
 	}
 	return ""
 }
