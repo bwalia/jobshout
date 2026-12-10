@@ -1,4 +1,4 @@
-<!-- A copy of bwalia/opsapi skills/opsapi-interactive-content/references/formulas.md (OpsAPI 1.0.563). The Article
+<!-- A copy of bwalia/opsapi skills/opsapi-interactive-content/references/formulas.md (OpsAPI 1.0.563 + opsapi#1143). The Article
      Writer designs blocks by it (internal/blog/tool.go): when the skill changes,
      copy it here again, and keep block_rules.go's checks in step with it. -->
 
@@ -75,7 +75,7 @@ Negative money shows as `-£25`. The form's `language` sets separators and where
 Constant (hidden):          5.64
 Choice to number:           number(tax) / 100
 Pick by choice:             if(fix == "5", 6.04, 5.64)
-Floor and stress:           if(fix == "5", max(rate + 1, 5.5), max(rate + 2, 5.5))
+Floor and stress:           if(fix == "5", rate, max(rate + 2, 5.5))
 Monthly from yearly:        salary / 12
 Capped at a limit:          min(loan, max_loan, price * ltv / 100)
 Never below zero:           max(0, income - allowance)
