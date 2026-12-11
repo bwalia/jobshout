@@ -34,18 +34,15 @@ ai:
   ollamaTimeout: "45m"
   blogProseModel: "qwen3.8:latest"
   blogMaxRuntime: "120m"
-  # Claude as on int: Anthropic's API with CLAUDE_API_KEY borrowed from
-  # diytaxreturn (jobshout-llm-diytax), int's key, so prod offers int's models.
-  # The Bedrock key in jobshout/prod/llm is no longer used; to go back to
-  # Bedrock, restore claudeBaseURL (https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic)
-  # and eu.anthropic.* model ids here and drop the borrowed CLAUDE_API_KEY.
+  # Claude on Anthropic's API with prod's own CLAUDE_API_KEY (jobshout/prod/llm).
+  # Bedrock is a provider of its own, from BEDROCK_API_KEY in the same path.
   claudeModel: "claude-sonnet-5-5"
   claudeModels: "claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5,claude-fable-5-2"
-  # Gemini as on int (key borrowed from jobshout/int/llm, jobshout-llm-gemini).
+  # Gemini with prod's own GEMINI_API_KEY (jobshout/prod/llm).
   geminiModel: "gemini-flash-latest"
-  # Image settings as on int. OPENAI_API_KEY is borrowed (jobshout-llm-opsapi);
-  # FLUX needs BFL_API_KEY in jobshout/prod/llm before its card turns
-  # Available. Claude AI images and drawings use the borrowed Claude key.
+  # Image settings as on int. OPENAI_API_KEY is prod's own (jobshout/prod/llm);
+  # FLUX needs BFL_API_KEY there before its card turns Available. Claude AI
+  # images and drawings use the Claude key.
   openaiModel: "gpt-5.4-mini"
   openaiModels: "gpt-5.4-mini,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6.1-sol,gpt-5.5,gpt-5.4,gpt-5.4-nano"
   imageOpenaiModel: "gpt-image-2"
@@ -122,22 +119,11 @@ extraSecretRefs:
   # - jobshout-meta
   # OPENAI_API_KEY / CLAUDE_API_KEY (or ANTHROPIC_API_KEY) / GEMINI_API_KEY:
   # each key set registers that provider in the model picker. Models are
-  # chosen with ai.*Model / ai.*Models (values.yaml), not here.
+  # chosen with ai.*Model / ai.*Models (values.yaml), not here. Prod's own
+  # keys, from jobshout/prod/llm: CLAUDE_API_KEY (Anthropic), BEDROCK_API_KEY
+  # (Claude on AWS Bedrock), OPENAI_API_KEY, GEMINI_API_KEY. Nothing is
+  # borrowed from int.
   - jobshout-llm
-  # OPENAI_API_KEY borrowed from workstation-opsapi's int config, the key int,
-  # test and acc use: shared quota and bill. Replace with a JobShout key in
-  # jobshout/prod/llm later.
-  - jobshout-llm-opsapi
-  # CLAUDE_API_KEY borrowed from diytaxreturn (jobshout-llm-diytax below), as
-  # on int. Listed after jobshout-llm, so it replaces the Bedrock key there.
-  - jobshout-llm-diytax
-  # GEMINI_API_KEY borrowed from JobShout's int key (jobshout/int/llm): shared
-  # quota and bill with int.
-  - jobshout-llm-gemini
-  # Claude on AWS Bedrock: prod's Bedrock key, still in jobshout/prod/llm as
-  # CLAUDE_API_KEY (Claude itself now runs on the borrowed Anthropic key),
-  # read as BEDROCK_API_KEY so Bedrock is a provider of its own.
-  - jobshout-llm-bedrock
 
 vaultSecrets:
   - name: jobshout-core
@@ -164,36 +150,6 @@ vaultSecrets:
   - name: jobshout-llm
     store: wslvault-backend
     key: jobshout/prod/llm
-  # Borrowed: diytaxreturn's Anthropic key, read in place from its Vault
-  # (vault-backend), the key int uses. workstation-opsapi's ANTHROPIC_API_KEY
-  # was rejected by Anthropic (401 invalid x-api-key), so Claude no longer
-  # comes from there.
-  - name: jobshout-llm-diytax
-    store: vault-backend
-    key: secret/diytaxreturnuk/fastapi/int/config
-    data:
-      - secretKey: CLAUDE_API_KEY
-        property: ANTHROPIC_API_KEY
-  # Borrowed: workstation-opsapi's OpenAI key, as on test/acc.
-  - name: jobshout-llm-opsapi
-    store: wslvault-backend
-    key: workstation-opsapi/int/config
-    data:
-      - secretKey: OPENAI_API_KEY
-        property: OPENAI_API_KEY
-  # Borrowed: JobShout int's Gemini key.
-  - name: jobshout-llm-gemini
-    store: wslvault-backend
-    key: jobshout/int/llm
-    data:
-      - secretKey: GEMINI_API_KEY
-        property: GEMINI_API_KEY
-  - name: jobshout-llm-bedrock
-    store: wslvault-backend
-    key: jobshout/prod/llm
-    data:
-      - secretKey: BEDROCK_API_KEY
-        property: CLAUDE_API_KEY
 
 # Workstation CMS — articles reach www.workstation.co.uk through it, as int's
 # reach int.workstation.co.uk through int-opsapi. Drafts only: going live is
