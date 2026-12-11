@@ -341,6 +341,18 @@
   .animate-panel-from-top {
     animation: panel-in-from-top 300ms ease-out both;
   }
+
+  /* Sign-in showcase: the two preview cards drift a few px, out of step. */
+  @keyframes auth-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-5px); }
+  }
+  .auth-float {
+    animation: auth-float 5s ease-in-out infinite;
+  }
+  .auth-float-delayed {
+    animation: auth-float 5s ease-in-out -2.5s infinite;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -352,7 +364,9 @@
   .animate-chat-shimmer,
   .animate-chat-pulse,
   .animate-chat-message-in,
-  .chat-caret::after {
+  .chat-caret::after,
+  .auth-float,
+  .auth-float-delayed {
     animation: none !important;
   }
 }

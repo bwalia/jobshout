@@ -45,10 +45,15 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as ExtendedAxiosRequestConfig | undefined;
 
+    // A 401 from sign-in or sign-up means wrong credentials, not an expired
+    // session: let the form show it instead of refreshing and reloading /login.
+    const isCredentialCall = /\/auth\/(login|register)$/.test(originalRequest?.url ?? "");
+
     if (
       error.response?.status === 401 &&
       originalRequest &&
-      !originalRequest._retry
+      !originalRequest._retry &&
+      !isCredentialCall
     ) {
       originalRequest._retry = true;
 

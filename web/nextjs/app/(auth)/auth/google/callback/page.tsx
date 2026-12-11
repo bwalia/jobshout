@@ -46,25 +46,25 @@ export default function GoogleCallbackPage() {
 
   return (
     <div className="space-y-4 text-center">
-      <h1 className="text-2xl font-bold tracking-tight text-foreground">
+      <h1 className="font-display text-2xl font-bold tracking-tight text-[#16213a]">
         Signing you in
       </h1>
       {error ? (
         <div className="space-y-3">
-          <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <p className="rounded-xl border border-[#f1c4c4] bg-[#fdf2f2] px-4 py-3 text-sm text-[#9b1c1c]">
             {error}
           </p>
           <a
             href="/login"
-            className="inline-flex text-sm font-medium text-primary hover:text-primary/80"
+            className="inline-flex text-sm font-semibold text-[#2a3f8a] hover:underline"
           >
             Back to sign in
           </a>
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="text-sm text-muted-foreground">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#16213a] border-t-transparent" />
+          <p className="text-sm text-[#5b6475]">
             Finishing Google sign-in…
           </p>
         </div>

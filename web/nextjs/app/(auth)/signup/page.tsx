@@ -10,9 +10,17 @@ import {
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
+import {
+  AuthErrorBox,
+  AuthSpinner,
+  authInputClass,
+  authInputState,
+  authLabelClass,
+  authLinkClass,
+  authPrimaryButtonClass,
+} from "@/components/auth/auth-ui";
 
-const inputClass =
-  "flex h-11 w-full rounded-lg border border-input bg-card px-3.5 py-2 text-sm text-foreground ring-offset-background transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2";
+const inputClass = `${authInputClass} ${authInputState(false)}`;
 
 export default function SignupPage() {
   const router = useRouter();
@@ -56,23 +64,19 @@ export default function SignupPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+        <h1 className="font-display text-[30px] font-bold leading-tight tracking-[-.8px] text-[#16213a]">
           Create your account
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1.5 text-[15px] text-[#5b6475]">
           Start managing your AI teams with JobShout
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
+        {error && <AuthErrorBox>{error}</AuthErrorBox>}
 
-        <div className="space-y-2">
-          <label htmlFor="fullName" className="text-sm font-medium text-foreground">
+        <div className="space-y-1.5">
+          <label htmlFor="fullName" className={authLabelClass}>
             Full Name
           </label>
           <input
@@ -87,8 +91,8 @@ export default function SignupPage() {
           />
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor="email" className="text-sm font-medium text-foreground">
+        <div className="space-y-1.5">
+          <label htmlFor="email" className={authLabelClass}>
             Email
           </label>
           <input
@@ -103,8 +107,8 @@ export default function SignupPage() {
           />
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor="orgName" className="text-sm font-medium text-foreground">
+        <div className="space-y-1.5">
+          <label htmlFor="orgName" className={authLabelClass}>
             Organization Name
           </label>
           <input
@@ -118,8 +122,8 @@ export default function SignupPage() {
           />
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor="password" className="text-sm font-medium text-foreground">
+        <div className="space-y-1.5">
+          <label htmlFor="password" className={authLabelClass}>
             Password
           </label>
           <input
@@ -138,19 +142,27 @@ export default function SignupPage() {
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+          aria-busy={loading}
+          className={authPrimaryButtonClass}
         >
-          {loading ? "Creating account..." : "Create account"}
+          {loading ? (
+            <>
+              <AuthSpinner />
+              Creating account…
+            </>
+          ) : (
+            "Create account"
+          )}
         </button>
       </form>
 
       <GoogleContinueButton intent="signup" orgName={orgName} />
 
-      <p className="text-center text-sm text-muted-foreground">
+      <p className="text-center text-sm text-[#5b6475]">
         Already have an account?{" "}
         <Link
           href="/login"
-          className="font-medium text-primary hover:text-primary/80 transition-colors"
+          className={authLinkClass}
         >
           Sign in
         </Link>

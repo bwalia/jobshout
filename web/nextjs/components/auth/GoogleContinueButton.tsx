@@ -29,12 +29,35 @@ function GoogleMark() {
   );
 }
 
+function OrDivider({ label }: { label: string }) {
+  return (
+    <div className="relative" aria-hidden="true">
+      <div className="absolute inset-0 flex items-center">
+        <div className="w-full border-t border-[#e7e3da]" />
+      </div>
+      <div className="relative flex justify-center">
+        <span className="bg-white px-3 text-xs font-medium uppercase tracking-[.06em] text-[#6b7280]">
+          {label}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "Continue with Google", shown only when the server has Google sign-in
+ * configured. The divider goes on the side facing the email form: sign-in
+ * puts Google first ("or with email" after it), sign-up puts it last so the
+ * typed organisation name can travel with it.
+ */
 export function GoogleContinueButton({
   intent,
   orgName,
+  divider = "before",
 }: {
   intent: "login" | "signup";
   orgName?: string;
+  divider?: "before" | "after";
 }) {
   const [enabled, setEnabled] = useState(false);
 
@@ -53,22 +76,16 @@ export function GoogleContinueButton({
   const href = googleAuthStartHref({ intent, orgName });
 
   return (
-    <div className="space-y-4">
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center" aria-hidden="true">
-          <div className="w-full border-t border-border" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase tracking-wide">
-          <span className="bg-background px-2 text-muted-foreground">or</span>
-        </div>
-      </div>
+    <div className="space-y-5">
+      {divider === "before" && <OrDivider label="or" />}
       <a
         href={href}
-        className="inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-input bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2"
+        className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-[#d9d5cc] bg-white px-4 text-[15px] font-semibold text-[#16213a] transition-colors hover:bg-[#f7f5f0] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#2a3f8a]/20 focus-visible:border-[#2a3f8a]"
       >
         <GoogleMark />
         Continue with Google
       </a>
+      {divider === "after" && <OrDivider label="or with email" />}
     </div>
   );
 }
