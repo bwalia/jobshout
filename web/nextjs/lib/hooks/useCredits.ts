@@ -14,6 +14,14 @@ export interface CreditSummary {
   resetAt: string;
   /** used >= limit */
   usedUp: boolean;
+  /** Credits used past the limit (0 when within it). */
+  over: number;
+  /**
+   * Whether the limit stops calls (MODEL_ACCESS_ENFORCE=on). In preview
+   * ("log"/"off") calls past it still run and are still counted, which is how
+   * "87 / 50" happens; every surface says so instead of "used up".
+   */
+  enforced: boolean;
 }
 
 /**
@@ -35,6 +43,8 @@ export function useCredits(): CreditSummary | undefined {
       planName: plan?.name ?? "Free",
       resetAt: meter.reset_at,
       usedUp: meter.used >= meter.limit,
+      over: Math.max(0, meter.used - meter.limit),
+      enforced: access?.enforcement === "on",
     };
   }, [meters, access]);
 }

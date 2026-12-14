@@ -31,6 +31,51 @@ test.describe("Ask AI", () => {
     await expect(page.getByRole("link", { name: "Manage models & keys" })).toHaveAttribute("href", "/panel/llm-providers");
   });
 
+  test("preview (limits not enforced): no Locked labels, and the banner and sidebar agree on credits", async ({ page }) => {
+    const w = world({
+      enforcement: "log",
+      decisions: {
+        "claude/claude-opus-5-5": { allowed: false, reason: "OWN_KEY_MISSING", access_type: "subscription" },
+        "openai/gpt-5.5": { allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "pro", access_type: "subscription" },
+        "ollama/": { allowed: false, reason: "PLAN_LIMIT_REACHED", access_type: "subscription", limit: 50, used: 87 },
+      },
+    });
+    await mockApi(page, w);
+    await page.route("**/api/v1/model-access/usage", (r) =>
+      r.fulfill({ json: { meters: [{ kind: "text", provider: "ollama", model: "*", limit: 50, used: 87, reset_at: "2027-01-01T00:00:00Z" }] } })
+    );
+    await page.addInitScript(() => localStorage.setItem("access_token", "fixture-token"));
+    await page.goto("/panel/dashboard");
+    const select = page.getByLabel("Model", { exact: true });
+    await expect(select.locator("option", { hasText: "gpt-5.5" })).toHaveCount(1);
+    // A plan lock that isn't enforced is not a lock.
+    await expect(select.locator("option", { hasText: "Locked · gpt-5.5" })).toHaveCount(0);
+    // An own-key lock still is: sending to it really fails.
+    await expect(select.locator("option", { hasText: "Locked · claude-opus-5-5" })).toHaveCount(1);
+    // Same numbers in both places, and no "used up" while chat still works.
+    await expect(page.getByTestId("ask-ai-quota")).toContainText("You've used 87 of this month's 50 Free credits");
+    await expect(page.getByTestId("ask-ai-quota")).toContainText("Limits aren't enforced during the preview");
+    const card = page.getByTestId("sidebar-credits");
+    await expect(card).toContainText("87");
+    await expect(card).toContainText("/ 50");
+    await expect(card).toContainText("37 over (not enforced)");
+  });
+
+  test("enforced: plan locks are labelled, but never the model already chosen", async ({ page }) => {
+    const w = world({
+      enforcement: "on",
+      decisions: {
+        "openai/gpt-5.5": { allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "pro", access_type: "subscription" },
+      },
+    });
+    await openDashboard(page, w);
+    const select = page.getByLabel("Model", { exact: true });
+    await expect(select.locator("option", { hasText: "Locked · gpt-5.5" })).toHaveCount(1);
+    await page.evaluate(() => sessionStorage.setItem("jobshout.askAi.accessPopupShown", "1"));
+    await pick(page, "openai", "gpt-5.5");
+    await expect(select.locator("option", { hasText: "Locked · gpt-5.5" })).toHaveCount(0);
+  });
+
   test("a model with access sends straight to Chat on that model, no pop-up", async ({ page }) => {
     const w = world({ turns: ["ok"] });
     await openDashboard(page, w);

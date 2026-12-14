@@ -108,7 +108,12 @@ export function AskAiCard() {
         >
           <p className="flex flex-1 items-start gap-2 text-sm leading-snug text-warning-foreground">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            {ASK_AI.quotaUsedUp(quotaMeter.limit, credits?.planName ?? "plan", formatResetDate(quotaMeter.reset_at))}
+            {(credits?.enforced ? ASK_AI.quotaUsedUp : ASK_AI.quotaOverNotEnforced)(
+              quotaMeter.used,
+              quotaMeter.limit,
+              credits?.planName ?? "plan",
+              formatResetDate(quotaMeter.reset_at)
+            )}
           </p>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Link

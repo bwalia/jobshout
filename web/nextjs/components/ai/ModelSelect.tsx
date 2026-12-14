@@ -33,6 +33,16 @@ export function blocksSending(d: AccessDecision | undefined, enforcement?: strin
 }
 
 /**
+ * Whether to label a model "Locked": only when picking it would really be
+ * refused (blocksSending), so a preview that doesn't enforce plans shows no
+ * locks, and never for the model already chosen (the composer explains any
+ * problem with it when you send).
+ */
+export function showsLock(d: AccessDecision | undefined, enforcement: string | undefined, isSelected: boolean): boolean {
+  return !isSelected && blocksSending(d, enforcement);
+}
+
+/**
  * The text models the org can pick, grouped by provider, with each model's
  * access decision. `selected` is the choice if it is still offered (a
  * remembered model that is gone falls back to the default).
@@ -97,7 +107,8 @@ export function ModelSelect({
   const { groups, locks, access, isLoading } = state;
   const label = (provider: string, model: string) => {
     const d = locks.get(lockKey({ kind: "text", provider, model }));
-    if (!d || d.allowed) return model;
+    const isSelected = value?.provider === provider && value?.model === model;
+    if (!d || !showsLock(d, access?.enforcement, isSelected)) return model;
     const why =
       d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID"
         ? ASK_AI.lockedNoKey
@@ -146,10 +157,15 @@ const FRIENDLY: Record<string, string> = {
   grok: "Grok",
 };
 
-/** Why a model is locked, in words, or "" when it isn't. */
-function lockReason(state: ReturnType<typeof useTextModelAccess>, provider: string, model: string): string {
+/** Why a model is locked, in words, or "" when it isn't (or isn't shown as locked). */
+function lockReason(
+  state: ReturnType<typeof useTextModelAccess>,
+  provider: string,
+  model: string,
+  isSelected = false
+): string {
   const d = state.locks.get(lockKey({ kind: "text", provider, model }));
-  if (!d || d.allowed) return "";
+  if (!d || !showsLock(d, state.access?.enforcement, isSelected)) return "";
   return d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID"
     ? `Locked: ${ASK_AI.lockedNoKey}`
     : `Locked: ${ASK_AI.lockedPlan(planName(state.access?.plans ?? [], d.required_plan))}`;
@@ -177,7 +193,8 @@ export function ModelPill({
   const target = value ?? DEFAULT_CHAT_MODEL;
   const name = value ? FRIENDLY[value.provider] ?? providerName(value.provider) : "Fast model";
   const icon = value ? "✨" : "⚡";
-  const reason = lockReason(state, target.provider, target.model);
+  // The pill shows the chosen model (or the default): never as locked.
+  const reason = lockReason(state, target.provider, target.model, true);
   const full = value ? `${providerName(value.provider)} · ${value.model}` : ASK_AI.defaultModel;
   const tip = [full, reason].filter(Boolean).join(" — ");
   return (

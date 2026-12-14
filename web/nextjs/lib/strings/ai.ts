@@ -28,10 +28,16 @@ export const ASK_AI = {
     "Draft a sprint plan",
   ],
   suggestionsLabel: "Suggestions",
-  quotaUsedUp: (limit: number, plan: string, date: string) =>
-    `You've used this month's ${limit.toLocaleString()} ${plan} credits. ${
+  /** Same numbers as the sidebar's "used / limit". */
+  quotaUsedUp: (used: number, limit: number, plan: string, date: string) =>
+    `You've used ${used.toLocaleString()} of this month's ${limit.toLocaleString()} ${plan} credits. ${
       date ? `They reset on ${date}` : "They reset next month"
     } — or keep going now.`,
+  /** Over the limit while limits are not enforced (preview): calls still run. */
+  quotaOverNotEnforced: (used: number, limit: number, plan: string, date: string) =>
+    `You've used ${used.toLocaleString()} of this month's ${limit.toLocaleString()} ${plan} credits. Limits aren't enforced during the preview, so you can keep chatting${
+      date ? `; your credits reset on ${date}` : ""
+    }.`,
   useOwnKey: "Use your own API key",
   upgradePlan: "Upgrade plan",
   loadingModels: "Loading models…",
@@ -53,7 +59,7 @@ export const ACCESS_DIALOG = {
     "JobShout's own models run on our servers, so there's no API key to add. To use your own key, pick a model from Anthropic, OpenAI, Google or xAI instead.",
   bedrockNoKey:
     "Claude on AWS Bedrock runs on JobShout's AWS account, so there's no API key to add. To use your own key, pick a Claude model from Anthropic instead.",
-  freeUsedUp: (limit: number) => `You've used this month's ${limit} free requests.`,
+  freeUsedUp: (limit: number) => `You've used this month's ${limit} free credits.`,
   switchToSubscription: "Use my subscription",
   ownKeyTitle: "Use my own API key",
   ownKeyBody: (account: string) => `Use your ${account} account. You pay the provider directly.`,
@@ -78,7 +84,7 @@ export const ACCESS_DIALOG = {
 /** Headline per normalized error code (server: internal/modelerr). */
 export const CHAT_ACCESS = {
   modelLabel: "Model",
-  freeAllowance: (used: number, limit: number) => `Free plan: ${used} of ${limit} requests used this month.`,
+  freeAllowance: (used: number, limit: number) => `Free plan: ${used} of ${limit} credits used this month.`,
   note: "Choose a JobShout subscription or add your own API key to start chatting.",
   setUp: "Set up access",
 } as const;
@@ -112,7 +118,7 @@ export const MODEL_ERROR = {
 
 export const USAGE = {
   title: "This month's usage",
-  subtitle: "Requests on JobShout's keys. Your own keys aren't counted.",
+  subtitle: "Credits used on JobShout's keys, one per request. Your own keys aren't counted.",
   meter: (used: number, limit: number) => `${used.toLocaleString()} of ${limit.toLocaleString()}`,
   warn80: "You've used over 80% of this allowance.",
   warn95: "Almost used up. Consider another model or upgrading.",
