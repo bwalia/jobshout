@@ -51,7 +51,6 @@ export function AppShell({ children, ready = true }: { children: React.ReactNode
   // window.location, so they never reload the app.
   useEffect(() => setAppNavigator((href) => router.push(href)), [router]);
   const gutter = needsLegacyGutter(pathname);
-  const ownsHeaderActions = pathname === "/panel/agents";
   // On Chat the message box is the way to run work: no Run a task, and
   // "New" only ever means a new chat.
   const onChat = pathname === "/chat";
@@ -85,12 +84,11 @@ export function AppShell({ children, ready = true }: { children: React.ReactNode
           </Suspense>
           <div className="ml-auto" />
           <NotificationsButton />
-          {/* The Agents page carries New agent and Run a task in its own header. */}
           {onChat && <RecentChatsButton />}
           {onChat && <NewChatButton />}
-          {!ownsHeaderActions && !onChat && <NewMenu />}
+          {!onChat && <NewMenu />}
           {/* One way to run any agent, from every screen. On phones it lives in the tab bar. */}
-          {!ownsHeaderActions && !onChat && <RunTaskButton className="hidden md:inline-flex" />}
+          {!onChat && <RunTaskButton className="hidden md:inline-flex" />}
         </header>
 
         <main className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] scrollbar-thin md:pb-0">

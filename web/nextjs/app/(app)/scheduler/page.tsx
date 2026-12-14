@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLayout } from "@/components/layout/PageLayout";
 import { useState } from "react";
 import {
   useScheduledTasks,
@@ -359,21 +360,18 @@ export default function SchedulerPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Schedules</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Schedule agent and workflow executions with cron, interval, or one-time triggers.
-          </p>
-        </div>
+    <PageLayout
+      title="Schedules"
+      description="Schedule agent and workflow executions with cron, interval, or one-time triggers."
+      actions={
         <button
           onClick={() => (showForm ? resetForm() : setShowForm(true))}
-          className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-9 items-center whitespace-nowrap rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {showForm ? "Cancel" : "Schedule Task"}
         </button>
-      </div>
+      }
+    >
 
       {/* Create form */}
       {showForm && (
@@ -1009,7 +1007,7 @@ export default function SchedulerPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageLayout>
   );
 }
 

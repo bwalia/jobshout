@@ -35,3 +35,29 @@ test("moving around the menu keeps the same page (no reload)", async ({ page }) 
   }
   expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
 });
+
+test("the top bar and the page frame are the same everywhere", async ({ page }) => {
+  await signIn(page, world());
+  await page.route(/\/api\/v1\/jobs(\?|$)/, (r) =>
+    r.fulfill({ json: { data: [], total: 0, counts: { running: 0, pending: 0, completed: 0, failed: 0 } } })
+  );
+  await page.route(/\/api\/v1\/agent-schemas/, (r) => r.fulfill({ json: { data: [] } }));
+  await page.route(/\/api\/v1\/llm-routing/, (r) => r.fulfill({ json: { mode: "fallback", chain: [], source: "env" } }));
+  const lefts: Record<string, number> = {};
+  for (const [path, title] of [
+    ["/panel/workflows", "Workflows"],
+    ["/panel/settings", "Settings"],
+    ["/help", "Help"],
+    ["/panel/agents", "Agents"],
+  ] as const) {
+    await page.goto(path);
+    const h1 = page.getByRole("heading", { name: title, level: 1 });
+    await expect(h1).toBeVisible();
+    const topBar = page.locator("header.sticky");
+    await expect(topBar.getByRole("button", { name: "New: chat, agent or task" })).toBeVisible();
+    await expect(topBar.getByRole("button", { name: "Run a task" })).toBeVisible();
+    lefts[path] = Math.round((await h1.boundingBox())!.x);
+  }
+  // No page is a centred column: every title starts at the same edge.
+  expect(new Set(Object.values(lefts)).size, JSON.stringify(lefts)).toBe(1);
+});

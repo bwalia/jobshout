@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLayout } from "@/components/layout/PageLayout";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
@@ -137,13 +138,12 @@ export default function SettingsPage() {
   const avatarInitial = fullName ? fullName.charAt(0).toUpperCase() : "?";
 
   return (
-    <div className="mx-auto max-w-2xl space-y-10">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Manage your profile, organisation and integrations.
-        </p>
-      </div>
+    <PageLayout
+      title="Settings"
+      description="Manage your profile, organisation and integrations."
+      width="readable"
+      className="space-y-10"
+    >
 
       {/* ------------------------------------------------------------------ */}
       {/* User profile section                                                */}
@@ -276,6 +276,6 @@ export default function SettingsPage() {
       </section>
 
       <IntegrationsSettings />
-    </div>
+    </PageLayout>
   );
 }

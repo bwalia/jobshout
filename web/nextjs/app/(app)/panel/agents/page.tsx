@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bot, Download, LayoutGrid, List, Loader2, MessageSquare, Play, Plus, Search } from "lucide-react";
+import { AlertTriangle, Bot, Download, LayoutGrid, List, Loader2, MessageSquare, Plus, Search } from "lucide-react";
 import { CreateAgentDialog } from "@/components/agent/CreateAgentDialog";
 import { ImportAgentPackageDialog } from "@/components/agent/ImportAgentPackageDialog";
 import { AgentCard, modelBadge } from "@/components/agents/AgentCard";
@@ -172,9 +172,6 @@ export default function AgentsPage() {
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setImportOpen(true)} className={secondaryBtn}>
             <Download className="h-4 w-4" aria-hidden /> Import
-          </button>
-          <button type="button" onClick={() => openRunDialog()} className={secondaryBtn}>
-            <Play className="h-3.5 w-3.5 fill-current" aria-hidden /> Run a task
           </button>
           <button type="button" onClick={() => setCreateOpen(true)} className={primaryBtn}>
             <Plus className="h-4 w-4" aria-hidden /> New agent

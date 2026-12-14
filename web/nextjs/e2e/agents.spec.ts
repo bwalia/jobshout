@@ -150,8 +150,9 @@ test.describe("Agents (All agents + profile)", () => {
     await navigateTo(page, "/panel/agents");
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Home");
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Agents");
-    // The page has its own New agent and Run a task; the top bar's "+ New" is gone here.
-    await expect(page.getByRole("button", { name: "New: chat, agent or task" })).toHaveCount(0);
+    // The top bar is the same as on every page (+ New, Run a task); the page adds New agent.
+    await expect(page.getByRole("button", { name: "New: chat, agent or task" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run a task" })).toHaveCount(1);
 
     // Seeded agents are categorised from their names: the Article Writer is Content.
     const chips = page.getByRole("group", { name: "Categories" });
