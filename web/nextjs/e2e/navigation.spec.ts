@@ -15,7 +15,7 @@ test.describe("Navigation & Layout", () => {
   const panels = [
     { href: "/panel/dashboard", heading: /Good (morning|afternoon|evening)/ },
     { href: "/panel/projects", heading: /Projects/ },
-    { href: "/panel/tasks", heading: /Tasks/ },
+    { href: "/panel/tasks", heading: /Jobs/ },
     { href: "/panel/agents", heading: /^Agents$/ },
     { href: "/panel/artifacts", heading: /Outputs/ },
     { href: "/panel/workflows", heading: /Workflows/ },
@@ -42,16 +42,16 @@ test.describe("Navigation & Layout", () => {
     for (const section of ["Work", "Agents", "Automation", "Chats"]) {
       await expect(nav.getByRole("button", { name: section, exact: true })).toBeVisible();
     }
-    for (const item of ["Home", "Projects", "Tasks", "Sprints", "Outputs", "All agents", "Org chart", "Skills & plugins", "Marketplace", "Workflows", "Schedules"]) {
+    for (const item of ["Home", "Projects", "Jobs", "Sprints", "Outputs", "All agents", "Org chart", "Skills & plugins", "Marketplace", "Workflows", "Schedules"]) {
       await expect(nav.getByRole("link", { name: item, exact: true })).toBeVisible();
     }
     const aside = page.locator("aside");
     await expect(aside.getByRole("link", { name: "Models & providers" })).toBeVisible();
     await expect(aside.getByRole("link", { name: "Settings" })).toBeVisible();
 
-    await nav.getByRole("link", { name: "Tasks", exact: true }).click();
+    await nav.getByRole("link", { name: "Jobs", exact: true }).click();
     await page.waitForURL("**/panel/tasks**");
-    await expect(nav.getByRole("link", { name: "Tasks", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: "Jobs", exact: true })).toHaveAttribute("aria-current", "page");
   });
 
   test("a collapsed section stays collapsed after a reload", async ({ page }) => {

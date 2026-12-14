@@ -149,6 +149,40 @@ func (s *Service) scope(c Caller, everyone bool) Scope {
 	return sc
 }
 
+// MaxThroughputDays bounds the Runs chart's window.
+const MaxThroughputDays = 90
+
+// Throughput is jobs finished per day over the last days days (today
+// included) in loc, oldest first, with a zero for every quiet day so a chart
+// draws the gaps instead of joining the busy days into a flat line. Scope is
+// the same as List: the caller's own jobs, or the org's for an admin asking
+// for everyone.
+func (s *Service) Throughput(ctx context.Context, c Caller, everyone bool, days int, loc *time.Location, now time.Time) ([]DayCount, error) {
+	if days < 1 {
+		days = 7
+	}
+	if days > MaxThroughputDays {
+		days = MaxThroughputDays
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	today := now.In(loc)
+	first := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -(days - 1))
+	got, err := s.store.FinishedPerDay(ctx, s.scope(c, everyone), first, loc)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DayCount, 0, days)
+	for i := 0; i < days; i++ {
+		day := first.AddDate(0, 0, i).Format("2006-01-02")
+		d := got[day]
+		d.Day = day
+		out = append(out, d)
+	}
+	return out, nil
+}
+
 // Summary is what the nav badge and the finish toasts need.
 type Summary struct {
 	Running  int            `json:"running"`

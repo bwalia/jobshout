@@ -62,7 +62,7 @@ export const PANELS: PanelDef[] = [
   { id: "chat", label: "Chat", href: "/chat", icon: MessageSquare },
   { id: "dashboard", label: "Dashboard", href: "/panel/dashboard", icon: LayoutDashboard },
   { id: "projects", label: "Projects", href: "/panel/projects", icon: FolderKanban },
-  { id: "tasks", label: "Tasks", href: "/panel/tasks", icon: Kanban },
+  { id: "tasks", label: "Jobs", href: "/panel/tasks", icon: Kanban },
   { id: "runs", label: "Runs", href: "/panel/runs", icon: Activity },
   { id: "usage", label: "Usage", href: "/panel/usage", icon: BarChart3, hidden: true },
   // Folded into Tasks; kept as a redirect for old links.

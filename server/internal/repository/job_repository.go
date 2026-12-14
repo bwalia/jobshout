@@ -139,6 +139,9 @@ func jobFilterWhere(f jobs.Filter, withStatus bool) *jobWhere {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
 		w.add("(j.title ILIKE ? OR j.source ILIKE ? OR COALESCE(j.progress_message,'') ILIKE ?)", like, like, like)
 	}
+	if f.AgentID != nil {
+		w.add("j.agent_id = ?", *f.AgentID)
+	}
 	if f.From != nil {
 		w.add("j.created_at >= ?", *f.From)
 	}
@@ -203,6 +206,31 @@ func (r *JobRepository) Counts(ctx context.Context, f jobs.Filter) (map[string]i
 		total += n
 	}
 	out["all"] = total
+	return out, rows.Err()
+}
+
+func (r *JobRepository) FinishedPerDay(ctx context.Context, s jobs.Scope, from time.Time, loc *time.Location) (map[string]jobs.DayCount, error) {
+	w := jobScopeWhere(s)
+	w.add("j.status IN ('completed','failed')")
+	w.add("j.completed_at >= ?", from)
+	w.args = append(w.args, loc.String())
+	tz := fmt.Sprintf("$%d", len(w.args))
+	rows, err := r.pool.Query(ctx, `SELECT to_char((j.completed_at AT TIME ZONE `+tz+`)::date, 'YYYY-MM-DD') AS day,
+		    COUNT(*) FILTER (WHERE j.status = 'completed'),
+		    COUNT(*) FILTER (WHERE j.status = 'failed')
+		FROM jobs j WHERE `+w.sql()+` GROUP BY day`, w.args...)
+	if err != nil {
+		return nil, fmt.Errorf("job_repo: finished per day: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]jobs.DayCount{}
+	for rows.Next() {
+		var d jobs.DayCount
+		if err := rows.Scan(&d.Day, &d.Completed, &d.Failed); err != nil {
+			return nil, err
+		}
+		out[d.Day] = d
+	}
 	return out, rows.Err()
 }
 

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Activity, Bot, CheckCircle2, ListChecks } from "lucide-react";
 import type { DashboardSummary } from "@/lib/api/metrics";
+import type { JobCounts } from "@/lib/types/job";
+import { boardHref } from "@/lib/run-links";
 import { cn } from "@/lib/utils/cn";
 import { Skeleton } from "./HomeCard";
 
@@ -51,13 +53,19 @@ function StatCard({
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
 
-/** Four numbers: tasks, completed, in progress, agents working. Two per row on phones. */
+/**
+ * Four numbers, two per row on phones. Each counts exactly what the page it
+ * links to lists: jobs (the jobs table, your own) link to Jobs; project tasks
+ * (the board's tasks table) link to the board under Projects.
+ */
 export function HomeStatCards({
   summary,
+  jobs,
   loading,
   working,
 }: {
   summary?: DashboardSummary;
+  jobs?: JobCounts;
   loading: boolean;
   /** Agents with a run going right now. */
   working: number;
@@ -71,46 +79,47 @@ export function HomeStatCards({
       </div>
     );
   }
+  const allJobs = jobs?.all ?? 0;
+  const completed = jobs?.completed ?? 0;
+  const running = (jobs?.running ?? 0) + (jobs?.pending ?? 0);
+  const finished = completed + (jobs?.failed ?? 0) + (jobs?.stopped ?? 0);
   const total = summary?.total_tasks ?? 0;
-  const completed = summary?.tasks_completed ?? 0;
+  const done = summary?.tasks_completed ?? 0;
   const inProgress = summary?.tasks_in_progress ?? 0;
   const agents = summary?.total_agents ?? 0;
   const projects = summary?.total_projects ?? 0;
-  const byStatus = summary?.tasks_by_status ?? {};
-  const started = total - (byStatus.backlog ?? 0) - (byStatus.todo ?? 0);
-  const rate = pct(completed, total);
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       <StatCard
-        label="Total tasks"
-        value={total.toLocaleString()}
-        hint={`across ${projects} project${projects === 1 ? "" : "s"}`}
+        label="Jobs"
+        value={allJobs.toLocaleString()}
+        hint={`${running.toLocaleString()} running now`}
         href="/panel/tasks"
-        icon={ListChecks}
-        iconCls="bg-primary-tint text-primary"
-        bar={pct(started, total)}
-        barCls="bg-primary"
+        icon={Activity}
+        iconCls="bg-progress-pill text-progress-pill-foreground"
+        bar={pct(running, allJobs)}
+        barCls="bg-progress"
       />
       <StatCard
-        label="Completed"
+        label="Jobs completed"
         value={completed.toLocaleString()}
-        hint={`${rate}% completion rate`}
-        href="/panel/tasks?status=done"
+        hint={`${pct(completed, finished)}% of finished jobs`}
+        href="/panel/tasks?status=completed"
         icon={CheckCircle2}
         iconCls="bg-done-pill text-done-pill-foreground"
-        bar={rate}
+        bar={pct(completed, finished)}
         barCls="bg-done"
       />
       <StatCard
-        label="In progress"
-        value={inProgress.toLocaleString()}
-        hint="being worked on right now"
-        href="/panel/tasks?status=in_progress"
-        icon={Activity}
-        iconCls="bg-progress-pill text-progress-pill-foreground"
-        bar={pct(inProgress, total)}
-        barCls="bg-progress"
+        label="Project tasks"
+        value={total.toLocaleString()}
+        hint={`${done.toLocaleString()} done · ${inProgress.toLocaleString()} in progress · ${projects} project${projects === 1 ? "" : "s"}`}
+        href={boardHref()}
+        icon={ListChecks}
+        iconCls="bg-primary-tint text-primary"
+        bar={pct(done, total)}
+        barCls="bg-primary"
       />
       <StatCard
         label="Agents working"

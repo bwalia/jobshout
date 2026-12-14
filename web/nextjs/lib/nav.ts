@@ -25,10 +25,11 @@ import {
  */
 
 /** A failure count: when above zero the sidebar shows it in red. */
-export type NavBadge = "failed-tasks" | "failed-agents";
+export type NavBadge = "failed-runs" | "failed-agents";
 
 /** A plain count the sidebar shows on an item when nothing has failed. */
-export type NavCount = "tasks-total" | "runs-running" | "agents-total";
+/** "jobs-running" is described as "N running" to screen readers. */
+export type NavCount = "jobs-running" | "agents-total";
 
 export interface NavItem {
   id: string;
@@ -80,12 +81,14 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         id: "tasks",
-        label: "Tasks",
+        // Jobs: what agents ran for you (the jobs table). Project tasks live on
+        // the board under Projects; the two used to share the name "Tasks".
+        label: "Jobs",
         href: "/panel/tasks",
         icon: Kanban,
         match: ["/panel/tasks", "/tasks"],
-        keywords: ["jobs", "running", "progress", "pause", "stop", "activity"],
-        count: "tasks-total",
+        keywords: ["tasks", "running", "progress", "pause", "stop", "activity"],
+        count: "jobs-running",
       },
       {
         id: "runs",
@@ -94,8 +97,9 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: Activity,
         match: ["/panel/runs"],
         keywords: ["results", "history", "test runs", "executions", "failed", "throughput"],
-        badge: "failed-tasks",
-        count: "runs-running",
+        // Failed runs: the same number the Runs page shows under "Show
+        // failures only". Running work is counted on Jobs.
+        badge: "failed-runs",
       },
       {
         id: "sprints",

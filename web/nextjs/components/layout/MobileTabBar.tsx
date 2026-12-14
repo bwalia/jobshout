@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils/cn";
 
 const TABS = [
   { id: "dashboard", label: "Home", href: "/panel/dashboard", icon: Home },
-  { id: "tasks", label: "Tasks", href: "/panel/tasks", icon: Kanban },
+  { id: "tasks", label: "Jobs", href: "/panel/tasks", icon: Kanban },
   { id: "agents", label: "Agents", href: "/panel/agents", icon: Bot },
   { id: "chat", label: "Chats", href: "/chat", icon: MessageSquare },
 ] as const;

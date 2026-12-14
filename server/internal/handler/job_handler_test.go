@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -54,6 +55,7 @@ func newJobEnv(t *testing.T) *jobEnv {
 	r.Route("/jobs", func(r chi.Router) {
 		r.Get("/", h.List)
 		r.Get("/summary", h.Summary)
+		r.Get("/throughput", h.Throughput)
 		r.Post("/bulk", h.Bulk)
 		r.Post("/clear-completed", h.ClearCompleted)
 		r.Route("/{jobID}", func(r chi.Router) {
@@ -264,5 +266,52 @@ func TestJobBulkAndClear(t *testing.T) {
 	}
 	if rec = e.do("GET", "/jobs/"+c.String(), e.owner, "member", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("cleared job still there: %d", rec.Code)
+	}
+}
+
+// The Runs chart: one entry per day, quiet days as zeros (not missing, which
+// drew a flat line through the busy days), and the same scope as the list.
+func TestJobThroughputFillsQuietDays(t *testing.T) {
+	e := newJobEnv(t)
+	done := e.start(jobs.Spec{Title: "Report"})
+	e.tracker.Complete(done, nil)
+	failed := e.start(jobs.Spec{Title: "Article"})
+	e.tracker.Fail(failed, "quota")
+	e.start(jobs.Spec{Title: "Still running"})
+	other := e.other
+	theirs := e.start(jobs.Spec{Title: "Someone else's", UserID: &other})
+	e.tracker.Complete(theirs, nil)
+	e.tracker.Flush()
+
+	get := func(path, role string) []jobs.DayCount {
+		t.Helper()
+		rec := e.do("GET", path, e.owner, role, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		var body struct{ Data []jobs.DayCount }
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return body.Data
+	}
+	days := get("/jobs/throughput?days=7&tz=UTC", "member")
+	if len(days) != 7 {
+		t.Fatalf("want 7 days, got %d: %+v", len(days), days)
+	}
+	today := days[6]
+	if today.Day != time.Now().UTC().Format("2006-01-02") || today.Completed != 1 || today.Failed != 1 {
+		t.Fatalf("today should count my 1 completed and 1 failed job only: %+v", today)
+	}
+	for _, d := range days[:6] {
+		if d.Completed != 0 || d.Failed != 0 || d.Day == "" {
+			t.Fatalf("quiet days are zeros with a date: %+v", d)
+		}
+	}
+	if all := get("/jobs/throughput?days=7&tz=UTC&scope=all", "admin"); all[6].Completed != 2 {
+		t.Fatalf("an admin asking for everyone sees the org's jobs: %+v", all[6])
+	}
+	for _, bad := range []string{"/jobs/throughput?days=0", "/jobs/throughput?days=91", "/jobs/throughput?tz=Mars/Base"} {
+		if rec := e.do("GET", bad, e.owner, "member", nil); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: want 400, got %d", bad, rec.Code)
+		}
 	}
 }

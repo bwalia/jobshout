@@ -2,7 +2,7 @@ import { test, expect, type Page, type Route } from "@playwright/test";
 import { signIn, world } from "./model-access-fixtures";
 
 /**
- * The Tasks menu (jobs). Every API call is answered from fixtures, so these
+ * The Jobs menu (formerly "Tasks"). Every API call is answered from fixtures, so these
  * check the page's behaviour: tabs and counts, buttons per status, confirms,
  * optimistic updates and rollback, bulk actions, details, and the old board
  * links being sent on to Projects.
@@ -168,7 +168,7 @@ async function openTasks(page: Page, w: JobsWorld, path = "/panel/tasks") {
   await signIn(page, world());
   await mockJobs(page, w);
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Jobs", level: 1 })).toBeVisible();
 }
 
 const row = (page: Page, id: string) => page.locator(`[data-job-id="${id}"]`);
@@ -218,7 +218,7 @@ test.describe("Tasks menu", () => {
     expect(w.calls).not.toContain("stop:j-run");
 
     await running.getByRole("button", { name: /^Stop:/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Stop task" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Stop job" }).click();
     await expect(running.locator("[data-status]")).toHaveAttribute("data-status", "stopped");
     expect(w.calls).toContain("stop:j-run");
   });
@@ -228,7 +228,7 @@ test.describe("Tasks menu", () => {
     await openTasks(page, w);
     const running = row(page, "j-run");
     await running.getByRole("button", { name: /^Stop:/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Stop task" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Stop job" }).click();
     await expect(page.getByText(/Couldn't stop the task: This task has already finished/)).toBeVisible();
     await expect(running.locator("[data-status]")).toHaveAttribute("data-status", "running");
   });
@@ -241,7 +241,7 @@ test.describe("Tasks menu", () => {
     await expect(row(page, "j-retry")).toBeVisible();
 
     await row(page, "j-done").getByRole("button", { name: /^Delete:/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Delete task" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete job" }).click();
     await expect(row(page, "j-done")).toHaveCount(0);
     expect(w.calls).toEqual(["retry:j-failed", "delete:j-done"]);
   });
@@ -253,7 +253,7 @@ test.describe("Tasks menu", () => {
     await row(page, "j-paused").getByRole("checkbox").check();
     await expect(page.getByText("2 selected")).toBeVisible();
     await page.getByRole("button", { name: "Stop selected" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Stop tasks" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Stop jobs" }).click();
     await expect(page.getByText("Stopped 2 tasks.")).toBeVisible();
     expect(w.calls).toContain("bulk:stop:j-run,j-paused");
   });
@@ -276,7 +276,7 @@ test.describe("Tasks menu", () => {
   test("empty state, and old board links go to Projects", async ({ page }) => {
     const w: JobsWorld = { jobs: [], calls: [] };
     await openTasks(page, w);
-    await expect(page.getByText("No tasks yet.")).toBeVisible();
+    await expect(page.getByText("No jobs yet.")).toBeVisible();
     await expect(page.getByText("Anything you start in JobShout will appear here")).toBeVisible();
 
     await page.goto("/panel/tasks?task=11111111-1111-1111-1111-111111111111");
@@ -284,10 +284,25 @@ test.describe("Tasks menu", () => {
     await expect(page).toHaveURL(/task=11111111-1111-1111-1111-111111111111/);
   });
 
+  test("Home counts the same jobs as the Jobs page and the menu", async ({ page }) => {
+    const w: JobsWorld = { jobs: fixtures(), calls: [] };
+    await signIn(page, world());
+    await mockJobs(page, w);
+    await page.goto("/panel/dashboard");
+    // 4 jobs, 1 running, 1 completed: the same numbers as the Jobs page tabs.
+    const jobsCard = page.getByRole("link", { name: /^Jobs 4 1 running now/ });
+    await expect(jobsCard).toHaveAttribute("href", "/panel/tasks");
+    await expect(page.getByRole("link", { name: /^Jobs completed 1 / })).toHaveAttribute("href", "/panel/tasks?status=completed");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: /Jobs/ }).getByLabel("1 running")).toBeVisible();
+    // Project tasks are counted separately and link to the board, not to Jobs.
+    await expect(page.getByRole("link", { name: /^Project tasks / })).toHaveAttribute("href", /\/panel\/projects\?board=1/);
+  });
+
   test("the menu shows how many tasks are running", async ({ page }) => {
     const w: JobsWorld = { jobs: fixtures(), calls: [] };
     await openTasks(page, w);
     const nav = page.getByRole("navigation", { name: "Main" });
-    await expect(nav.getByRole("link", { name: /Tasks/ }).getByLabel("1 running")).toBeVisible();
+    await expect(nav.getByRole("link", { name: /Jobs/ }).getByLabel("1 running")).toBeVisible();
   });
 });

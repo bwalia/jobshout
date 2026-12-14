@@ -69,13 +69,13 @@ function NavLink({
   const Icon = item.icon;
   const failed = (failures ?? 0) > 0;
   const shown = failed ? failures! : count;
-  // The number is described, not named, so the link stays "Tasks" for
+  // The number is described, not named, so the link stays "Jobs" for
   // screen readers and tests alike.
   const descId = `nav-count-${item.id}`;
   const description = failed
     ? `${failures} failed`
     : count !== undefined
-      ? `${count.toLocaleString()}${item.count === "runs-running" ? " running" : ""}`
+      ? `${count.toLocaleString()}${item.count === "jobs-running" ? " running" : ""}`
       : undefined;
   return (
     <Link

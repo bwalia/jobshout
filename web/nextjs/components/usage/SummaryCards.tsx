@@ -153,14 +153,14 @@ export function SummaryCards({
       />
       <StatCard
         icon={Bot}
-        title="Agent runs"
+        title="Jobs started"
         value={compactNumber(s?.agent_runs ?? 0)}
         footer={<Change current={s?.agent_runs ?? 0} previous={prev?.agent_runs} />}
         testId="usage-card-agent-runs"
       />
       <StatCard
         icon={ListChecks}
-        title="Tasks run"
+        title="Jobs finished"
         value={compactNumber(s?.tasks_run ?? 0)}
         footer={<Change current={s?.tasks_run ?? 0} previous={prev?.tasks_run} />}
         testId="usage-card-tasks"

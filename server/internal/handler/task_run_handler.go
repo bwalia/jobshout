@@ -1,14 +1,18 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
+	"github.com/jobshout/server/internal/jobdrivers"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
@@ -72,8 +76,40 @@ func (h *TaskRunHandler) CreateRun(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	trackBoardRun(orgID, requestedBy, run)
 
 	RespondJSON(w, http.StatusAccepted, run)
+}
+
+// trackBoardRun gives a run started from a board card its job, as an agent
+// launch gets one, so it is listed on Jobs and Runs and counted in Usage.
+// The task_run job driver follows the run to its end from here.
+func trackBoardRun(orgID uuid.UUID, by *uuid.UUID, run *model.TaskRun) {
+	if run == nil {
+		return
+	}
+	title := strings.TrimSpace(strings.SplitN(strings.TrimSpace(run.Prompt), "\n", 2)[0])
+	if r := []rune(title); len(r) > 120 {
+		title = string(r[:119]) + "…"
+	}
+	if title == "" {
+		title = "Board task run"
+	}
+	taskID, agentID := run.TaskID, run.AgentID
+	spec := jobs.Spec{
+		OrgID:       orgID,
+		UserID:      by,
+		Title:       title,
+		Source:      "Projects",
+		Type:        jobs.TypeAgentRun,
+		BoardTaskID: &taskID,
+	}
+	if agentID != uuid.Nil {
+		spec.AgentID = &agentID
+	}
+	_, id := jobs.Start(context.Background(), spec)
+	runID := run.ID
+	jobs.Link(id, jobdrivers.KindTaskRun, &runID)
 }
 
 // ListRuns GET /api/v1/tasks/{taskID}/runs
