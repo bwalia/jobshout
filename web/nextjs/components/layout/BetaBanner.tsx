@@ -18,7 +18,7 @@ export function BetaBanner({ tone = "app" }: { tone?: "app" | "auth" }) {
         </span>
         <span>JobShout is still being tested — launching soon.</span>
         <Link
-          href="/help"
+          href="/changelog"
           className="rounded-sm font-bold underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a3f8a]"
         >
           What&apos;s new →
@@ -35,7 +35,7 @@ export function BetaBanner({ tone = "app" }: { tone?: "app" | "auth" }) {
       <span>
         <strong className="font-semibold">Beta</strong> — JobShout is still being tested.
       </span>
-      <Link href="/help" className="font-semibold underline underline-offset-2 hover:no-underline">
+      <Link href="/changelog" className="font-semibold underline underline-offset-2 hover:no-underline">
         What&apos;s new
       </Link>
     </aside>
