@@ -1,0 +1,56 @@
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - "server/api/openapi.yaml"
+      - "ios/JobShoutKit/Sources/JobShoutFeatures/Domain/AgentWebWorkspace.swift"
+      - ".github/workflows/android.yml"
+  push:
+    branches: [master]
+    paths:
+      - "android/**"
+      - "server/api/openapi.yaml"
+      - ".github/workflows/android.yml"
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Android build & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Kit tests run on the JVM: no emulator. They also hold every call the
+      # app makes to server/api/openapi.yaml, so a spec change that breaks
+      # the app fails here (the iOS job does the same by regenerating its client).
+      - name: Kit tests
+        run: ./gradlew :kit:test
+
+      # AGP downloads the compile SDK it needs (37.1) on first use.
+      - name: Build debug + minified staging
+        run: ./gradlew :app:assembleDebug :app:assembleStaging :app:lintDebug
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-reports
+          path: |
+            android/kit/build/reports/tests/
+            android/app/build/reports/lint-results-debug.html
+          retention-days: 7
