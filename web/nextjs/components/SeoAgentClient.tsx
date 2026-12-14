@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
@@ -668,9 +669,9 @@ function RunDetail({
       {run.status === "paused" && (
         <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
           Paused between pages; pages already analysed are kept.{" "}
-          <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+          <Link href="/panel/tasks?status=paused" className="text-primary hover:underline">
             Resume it from Tasks
-          </a>
+          </Link>
           .
         </p>
       )}

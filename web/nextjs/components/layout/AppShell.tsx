@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense } from "react";
-import { usePathname } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import { JobToasts } from "@/components/jobs/JobToasts";
 import { RunAgentDialog } from "@/components/run/RunAgentDialog";
@@ -14,6 +14,23 @@ import { PanelFrame } from "./PanelFrame";
 import { NewChatButton, NewMenu, NotificationsButton, RecentChatsButton, RunTaskButton } from "./TopBarActions";
 import { useUiStore } from "@/lib/store/ui-store";
 import { cn } from "@/lib/utils/cn";
+import { setAppNavigator } from "@/lib/navigate";
+
+/** Stands in for a page while the session loads: the shell around it stays. */
+export function ContentSkeleton() {
+  return (
+    <div role="status" aria-label="Loading" data-testid="content-skeleton" className="space-y-5 p-4 sm:p-6">
+      <div className="h-7 w-48 animate-pulse rounded-md bg-muted" />
+      <div className="h-4 w-80 max-w-full animate-pulse rounded bg-muted" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-24 animate-pulse rounded-card bg-muted" />
+        ))}
+      </div>
+      <div className="h-64 animate-pulse rounded-card bg-muted" />
+    </div>
+  );
+}
 
 function needsLegacyGutter(pathname: string): boolean {
   if (pathname.startsWith("/panel/")) return false;
@@ -26,9 +43,13 @@ function needsLegacyGutter(pathname: string): boolean {
   return true;
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, ready = true }: { children: React.ReactNode; ready?: boolean }) {
   const { sidebarCollapsed, setMobileSidebarOpen } = useUiStore();
   const pathname = usePathname();
+  const router = useRouter();
+  // Toast actions and API helpers navigate through the router, not
+  // window.location, so they never reload the app.
+  useEffect(() => setAppNavigator((href) => router.push(href)), [router]);
   const gutter = needsLegacyGutter(pathname);
   const ownsHeaderActions = pathname === "/panel/agents";
   // On Chat the message box is the way to run work: no Run a task, and
@@ -74,7 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] scrollbar-thin md:pb-0">
           <PanelFrame>
-            <div className={cn("h-full min-h-0", gutter && "p-6")}>{children}</div>
+            {ready ? <div className={cn("h-full min-h-0", gutter && "p-6")}>{children}</div> : <ContentSkeleton />}
           </PanelFrame>
         </main>
       </div>

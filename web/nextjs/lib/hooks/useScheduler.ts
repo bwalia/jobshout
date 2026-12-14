@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { navigate } from "@/lib/navigate";
 import {
   getScheduledTasks,
   getScheduledTask,
@@ -117,7 +118,7 @@ export function useRunScheduledTaskOnce() {
           action: {
             label: "View",
             onClick: () => {
-              window.location.href = jobHref;
+              navigate(jobHref);
             },
           },
         });
@@ -129,7 +130,7 @@ export function useRunScheduledTaskOnce() {
           action: {
             label: "Open result",
             onClick: () => {
-              window.location.href = href;
+              navigate(href);
             },
           },
         });

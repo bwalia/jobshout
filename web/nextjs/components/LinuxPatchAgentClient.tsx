@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Check, Loader2, Minus, X } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
@@ -302,9 +303,9 @@ export function LinuxPatchAgentClient() {
                     {selected.status === "paused" && (
                       <p className="mt-1 text-xs text-muted-foreground">
                         Paused between servers.{" "}
-                        <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+                        <Link href="/panel/tasks?status=paused" className="text-primary hover:underline">
                           Resume it from Tasks
-                        </a>
+                        </Link>
                       </p>
                     )}
                   </div>
