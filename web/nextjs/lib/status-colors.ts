@@ -5,6 +5,7 @@ export const STATUS_DOT: Record<TaskStatus, string> = {
   backlog: "bg-status-idle",
   todo: "bg-status-todo",
   in_progress: "bg-status-progress",
+  stalled: "bg-signal-warn",
   review: "bg-status-review",
   done: "bg-status-done",
 };
@@ -13,6 +14,7 @@ export const STATUS_DOT_HSL: Record<TaskStatus, string> = {
   backlog: "hsl(var(--status-idle))",
   todo: "hsl(var(--status-todo))",
   in_progress: "hsl(var(--status-progress))",
+  stalled: "hsl(var(--signal-warn))",
   review: "hsl(var(--status-review))",
   done: "hsl(var(--status-done))",
 };

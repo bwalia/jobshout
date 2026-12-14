@@ -16,6 +16,7 @@ const COLUMN_LABELS: Record<TaskStatus, string> = {
   backlog: "Backlog",
   todo: "Todo",
   in_progress: "In Progress",
+  stalled: "Stalled",
   review: "Review",
   done: "Done",
 };

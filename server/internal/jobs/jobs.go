@@ -167,6 +167,8 @@ type Filter struct {
 	Search   string
 	// AgentID keeps jobs one agent ran (the Runs page's agent filter).
 	AgentID *uuid.UUID
+	// BoardTaskID keeps jobs launched for one board card.
+	BoardTaskID *uuid.UUID
 	From    *time.Time
 	To      *time.Time
 	Page    int

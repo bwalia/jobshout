@@ -1362,6 +1362,7 @@ func main() {
 	projectHandler := handler.NewProjectHandler(projectSvc)
 	taskHandler := handler.NewTaskHandler(taskSvc, launchSvc)
 	taskControlHandler := handler.NewTaskControlHandler(taskSvc, projectRepo, taskRunSvc, auditRepo, logger)
+	taskControlHandler.SetJobs(jobsKit.svc)
 	taskHandler.SetControls(taskControlHandler)
 	// Every specialist in the registry (filled above) and the generic agent
 	// run get a driver, so their jobs can be stopped, paused and retried.
@@ -1667,6 +1668,9 @@ func main() {
 					r.Post("/pause", taskControlHandler.Pause)
 					r.Post("/resume", taskControlHandler.Resume)
 					r.Post("/stop", taskControlHandler.Stop)
+					// A stalled card: run its agent again, or send it back to todo.
+					r.Post("/retry", taskControlHandler.Retry)
+					r.Post("/cancel", taskControlHandler.Cancel)
 					r.Patch("/transition", taskHandler.Transition)
 					r.Put("/position", taskHandler.Reorder)
 					r.Get("/comments", taskHandler.ListComments)

@@ -39,7 +39,8 @@ export type TaskRunStatus =
   | "failed";
 
 /** An action on the Tasks page. */
-export type TaskControl = "pause" | "resume" | "stop" | "delete";
+/** retry / cancel are offered on a stalled card (its agent run failed or went quiet). */
+export type TaskControl = "pause" | "resume" | "stop" | "delete" | "retry" | "cancel";
 
 export interface Task {
   id: string;

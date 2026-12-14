@@ -35,6 +35,7 @@ const COLUMN_ORDER: TaskStatus[] = [
   "backlog",
   "todo",
   "in_progress",
+  "stalled",
   "review",
   "done",
 ];
@@ -44,6 +45,7 @@ function groupByStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
     backlog: [],
     todo: [],
     in_progress: [],
+    stalled: [],
     review: [],
     done: [],
   };

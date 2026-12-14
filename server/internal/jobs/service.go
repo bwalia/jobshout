@@ -149,6 +149,19 @@ func (s *Service) scope(c Caller, everyone bool) Scope {
 	return sc
 }
 
+// LatestForBoardTask is the newest job launched for a board card in org, or
+// ErrNotFound. Callers check who may act on the card themselves.
+func (s *Service) LatestForBoardTask(ctx context.Context, orgID, taskID uuid.UUID) (*Job, error) {
+	p, err := s.store.List(ctx, Filter{Scope: Scope{OrgID: orgID}, BoardTaskID: &taskID, Limit: 1, Page: 1})
+	if err != nil {
+		return nil, err
+	}
+	if len(p.Data) == 0 {
+		return nil, ErrNotFound
+	}
+	return &p.Data[0], nil
+}
+
 // MaxThroughputDays bounds the Runs chart's window.
 const MaxThroughputDays = 90
 

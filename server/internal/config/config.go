@@ -185,6 +185,10 @@ type Config struct {
 	JobsRecordInstant bool
 	JobsStaleAfter    time.Duration
 	JobsOrphanAfter   time.Duration
+	// TaskStaleAfter (TASK_STALE_AFTER) marks an agent-run board task
+	// "stalled" when it has been in progress with no agent activity for that
+	// long ("0" turns stall detection off; finished runs still move cards).
+	TaskStaleAfter time.Duration
 	// Stripe for JobShout subscriptions. StripePrices maps plan codes to
 	// Stripe price ids ("pro=price_...,pro_plus=price_..."). Keys come from
 	// Vault, never values files.
@@ -461,6 +465,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("USAGE_SHOW_PROVIDER_COST", true)
 	viper.SetDefault("JOBS_RECORD_INSTANT", true)
 	viper.SetDefault("JOBS_STALE_AFTER", "60m")
+	viper.SetDefault("TASK_STALE_AFTER", "2h")
 	viper.SetDefault("JOBS_ORPHAN_AFTER", "2m")
 	// Off by default: a cover image costs 25 seconds of a shared GPU per
 	// article, and an operator should opt into spending that on every run.
@@ -604,6 +609,7 @@ func Load() (*Config, error) {
 	cfg.JobsRecordInstant = viper.GetBool("JOBS_RECORD_INSTANT")
 	cfg.JobsStaleAfter = viper.GetDuration("JOBS_STALE_AFTER")
 	cfg.JobsOrphanAfter = viper.GetDuration("JOBS_ORPHAN_AFTER")
+	cfg.TaskStaleAfter = viper.GetDuration("TASK_STALE_AFTER")
 	cfg.StripeSecretKey = viper.GetString("STRIPE_SECRET_KEY")
 	cfg.StripeWebhookSecret = viper.GetString("STRIPE_WEBHOOK_SECRET")
 	cfg.StripePrices = viper.GetString("STRIPE_PRICES")

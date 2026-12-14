@@ -1406,10 +1406,16 @@ func (s *blogService) notifyBoard(taskID *uuid.UUID, note, status string) {
 		if task, err := s.tasks.GetByID(ctx, *taskID); err == nil && task != nil && task.Description != nil && strings.TrimSpace(*task.Description) != "" {
 			n = strings.TrimSpace(*task.Description) + "\n\n" + note
 		}
-		_, _ = s.tasks.Update(ctx, *taskID, model.UpdateTaskRequest{Description: &n})
+		if _, err := s.tasks.Update(ctx, *taskID, model.UpdateTaskRequest{Description: &n}); err != nil {
+			s.logger.Warn("blog: board note not saved", zap.String("task_id", taskID.String()), zap.Error(err))
+		}
 	}
 	if status != "" {
-		_ = s.tasks.Transition(ctx, *taskID, status, nil)
+		// If this is lost (an error, a restart), the board sync sweep moves
+		// the card from the run's job; logged so a failure is visible.
+		if err := s.tasks.Transition(ctx, *taskID, status, nil); err != nil {
+			s.logger.Warn("blog: board task not moved", zap.String("task_id", taskID.String()), zap.String("to", status), zap.Error(err))
+		}
 	}
 }
 

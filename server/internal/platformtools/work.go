@@ -266,7 +266,7 @@ func registerWork(reg *Registry, d Deps) {
 		"work", model.PermTasksUpdate, false, false,
 		tools.ObjectSchema(map[string]any{
 			"title":  map[string]any{"type": "string"},
-			"status": map[string]any{"type": "string", "enum": []any{"backlog", "todo", "in_progress", "review", "done"}},
+			"status": map[string]any{"type": "string", "enum": []any{"backlog", "todo", "in_progress", "stalled", "review", "done"}},
 		}, "title", "status"),
 		func(ctx context.Context, input map[string]any) (*Result, error) {
 			t, clar, err := resolveTask(ctx, strArg(input, "title"))

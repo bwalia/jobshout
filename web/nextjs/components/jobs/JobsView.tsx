@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils/cn";
 const PAGE_SIZE = 25;
 
 const BOARD_KEYS = ["task", "new", "failed", "group", "state", "priority", "agent", "project", "view"];
-const BOARD_STATUSES = new Set(["backlog", "todo", "in_progress", "review", "done"]);
+const BOARD_STATUSES = new Set(["backlog", "todo", "in_progress", "stalled", "review", "done"]);
 
 function isBoardLink(p: URLSearchParams): boolean {
   return BOARD_KEYS.some((k) => p.has(k)) || BOARD_STATUSES.has(p.get("status") ?? "");

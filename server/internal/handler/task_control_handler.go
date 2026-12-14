@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/agentmodule"
+	"github.com/jobshout/server/internal/jobs"
 	mw "github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
@@ -24,7 +25,17 @@ const (
 	ControlResume = "resume"
 	ControlStop   = "stop"
 	ControlDelete = "delete"
+	// A stalled card (its run failed or went quiet): run the agent again from
+	// the card's latest job, or give up and send the card back to todo.
+	ControlRetry  = "retry"
+	ControlCancel = "cancel"
 )
+
+// taskJobs is what Retry needs from the jobs service.
+type taskJobs interface {
+	LatestForBoardTask(ctx context.Context, orgID, taskID uuid.UUID) (*jobs.Job, error)
+	Do(ctx context.Context, c jobs.Caller, id uuid.UUID, action string) (*jobs.Outcome, error)
+}
 
 type taskStore interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*model.Task, error)
@@ -56,7 +67,11 @@ type TaskControlHandler struct {
 	runs     service.TaskRunControl
 	audit    auditRecorder
 	logger   *zap.Logger
+	jobs     taskJobs
 }
+
+// SetJobs enables Retry on stalled cards.
+func (h *TaskControlHandler) SetJobs(j taskJobs) { h.jobs = j }
 
 func NewTaskControlHandler(tasks taskStore, projects projectLookup, runs service.TaskRunControl, audit auditRecorder, logger *zap.Logger) *TaskControlHandler {
 	if logger == nil {
@@ -124,6 +139,9 @@ func specialistRun(t *model.Task) (runID uuid.UUID, cancel func(context.Context,
 func ControlsFor(t *model.Task, may bool) []string {
 	if !may {
 		return nil
+	}
+	if t.Status == "stalled" {
+		return []string{ControlRetry, ControlCancel, ControlDelete}
 	}
 	if t.LastRunStatus != nil {
 		pending := t.LastRunControl != nil && *t.LastRunControl != ""
@@ -224,6 +242,64 @@ func (h *TaskControlHandler) Stop(w http.ResponseWriter, r *http.Request) {
 	h.runAction(w, r, ControlStop, func(ctx context.Context, run *model.TaskRun, c caller) (*model.TaskRun, error) {
 		return h.runs.StopRun(ctx, run, c.userID)
 	})
+}
+
+// Retry POST /api/v1/tasks/{taskID}/retry: a stalled card runs its agent
+// again, as a new job from the card's latest one (same input). The board
+// sync moves the card back to in progress once the new job is running.
+func (h *TaskControlHandler) Retry(w http.ResponseWriter, r *http.Request) {
+	task, c, ok := h.load(w, r)
+	if !ok {
+		return
+	}
+	if task.Status != "stalled" {
+		RespondError(w, http.StatusConflict, "Only a stalled task can be retried.")
+		return
+	}
+	if h.jobs == nil {
+		RespondError(w, http.StatusServiceUnavailable, "Retry isn't available right now.")
+		return
+	}
+	j, err := h.jobs.LatestForBoardTask(r.Context(), c.orgID, task.ID)
+	if err != nil {
+		if errors.Is(err, jobs.ErrNotFound) {
+			RespondError(w, http.StatusConflict, "There is no earlier run to retry. Run the agent from the card instead.")
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, "failed to find the task's last run")
+		return
+	}
+	// The card passed the ownership rule; the job retry runs as an admin of
+	// the org so a job started by a teammate can be retried too.
+	jc := jobs.Caller{OrgID: c.orgID, UserID: c.userID, Role: "admin"}
+	if _, err := h.jobs.Do(r.Context(), jc, j.ID, "retry"); err != nil {
+		RespondError(w, http.StatusConflict, "Couldn't retry: "+err.Error())
+		return
+	}
+	if err := h.tasks.Transition(r.Context(), task.ID, "in_progress", c.userID); err != nil {
+		h.logger.Warn("retry: card not moved", zap.String("task_id", task.ID.String()), zap.Error(err))
+	}
+	h.record(r, c, task, ControlRetry, task.Status, "in_progress", &j.ID)
+	h.respondTask(w, r, task.ID)
+}
+
+// Cancel POST /api/v1/tasks/{taskID}/cancel: give up on a stalled card and
+// send it back to todo. Nothing is running, so there is nothing to stop.
+func (h *TaskControlHandler) Cancel(w http.ResponseWriter, r *http.Request) {
+	task, c, ok := h.load(w, r)
+	if !ok {
+		return
+	}
+	if task.Status != "stalled" {
+		RespondError(w, http.StatusConflict, "Only a stalled task can be cancelled; stop a running one instead.")
+		return
+	}
+	if err := h.tasks.Transition(r.Context(), task.ID, "todo", c.userID); err != nil {
+		RespondError(w, http.StatusInternalServerError, "failed to move the task")
+		return
+	}
+	h.record(r, c, task, ControlCancel, task.Status, "todo", nil)
+	h.respondTask(w, r, task.ID)
 }
 
 // Delete DELETE /api/v1/tasks/{taskID} — stops an active run first, so no

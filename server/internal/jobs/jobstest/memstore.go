@@ -73,6 +73,9 @@ func (m *MemStore) match(j *Job, f Filter, withStatus bool) bool {
 	if f.AgentID != nil && (j.AgentID == nil || *j.AgentID != *f.AgentID) {
 		return false
 	}
+	if f.BoardTaskID != nil && (j.BoardTaskID == nil || *j.BoardTaskID != *f.BoardTaskID) {
+		return false
+	}
 	if f.Search != "" && !strings.Contains(strings.ToLower(j.Title), strings.ToLower(f.Search)) {
 		return false
 	}

@@ -17,6 +17,7 @@ var StatusMapping = map[string]string{
 	"backlog":     "To Do",
 	"todo":        "To Do",
 	"in_progress": "In Progress",
+	"stalled":     "In Progress",
 	"review":      "In Review",
 	"done":        "Done",
 }

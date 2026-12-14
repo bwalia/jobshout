@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { EllipsisVertical, Loader2, Pause, Play, Square, Trash2 } from "lucide-react";
+import { EllipsisVertical, Loader2, Pause, Play, RotateCcw, Square, Trash2, Undo2 } from "lucide-react";
 import type { Task, TaskControl } from "@/lib/types/project";
 import { cn } from "@/lib/utils/cn";
 
@@ -24,6 +24,16 @@ const ACTIONS: Record<TaskControl, { label: string; hint: string; icon: ReactNod
     hint: "Stop the agent for good",
     icon: <Square className="h-3.5 w-3.5" />,
     danger: true,
+  },
+  retry: {
+    label: "Retry",
+    hint: "Run the agent again with the same input",
+    icon: <RotateCcw className="h-3.5 w-3.5" />,
+  },
+  cancel: {
+    label: "Cancel",
+    hint: "Give up on this run and move the task back to To do",
+    icon: <Undo2 className="h-3.5 w-3.5" />,
   },
   delete: {
     label: "Delete",

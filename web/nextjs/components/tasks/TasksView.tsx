@@ -164,7 +164,7 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
       label: s.label,
       dot: STATUS_DOT[s.value],
       tasks: tasks.filter((t) => t.status === s.value),
-    }));
+    })).filter((col) => col.key !== "stalled" || col.tasks.length > 0); // Stalled shows only when something is
   }, [tasks, group, agentName, projectName]);
 
   // Drag-and-drop needs one project's board with nothing hidden from it.

@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/agentmodule"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
@@ -132,6 +133,8 @@ func (f *ctlFixture) do(method, action string, who as) *httptest.ResponseRecorde
 	r.Post("/tasks/{taskID}/pause", f.h.Pause)
 	r.Post("/tasks/{taskID}/resume", f.h.Resume)
 	r.Post("/tasks/{taskID}/stop", f.h.Stop)
+	r.Post("/tasks/{taskID}/retry", f.h.Retry)
+	r.Post("/tasks/{taskID}/cancel", f.h.Cancel)
 	path := "/tasks/" + f.task.ID.String()
 	if action != "" {
 		path += "/" + action
@@ -347,5 +350,58 @@ func TestControlsFor(t *testing.T) {
 	s := model.TaskRunStatusRunning
 	if got := ControlsFor(&model.Task{LastRunStatus: &s}, false); got != nil {
 		t.Fatalf("caller who may not act: %v", got)
+	}
+}
+
+type fakeTaskJobs struct {
+	latest  *jobs.Job
+	retried []uuid.UUID
+}
+
+func (f *fakeTaskJobs) LatestForBoardTask(context.Context, uuid.UUID, uuid.UUID) (*jobs.Job, error) {
+	if f.latest == nil {
+		return nil, jobs.ErrNotFound
+	}
+	return f.latest, nil
+}
+func (f *fakeTaskJobs) Do(_ context.Context, _ jobs.Caller, id uuid.UUID, action string) (*jobs.Outcome, error) {
+	if action == "retry" {
+		f.retried = append(f.retried, id)
+	}
+	return &jobs.Outcome{}, nil
+}
+
+// A stalled card offers Retry and Cancel. Retry re-runs its latest job and
+// puts the card back in progress; Cancel sends it to todo.
+func TestTaskControl_StalledRetryAndCancel(t *testing.T) {
+	f := newCtlFixture("")
+	f.task.Status = "stalled"
+	if got := ControlsFor(f.task, true); len(got) != 3 || got[0] != ControlRetry || got[1] != ControlCancel {
+		t.Fatalf("stalled controls: %v", got)
+	}
+	fj := &fakeTaskJobs{latest: &jobs.Job{ID: uuid.New()}}
+	f.h.SetJobs(fj)
+	rr := f.do("POST", "retry", f.asOwner())
+	if rr.Code != 200 || len(fj.retried) != 1 || fj.retried[0] != fj.latest.ID || f.tasks.moved != "in_progress" {
+		t.Fatalf("retry: %d %s retried=%v moved=%s", rr.Code, rr.Body, fj.retried, f.tasks.moved)
+	}
+	// Retry and Cancel are only for stalled cards.
+	if rr := f.do("POST", "cancel", f.asOwner()); rr.Code != 409 {
+		t.Fatalf("cancel on an in-progress card: want 409, got %d", rr.Code)
+	}
+	f.task.Status = "stalled"
+	if rr := f.do("POST", "cancel", f.asOwner()); rr.Code != 200 || f.tasks.moved != "todo" {
+		t.Fatalf("cancel: %d moved=%s", rr.Code, f.tasks.moved)
+	}
+	// No earlier job: say so instead of failing quietly.
+	f.task.Status = "stalled"
+	f.h.SetJobs(&fakeTaskJobs{})
+	if rr := f.do("POST", "retry", f.asOwner()); rr.Code != 409 {
+		t.Fatalf("retry without a job: want 409, got %d", rr.Code)
+	}
+	// Someone with no claim on the card can't do either.
+	stranger := as{org: f.org, user: uuid.New(), role: "member"}
+	if rr := f.do("POST", "cancel", stranger); rr.Code != 403 {
+		t.Fatalf("stranger cancel: want 403, got %d", rr.Code)
 	}
 }

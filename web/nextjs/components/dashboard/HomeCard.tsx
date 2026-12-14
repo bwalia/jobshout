@@ -40,6 +40,7 @@ export const STATUS_PILL: Record<string, { label: string; cls: string }> = {
   backlog: { label: "Backlog", cls: "bg-secondary text-muted-foreground" },
   todo: { label: "To do", cls: "bg-secondary text-muted-foreground" },
   in_progress: { label: "In progress", cls: "bg-progress-pill text-progress-pill-foreground" },
+  stalled: { label: "Stalled", cls: "bg-signal-warn/10 text-signal-warn" },
   review: { label: "Review", cls: "bg-primary-tint text-primary" },
   done: { label: "Done", cls: "bg-done-pill text-done-pill-foreground" },
 };

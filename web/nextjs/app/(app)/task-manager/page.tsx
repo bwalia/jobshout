@@ -38,6 +38,7 @@ const STATUSES: TaskStatus[] = [
   "backlog",
   "todo",
   "in_progress",
+  "stalled",
   "review",
   "done",
 ];
@@ -46,6 +47,7 @@ const STATUS_DOT: Record<TaskStatus, string> = {
   backlog: "bg-muted-foreground",
   todo: "bg-signal-info",
   in_progress: "bg-signal-live",
+  stalled: "bg-destructive",
   review: "bg-signal-warn",
   done: "bg-signal",
 };

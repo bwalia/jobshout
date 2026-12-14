@@ -142,6 +142,9 @@ func jobFilterWhere(f jobs.Filter, withStatus bool) *jobWhere {
 	if f.AgentID != nil {
 		w.add("j.agent_id = ?", *f.AgentID)
 	}
+	if f.BoardTaskID != nil {
+		w.add("j.board_task_id = ?", *f.BoardTaskID)
+	}
 	if f.From != nil {
 		w.add("j.created_at >= ?", *f.From)
 	}
