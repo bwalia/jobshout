@@ -229,7 +229,7 @@ test.describe("Tasks menu", () => {
     const running = row(page, "j-run");
     await running.getByRole("button", { name: /^Stop:/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Stop job" }).click();
-    await expect(page.getByText(/Couldn't stop the task: This task has already finished/)).toBeVisible();
+    await expect(page.getByText(/Couldn't stop the job: This task has already finished/)).toBeVisible();
     await expect(running.locator("[data-status]")).toHaveAttribute("data-status", "running");
   });
 
@@ -254,7 +254,7 @@ test.describe("Tasks menu", () => {
     await expect(page.getByText("2 selected")).toBeVisible();
     await page.getByRole("button", { name: "Stop selected" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Stop jobs" }).click();
-    await expect(page.getByText("Stopped 2 tasks.")).toBeVisible();
+    await expect(page.getByText("Stopped 2 jobs.")).toBeVisible();
     expect(w.calls).toContain("bulk:stop:j-run,j-paused");
   });
 
@@ -294,7 +294,7 @@ test.describe("Tasks menu", () => {
     await expect(jobsCard).toHaveAttribute("href", "/panel/tasks");
     await expect(page.getByRole("link", { name: /^Jobs completed 1 / })).toHaveAttribute("href", "/panel/tasks?status=completed");
     const nav = page.getByRole("navigation", { name: "Main" });
-    await expect(nav.getByRole("link", { name: /Jobs/ }).getByLabel("1 running")).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Jobs", exact: true })).toHaveAccessibleDescription("1 running");
     // Project tasks are counted separately and link to the board, not to Jobs.
     await expect(page.getByRole("link", { name: /^Project tasks / })).toHaveAttribute("href", /\/panel\/projects\?board=1/);
   });
@@ -303,6 +303,6 @@ test.describe("Tasks menu", () => {
     const w: JobsWorld = { jobs: fixtures(), calls: [] };
     await openTasks(page, w);
     const nav = page.getByRole("navigation", { name: "Main" });
-    await expect(nav.getByRole("link", { name: /Jobs/ }).getByLabel("1 running")).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Jobs", exact: true })).toHaveAccessibleDescription("1 running");
   });
 });
