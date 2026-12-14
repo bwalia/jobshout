@@ -49,6 +49,8 @@ export interface AvailableModel {
   capabilities: string[];
   supports_tools: boolean;
   supports_vision: boolean;
+  /** Kept for the platform's own use (LLM_INTERNAL_MODELS): not offered in chat. */
+  internal?: boolean;
 }
 
 /**

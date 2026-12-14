@@ -36,7 +36,19 @@ const MODELS = {
     { provider: "claude", is_default: false, source: "static", models: [m("claude-opus-5-5"), m("claude-sonnet-5-5")] },
     { provider: "openai", is_default: false, source: "static", models: [m("gpt-5.5")] },
     { provider: "bedrock", is_default: false, source: "configured", models: [m("eu.anthropic.claude-haiku-4-5-20251001-v1:0")] },
-    { provider: "ollama", is_default: true, source: "discovered", models: [m("qwen3-coder:30b")] },
+    {
+      provider: "ollama",
+      is_default: true,
+      source: "discovered",
+      // Only the first is a chat model: an embedder, an agent's own tag and
+      // a raw registry path must not reach a chat picker.
+      models: [
+        m("qwen3-coder:30b"),
+        { ...m("nomic-embed-text:latest"), capabilities: ["embedding"] },
+        { ...m("careerops:32k"), internal: true },
+        m("hf.co/unsloth/Some-Model-GGUF:Q4_K_M"),
+      ],
+    },
   ],
 };
 

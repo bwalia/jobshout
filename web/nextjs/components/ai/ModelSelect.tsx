@@ -7,6 +7,7 @@ import { planName } from "@/components/llm/ModelAccessSection";
 import { providerName } from "@/components/agent/ModelPicker";
 import { ASK_AI } from "@/lib/strings/ai";
 import { cn } from "@/lib/utils/cn";
+import { chatModelLabel, isChatModel } from "@/lib/chat-models";
 import type { ChosenModel } from "@/lib/ask-ai";
 import type { AccessDecision, CheckItem } from "@/lib/types/model-access";
 
@@ -54,7 +55,8 @@ export function useTextModelAccess(choice: ChosenModel | null) {
     () =>
       (models?.providers ?? [])
         .filter((p) => !p.error && p.models.length > 0)
-        .map((p) => ({ provider: p.provider, models: p.models.map((m) => m.name) })),
+        .map((p) => ({ provider: p.provider, models: p.models.filter(isChatModel).map((m) => m.name) }))
+        .filter((g) => g.models.length > 0),
     [models]
   );
   const items = useMemo<CheckItem[]>(
@@ -108,12 +110,13 @@ export function ModelSelect({
   const label = (provider: string, model: string) => {
     const d = locks.get(lockKey({ kind: "text", provider, model }));
     const isSelected = value?.provider === provider && value?.model === model;
-    if (!d || !showsLock(d, access?.enforcement, isSelected)) return model;
+    const name = chatModelLabel(provider, model);
+    if (!d || !showsLock(d, access?.enforcement, isSelected)) return name;
     const why =
       d.reason === "OWN_KEY_MISSING" || d.reason === "OWN_KEY_INVALID"
         ? ASK_AI.lockedNoKey
         : ASK_AI.lockedPlan(planName(access?.plans ?? [], d.required_plan));
-    return `Locked · ${model} · ${why}`;
+    return `Locked · ${name} · ${why}`;
   };
   return (
     <select
@@ -137,7 +140,7 @@ export function ModelSelect({
       {groups.map((g) => (
         <optgroup key={g.provider} label={PROVIDER_GROUP[g.provider] ?? providerName(g.provider)}>
           {g.models.map((m) => (
-            <option key={m} value={`${g.provider}${SEP}${m}`}>
+            <option key={m} value={`${g.provider}${SEP}${m}`} title={m}>
               {label(g.provider, m)}
             </option>
           ))}

@@ -1393,6 +1393,7 @@ func main() {
 	pluginHandler := handler.NewPluginHandler(pluginSvc)
 	streamHandler := handler.NewStreamHandler(bridgeClient, logger)
 	llmProviderHandler := handler.NewLLMProviderHandler(llmProviderRepo, llmRouter, cfg.AutoModelSelection)
+	llmProviderHandler.SetInternalModels(cfg.LLMInternalModels)
 	modelAccessHandler := handler.NewModelAccessHandler(accessSvc, modelAccessRepo,
 		billing.NewStripe(cfg.StripeSecretKey, cfg.StripeWebhookSecret, billing.ParsePrices(cfg.StripePrices)),
 		keyTester(cfg), cfg.FrontendBaseURL, logger).

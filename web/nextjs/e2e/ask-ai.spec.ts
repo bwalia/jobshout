@@ -27,7 +27,12 @@ test.describe("Ask AI", () => {
     const select = page.getByLabel("Model", { exact: true });
     await expect(select.locator("optgroup")).toHaveCount(4);
     await expect(select.locator('optgroup[label="Anthropic · Claude"] option')).toHaveCount(2);
-    await expect(select.locator("option", { hasText: "Locked · claude-opus-5-5" })).toHaveCount(1);
+    await expect(select.locator("option", { hasText: "Locked · Claude Opus 5.5" })).toHaveCount(1);
+    // Chat models only, with friendly names (the id is the tooltip).
+    const selfHosted = select.locator('optgroup[label="JobShout (self-hosted)"] option');
+    await expect(selfHosted).toHaveCount(1);
+    await expect(selfHosted).toHaveText("Qwen3 Coder 30B");
+    await expect(selfHosted).toHaveAttribute("title", "qwen3-coder:30b");
     await expect(page.getByRole("link", { name: "Manage models & keys" })).toHaveAttribute("href", "/panel/llm-providers");
   });
 
@@ -47,11 +52,11 @@ test.describe("Ask AI", () => {
     await page.addInitScript(() => localStorage.setItem("access_token", "fixture-token"));
     await page.goto("/panel/dashboard");
     const select = page.getByLabel("Model", { exact: true });
-    await expect(select.locator("option", { hasText: "gpt-5.5" })).toHaveCount(1);
+    await expect(select.locator("option", { hasText: "GPT-5.5" })).toHaveCount(1);
     // A plan lock that isn't enforced is not a lock.
-    await expect(select.locator("option", { hasText: "Locked · gpt-5.5" })).toHaveCount(0);
+    await expect(select.locator("option", { hasText: "Locked · GPT-5.5" })).toHaveCount(0);
     // An own-key lock still is: sending to it really fails.
-    await expect(select.locator("option", { hasText: "Locked · claude-opus-5-5" })).toHaveCount(1);
+    await expect(select.locator("option", { hasText: "Locked · Claude Opus 5.5" })).toHaveCount(1);
     // Same numbers in both places, and no "used up" while chat still works.
     await expect(page.getByTestId("ask-ai-quota")).toContainText("You've used 87 of this month's 50 Free credits");
     await expect(page.getByTestId("ask-ai-quota")).toContainText("Limits aren't enforced during the preview");
@@ -70,10 +75,10 @@ test.describe("Ask AI", () => {
     });
     await openDashboard(page, w);
     const select = page.getByLabel("Model", { exact: true });
-    await expect(select.locator("option", { hasText: "Locked · gpt-5.5" })).toHaveCount(1);
+    await expect(select.locator("option", { hasText: "Locked · GPT-5.5" })).toHaveCount(1);
     await page.evaluate(() => sessionStorage.setItem("jobshout.askAi.accessPopupShown", "1"));
     await pick(page, "openai", "gpt-5.5");
-    await expect(select.locator("option", { hasText: "Locked · gpt-5.5" })).toHaveCount(0);
+    await expect(select.locator("option", { hasText: "Locked · GPT-5.5" })).toHaveCount(0);
   });
 
   test("a model with access sends straight to Chat on that model, no pop-up", async ({ page }) => {

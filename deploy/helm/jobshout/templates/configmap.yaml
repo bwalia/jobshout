@@ -25,6 +25,7 @@ data:
   CAREER_MODEL: {{ .Values.ai.careerModel | default "" | quote }}
   CAREER_PROVIDER: {{ .Values.ai.careerProvider | default "" | quote }}
   CHAT_MODEL: {{ .Values.ai.chatModel | default "qwen3-coder:30b" | quote }}
+  LLM_INTERNAL_MODELS: {{ .Values.ai.internalModels | default "" | quote }}
   CHAT_MODEL_FALLBACK: {{ .Values.ai.chatModelFallback | default "llama3.1:8b" | quote }}
   CHAT_NUM_CTX: {{ .Values.ai.chatNumCtx | default 16384 | quote }}
   OPENAI_BASE_URL: {{ .Values.ai.openaiBaseURL | quote }}

@@ -199,6 +199,10 @@ ai:
   # Chat is pinned separately from ollamaModel so workers stay on the small
   # worker model while the control-desk conversation uses a tool-capable one.
   chatModel: "qwen3-coder:30b"
+  # Models only the platform uses (an agent's tuned Ollama tag), as
+  # comma-separated globs: agents can run them, the chat model picker
+  # doesn't offer them.
+  internalModels: "careerops*,*-dash"
   chatModelFallback: "llama3.1:8b"
   # Mail reply drafting is pinned separately too: draft quality is worth a
   # slow reasoning model (its thinking phase engages automatically), while

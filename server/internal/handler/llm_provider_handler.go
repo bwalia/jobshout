@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"path"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -21,6 +22,8 @@ type LLMProviderHandler struct {
 	// autoEnabled mirrors AUTO_MODEL_SELECTION so the model picker only offers
 	// "Auto" when the server would actually honour it.
 	autoEnabled bool
+	// internalModels are glob patterns (LLM_INTERNAL_MODELS) for Internal.
+	internalModels []string
 	// onChange, when set, is called after a provider config of an org is
 	// created, updated or deleted (cache invalidation for org routing).
 	onChange func(orgID uuid.UUID)
@@ -67,6 +70,9 @@ type AvailableModel struct {
 	Capabilities   []string `json:"capabilities"`
 	SupportsTools  bool     `json:"supports_tools"`
 	SupportsVision bool     `json:"supports_vision"`
+	// Internal marks a model kept for the platform's own use (an agent's
+	// tuned tag): agents may run it, but the chat picker doesn't offer it.
+	Internal bool `json:"internal,omitempty"`
 }
 
 // ListModels returns every model each registered provider can actually run, for
@@ -93,6 +99,7 @@ func (h *LLMProviderHandler) ListModels(w http.ResponseWriter, r *http.Request) 
 				Capabilities:   m.Capabilities,
 				SupportsTools:  m.SupportsTools(),
 				SupportsVision: m.SupportsVision(),
+				Internal:       matchesAny(h.internalModels, m.Name),
 			})
 		}
 		groups = append(groups, ProviderModelGroup{
@@ -111,6 +118,21 @@ func (h *LLMProviderHandler) ListModels(w http.ResponseWriter, r *http.Request) 
 		},
 		Providers: groups,
 	})
+}
+
+// SetInternalModels sets the glob patterns (path.Match) of models only the
+// platform uses, e.g. "careerops*".
+func (h *LLMProviderHandler) SetInternalModels(patterns []string) {
+	h.internalModels = patterns
+}
+
+func matchesAny(patterns []string, name string) bool {
+	for _, p := range patterns {
+		if ok, _ := path.Match(p, name); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // maskProviderKey redacts the stored secret before it leaves the API. Clients
