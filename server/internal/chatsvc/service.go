@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -341,15 +342,36 @@ func dropTrailingUser(history []model.ChatMessage, justWrote uuid.UUID) []model.
 	return history
 }
 
+// titleMax is how many characters of the first message a chat's title keeps.
+const titleMax = 60
+
+// titleFrom names a chat after its first message: the first sentence when
+// that is short enough, else the opening words, cut at a word and never
+// inside a character (the old byte cut could split one).
 func titleFrom(content string) string {
-	s := strings.TrimSpace(strings.ReplaceAll(content, "\n", " "))
+	s := strings.Join(strings.Fields(content), " ")
+	s = strings.TrimLeft(s, "#>*-` ")
 	if s == "" {
 		return "New chat"
 	}
-	if len(s) > 80 {
-		return strings.TrimSpace(s[:80]) + "…"
+	if i := strings.IndexAny(s, ".?!"); i > 0 && utf8.RuneCountInString(s[:i]) <= titleMax {
+		end := i
+		if s[i] == '?' || s[i] == '!' {
+			end = i + 1 // a question keeps its mark
+		}
+		if rest := strings.TrimSpace(s[i+1:]); rest == "" || utf8.RuneCountInString(s[:i]) >= 12 {
+			return s[:end]
+		}
 	}
-	return s
+	r := []rune(s)
+	if len(r) <= titleMax {
+		return s
+	}
+	cut := string(r[:titleMax])
+	if i := strings.LastIndex(cut, " "); i > titleMax/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, ",;: ") + "…"
 }
 
 // agentCardMeta is what the chat bubble reads to render ExecutionCard /

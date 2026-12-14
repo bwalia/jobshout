@@ -131,6 +131,15 @@ export function TaskCardFace({
         {task.title}
       </h4>
 
+      {task.status === "stalled" && (
+        <p className="mt-1.5 flex items-start gap-1 text-2xs font-medium text-signal-warn" role="status">
+          <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          <span className="line-clamp-2">
+            Stalled. {typeof task.metadata?.board_note === "string" ? task.metadata.board_note : "The agent stopped reporting."}
+          </span>
+        </p>
+      )}
+
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <TaskProgressChip task={task} />
         {task.last_run_id &&

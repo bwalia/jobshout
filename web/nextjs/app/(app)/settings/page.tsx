@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { PageLayout } from "@/components/layout/PageLayout";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { useAuthStore } from "@/lib/store/auth-store";
 import type { AuthUser } from "@/lib/auth/auth";
 import { IntegrationsSettings } from "@/components/settings/IntegrationsSettings";
+import { useOrganization, useUpdateOrganization } from "@/lib/hooks/useOrganization";
 
 export default function SettingsPage() {
   const user = useAuthStore((s) => s.user);
@@ -14,6 +16,16 @@ export default function SettingsPage() {
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [email] = useState(user?.email ?? "");
   const [orgName, setOrgName] = useState("");
+  // The organisation's real name: the field used to start empty with an
+  // "Acme Corp" placeholder, which read like seeded data.
+  const orgQuery = useOrganization();
+  const updateOrg = useUpdateOrganization();
+  const orgLoaded = !orgQuery.isLoading;
+  const canEditOrg = user?.role === "owner" || user?.role === "admin";
+  const hideAdmin = Boolean(orgQuery.data?.settings?.hide_admin_agents);
+  useEffect(() => {
+    if (orgQuery.data?.name) setOrgName((n) => n || orgQuery.data.name);
+  }, [orgQuery.data?.name]);
 
   // Avatar display: prefer live state over the store value so an upload is
   // reflected immediately without a page reload.
@@ -137,13 +149,12 @@ export default function SettingsPage() {
   const avatarInitial = fullName ? fullName.charAt(0).toUpperCase() : "?";
 
   return (
-    <div className="mx-auto max-w-2xl space-y-10">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Manage your profile, organisation and integrations.
-        </p>
-      </div>
+    <PageLayout
+      title="Settings"
+      description="Manage your profile, organisation and integrations."
+      width="readable"
+      className="space-y-10"
+    >
 
       {/* ------------------------------------------------------------------ */}
       {/* User profile section                                                */}
@@ -247,7 +258,9 @@ export default function SettingsPage() {
       <section className="rounded-xl border border-border bg-card p-6">
         <h2 className="text-base font-semibold">Organisation</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Update your organisation&apos;s display name.
+          {canEditOrg
+            ? "Update your organisation's display name."
+            : "Your organisation's name. An owner or admin can change it."}
         </p>
 
         <form onSubmit={handleOrgSubmit} className="mt-6 space-y-5">
@@ -260,22 +273,48 @@ export default function SettingsPage() {
               type="text"
               value={orgName}
               onChange={(e) => setOrgName(e.target.value)}
-              placeholder="Acme Corp"
+              readOnly={!canEditOrg}
+              placeholder={orgLoaded ? "Your organisation's name" : "Loading…"}
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
           <button
             type="submit"
-            disabled={orgSaving || !orgName.trim()}
+            disabled={orgSaving || !orgName.trim() || !canEditOrg}
             className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {orgSaving ? "Saving..." : "Save Organisation"}
           </button>
         </form>
+
+        <label className="mt-6 flex items-start gap-3 border-t border-border pt-5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={!hideAdmin}
+            disabled={!canEditOrg || updateOrg.isPending || !orgQuery.data}
+            onChange={(e) =>
+              updateOrg.mutate(
+                { settings: { ...(orgQuery.data?.settings ?? { hide_admin_agents: false }), hide_admin_agents: !e.target.checked } },
+                {
+                  onSuccess: () => toast.success(e.target.checked ? "Admin & infra agents shown." : "Admin & infra agents hidden."),
+                  onError: () => toast.error("Couldn't save that setting."),
+                }
+              )
+            }
+          />
+          <span>
+            <span className="font-medium">Show Admin &amp; infra agents</span>
+            <span className="block text-muted-foreground">
+              Linux Patch, Secrets Rotation, AB Testing and WAF Lab, for teams that run their own servers. Turn off to
+              keep them off the Agents page.
+            </span>
+          </span>
+        </label>
       </section>
 
       <IntegrationsSettings />
-    </div>
+    </PageLayout>
   );
 }

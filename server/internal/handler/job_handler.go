@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -72,6 +73,14 @@ func (h *JobHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Statuses = append(f.Statuses, s)
 	}
+	if v := strings.TrimSpace(q.Get("agent_id")); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			RespondError(w, http.StatusBadRequest, "agent_id must be an agent's id.")
+			return
+		}
+		f.AgentID = &id
+	}
 	var err error
 	if f.From, err = parseDay(q.Get("from"), false); err != nil {
 		RespondError(w, http.StatusBadRequest, "from must be a date (YYYY-MM-DD) or a time.")
@@ -89,6 +98,57 @@ func (h *JobHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	RespondJSON(w, http.StatusOK, page)
+}
+
+// Throughput handles GET /jobs/throughput?days=7&tz=Europe/London[&scope=all]:
+// jobs finished per day, a zero for every quiet day. Same scope as List.
+func (h *JobHandler) Throughput(w http.ResponseWriter, r *http.Request) {
+	c, ok := jobCaller(r)
+	if !ok {
+		RespondError(w, http.StatusUnauthorized, "Sign in again.")
+		return
+	}
+	q := r.URL.Query()
+	days := 7
+	if v := q.Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > jobs.MaxThroughputDays {
+			RespondError(w, http.StatusBadRequest, fmt.Sprintf("days must be 1 to %d.", jobs.MaxThroughputDays))
+			return
+		}
+		days = n
+	}
+	loc := time.UTC
+	if tz := strings.TrimSpace(q.Get("tz")); tz != "" {
+		l, err := time.LoadLocation(tz)
+		if err != nil {
+			RespondError(w, http.StatusBadRequest, "tz must be an IANA time zone, such as Europe/London.")
+			return
+		}
+		loc = l
+	}
+	out, err := h.svc.Throughput(r.Context(), c, q.Get("scope") == "all", days, loc, time.Now())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	RespondJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+// UsageByAgent serves GET /jobs/agents: per agent, when it last ran and how
+// often, from the jobs table (?scope=all for an admin's whole org).
+func (h *JobHandler) UsageByAgent(w http.ResponseWriter, r *http.Request) {
+	c, ok := jobCaller(r)
+	if !ok {
+		RespondError(w, http.StatusUnauthorized, "Sign in again.")
+		return
+	}
+	out, err := h.svc.UsageByAgent(r.Context(), c, r.URL.Query().Get("scope") == "all")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	RespondJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
 // parseDay reads a date or an RFC 3339 time. A bare date as an upper bound

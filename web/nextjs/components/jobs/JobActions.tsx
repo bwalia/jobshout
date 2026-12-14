@@ -19,14 +19,14 @@ const ACTIONS: Record<JobAction, { label: string; icon: ReactNode; danger?: bool
 
 const CONFIRM: Partial<Record<JobAction, { title: string; body: string; cta: string }>> = {
   stop: {
-    title: "Stop this task?",
+    title: "Stop this job?",
     body: "It stops now and can't carry on from where it was. Are you sure? This can't be undone.",
-    cta: "Stop task",
+    cta: "Stop job",
   },
   delete: {
-    title: "Delete this task?",
-    body: "It is removed from your Tasks list. If it is still working it is stopped first. Are you sure? This can't be undone.",
-    cta: "Delete task",
+    title: "Delete this job?",
+    body: "It is removed from your Jobs list. If it is still working it is stopped first. Are you sure? This can't be undone.",
+    cta: "Delete job",
   },
 };
 

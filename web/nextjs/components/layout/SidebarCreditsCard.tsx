@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils/cn";
 export function SidebarCreditsCard() {
   const credits = useCredits();
   if (!credits) return null;
-  const { meter, planName, resetAt } = credits;
+  const { meter, planName, resetAt, over: overBy, enforced } = credits;
   const over = meter.used > meter.limit;
   const full = meter.used >= meter.limit;
   const pct = Math.min(100, Math.round((meter.used / Math.max(1, meter.limit)) * 100));
@@ -44,7 +44,10 @@ export function SidebarCreditsCard() {
         />
       </div>
       <p className="mt-1.5 flex justify-between gap-2 text-2xs leading-4 text-muted-foreground">
-        <span className="truncate">{planName} plan{over ? " · over limit" : ""}</span>
+        <span className="truncate" title={over && !enforced ? "Limits aren't enforced during the preview" : undefined}>
+          {planName} plan
+          {over ? ` · ${overBy.toLocaleString()} over${enforced ? "" : " (not enforced)"}` : ""}
+        </span>
         {reset && <span className="shrink-0">Resets {reset}</span>}
       </p>
     </Link>

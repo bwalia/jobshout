@@ -86,6 +86,15 @@ export interface JobFilters {
   page?: number;
   limit?: number;
   scope?: "all" | "";
+  /** Only jobs this agent ran (the Runs page's agent filter). */
+  agent_id?: string;
+}
+
+/** One day of the Runs throughput chart: jobs that finished that day. */
+export interface JobDayCount {
+  day: string; // YYYY-MM-DD
+  completed: number;
+  failed: number;
 }
 
 export interface BulkResult {

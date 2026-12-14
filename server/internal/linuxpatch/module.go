@@ -117,7 +117,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		Status:       "active",
 		EngineType:   model.EngineGoNative,
 		EngineConfig: map[string]any{},
-		Metadata:     map[string]any{model.MetadataKeyBuiltin: model.BuiltinLinuxPatch},
+		Metadata:     map[string]any{model.MetadataKeyBuiltin: model.BuiltinLinuxPatch, model.MetadataKeyCategory: model.CategoryAdminInfra},
 	}
 }
 

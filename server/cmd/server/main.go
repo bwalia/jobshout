@@ -1362,6 +1362,7 @@ func main() {
 	projectHandler := handler.NewProjectHandler(projectSvc)
 	taskHandler := handler.NewTaskHandler(taskSvc, launchSvc)
 	taskControlHandler := handler.NewTaskControlHandler(taskSvc, projectRepo, taskRunSvc, auditRepo, logger)
+	taskControlHandler.SetJobs(jobsKit.svc)
 	taskHandler.SetControls(taskControlHandler)
 	// Every specialist in the registry (filled above) and the generic agent
 	// run get a driver, so their jobs can be stopped, paused and retried.
@@ -1371,7 +1372,7 @@ func main() {
 	agentSchemaHandler := handler.NewAgentSchemaHandler()
 	taskRunHandler := handler.NewTaskRunHandler(taskRunSvc)
 	orgHandler := handler.NewOrganizationHandler(orgRepo)
-	marketplaceHandler := handler.NewMarketplaceHandler(pool, logger)
+	marketplaceHandler := handler.NewMarketplaceHandler(pool, agentSvc, logger)
 	knowledgeHandler := handler.NewKnowledgeHandler(pool, knowledgeIngestSvc, logger)
 	// Property PA: install/upgrade the Seller PA and Manager PA agents per org.
 	propertyPAHandler := handler.NewPropertyPAHandler(&propertypa.Installer{
@@ -1392,6 +1393,7 @@ func main() {
 	pluginHandler := handler.NewPluginHandler(pluginSvc)
 	streamHandler := handler.NewStreamHandler(bridgeClient, logger)
 	llmProviderHandler := handler.NewLLMProviderHandler(llmProviderRepo, llmRouter, cfg.AutoModelSelection)
+	llmProviderHandler.SetInternalModels(cfg.LLMInternalModels)
 	modelAccessHandler := handler.NewModelAccessHandler(accessSvc, modelAccessRepo,
 		billing.NewStripe(cfg.StripeSecretKey, cfg.StripeWebhookSecret, billing.ParsePrices(cfg.StripePrices)),
 		keyTester(cfg), cfg.FrontendBaseURL, logger).
@@ -1638,6 +1640,8 @@ func main() {
 			r.Route("/jobs", func(r chi.Router) {
 				r.Get("/", jobHandler.List)
 				r.Get("/summary", jobHandler.Summary)
+				r.Get("/throughput", jobHandler.Throughput)
+				r.Get("/agents", jobHandler.UsageByAgent)
 				r.Post("/bulk", jobHandler.Bulk)
 				r.Post("/clear-completed", jobHandler.ClearCompleted)
 				r.Route("/{jobID}", func(r chi.Router) {
@@ -1666,6 +1670,9 @@ func main() {
 					r.Post("/pause", taskControlHandler.Pause)
 					r.Post("/resume", taskControlHandler.Resume)
 					r.Post("/stop", taskControlHandler.Stop)
+					// A stalled card: run its agent again, or send it back to todo.
+					r.Post("/retry", taskControlHandler.Retry)
+					r.Post("/cancel", taskControlHandler.Cancel)
 					r.Patch("/transition", taskHandler.Transition)
 					r.Put("/position", taskHandler.Reorder)
 					r.Get("/comments", taskHandler.ListComments)

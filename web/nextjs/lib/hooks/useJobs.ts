@@ -113,17 +113,17 @@ export function optimisticJob(job: Job, action: JobAction): Job {
 const DONE: Record<JobAction, string> = {
   pause: "Pausing — it stops at its next step and saves its progress.",
   resume: "Resumed from where it paused.",
-  stop: "Task stopped.",
+  stop: "Job stopped.",
   retry: "Started again.",
-  delete: "Task deleted.",
+  delete: "Job deleted.",
 };
 
 const FAILED: Record<JobAction, string> = {
-  pause: "Couldn't pause the task",
-  resume: "Couldn't resume the task",
-  stop: "Couldn't stop the task",
-  retry: "Couldn't retry the task",
-  delete: "Couldn't delete the task",
+  pause: "Couldn't pause the job",
+  resume: "Couldn't resume the job",
+  stop: "Couldn't stop the job",
+  retry: "Couldn't retry the job",
+  delete: "Couldn't delete the job",
 };
 
 type Snapshot = [QueryKey, unknown][];
@@ -225,7 +225,7 @@ export function useJobActions() {
     },
     onSuccess: (res, { ids, action }) => {
       const verb = { pause: "Pausing", resume: "Resumed", stop: "Stopped", delete: "Deleted" }[action];
-      if (res.failed === 0) toast.success(`${verb} ${res.succeeded} ${res.succeeded === 1 ? "task" : "tasks"}.`);
+      if (res.failed === 0) toast.success(`${verb} ${res.succeeded} ${res.succeeded === 1 ? "job" : "jobs"}.`);
       else
         toast.warning(
           `${verb} ${res.succeeded} of ${ids.length}. ${res.failed} couldn't be changed — they may have finished already.`
@@ -244,9 +244,9 @@ export function useJobActions() {
     },
     onError: (err, _v, snap) => {
       restore(snap as Snapshot);
-      toast.error(`Couldn't clear completed tasks: ${apiErrorMessage(err, "please try again")}`);
+      toast.error(`Couldn't clear completed jobs: ${apiErrorMessage(err, "please try again")}`);
     },
-    onSuccess: (res) => toast.success(`Cleared ${res.deleted} completed ${res.deleted === 1 ? "task" : "tasks"}.`),
+    onSuccess: (res) => toast.success(`Cleared ${res.deleted} completed ${res.deleted === 1 ? "job" : "jobs"}.`),
     onSettled: refresh,
   });
 

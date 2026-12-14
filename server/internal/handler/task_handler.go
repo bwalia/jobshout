@@ -149,7 +149,7 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
 	status := r.URL.Query().Get("status")
 	switch status {
-	case "", "backlog", "todo", "in_progress", "review", "done":
+	case "", "backlog", "todo", "in_progress", "stalled", "review", "done":
 	default:
 		RespondError(w, http.StatusBadRequest, "invalid status")
 		return

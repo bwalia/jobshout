@@ -205,7 +205,7 @@ func (s *taskService) Update(ctx context.Context, id uuid.UUID, req model.Update
 		nextStatus = strings.TrimSpace(*req.Status)
 		if nextStatus != "" {
 			switch nextStatus {
-			case "backlog", "todo", "in_progress", "review", "done":
+			case "backlog", "todo", "in_progress", "stalled", "review", "done":
 			default:
 				return nil, ErrInvalidTaskStatus
 			}

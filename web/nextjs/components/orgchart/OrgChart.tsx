@@ -13,6 +13,7 @@ import ReactFlow, {
   type EdgeChange,
   type Node,
   type NodeTypes,
+  type ReactFlowInstance,
 } from "reactflow";
 import "reactflow/dist/style.css";
 import { useRouter } from "next/navigation";
@@ -91,6 +92,7 @@ export function OrgChart({ agents: _agents }: OrgChartProps) {
     [initialNodes, initialEdges]
   );
   const appliedSignature = useRef(chartSignature);
+  const flow = useRef<ReactFlowInstance | null>(null);
   // A refetch while edits are pending (an agent's status changed, say) must
   // not wipe them; it is applied once they are saved.
   useEffect(() => {
@@ -98,6 +100,8 @@ export function OrgChart({ agents: _agents }: OrgChartProps) {
     appliedSignature.current = chartSignature;
     setNodes(initialNodes);
     setEdges(initialEdges);
+    // fitView on <ReactFlow> only acts on mount, before the agents load.
+    requestAnimationFrame(() => flow.current?.fitView({ padding: 0.2 }));
   }, [dirty, chartSignature, initialNodes, initialEdges, setNodes, setEdges]);
 
   // Called when the user drags a connection between two Handles
@@ -171,7 +175,9 @@ export function OrgChart({ agents: _agents }: OrgChartProps) {
         <button
           type="button"
           onClick={handleSave}
-          disabled={isSaving}
+          // Nothing to save until a reporting line changes.
+          disabled={isSaving || !dirty}
+          title={!dirty && !isSaving ? "No unsaved changes" : undefined}
           className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
         >
           {isSaving ? (
@@ -217,6 +223,9 @@ export function OrgChart({ agents: _agents }: OrgChartProps) {
         onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
         deleteKeyCode="Delete"
+        onInit={(instance) => {
+          flow.current = instance;
+        }}
         fitView
         fitViewOptions={{ padding: 0.2 }}
         className="rounded-xl"

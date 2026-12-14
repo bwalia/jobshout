@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -132,9 +133,9 @@ export function CourseViewer({ runId }: { runId: string }) {
       {run.status === "paused" ? (
         <p className="rounded-md border border-border bg-secondary/40 p-3 text-sm text-muted-foreground">
           Paused. Research, the outline and finished chapters are kept.{" "}
-          <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+          <Link href="/panel/tasks?status=paused" className="text-primary hover:underline">
             Resume it from Tasks
-          </a>
+          </Link>
           .
         </p>
       ) : null}

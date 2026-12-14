@@ -70,7 +70,7 @@ export function JobDetailsPanel({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="text-base font-semibold leading-snug">{job?.title ?? "Task"}</Dialog.Title>
+              <Dialog.Title className="text-base font-semibold leading-snug">{job?.title ?? "Job"}</Dialog.Title>
               {job && (
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   From: {job.source || "JobShout"} · {jobTiming(job)}
@@ -86,7 +86,7 @@ export function JobDetailsPanel({
           </div>
 
           <div className="flex-1 space-y-5 overflow-y-auto p-4">
-            {!job && isError && <p className="text-sm text-muted-foreground">This task no longer exists.</p>}
+            {!job && isError && <p className="text-sm text-muted-foreground">This job no longer exists.</p>}
             {!job && !isError && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading…

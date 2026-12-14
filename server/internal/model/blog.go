@@ -313,6 +313,11 @@ type BlogRunArticle struct {
 	// ReferenceCount surfaces how well-sourced an article is without loading
 	// its references, so a thinly-sourced piece is visible in the list.
 	ReferenceCount int `json:"reference_count"`
+	// Excerpt and CoverImageURL are filled in when runs are listed (from
+	// blog_articles), so a list card can show the opening and the cover
+	// without loading every body. They aren't stored on the run.
+	Excerpt       string `json:"excerpt,omitempty"`
+	CoverImageURL string `json:"cover_image_url,omitempty"`
 }
 
 // BlogReference is one source an article was written from, carried alongside

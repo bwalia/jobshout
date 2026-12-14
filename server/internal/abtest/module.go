@@ -131,7 +131,7 @@ func schema() agentschema.Schema {
 
 // Seed creates the builtin agent row for a new organisation.
 func Seed(orgID uuid.UUID) *model.Agent {
-	desc := "Manages wslproxy weighted and canary traffic splits (A/B testing). Drives update_traffic_split / promote / rollback over MCP and observes live assignment — replacement for the standalone abtesting.fictionally.org control UI."
+	desc := "Manages weighted and canary traffic splits for A/B tests: change the weights, promote or roll back a variant, and watch live assignment."
 	prompt := "You are the AB Testing Agent. Prefer agent_execute with actions list, set_weights, promote, rollback, or observe. Use wslproxy MCP for live weight changes. Never invent live traffic counts when demo mode is active — say so."
 	return &model.Agent{
 		ID:           uuid.New(),
@@ -143,7 +143,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		Status:       "active",
 		EngineType:   model.EngineGoNative,
 		EngineConfig: map[string]any{},
-		Metadata:     map[string]any{model.MetadataKeyBuiltin: model.BuiltinABTesting},
+		Metadata:     map[string]any{model.MetadataKeyBuiltin: model.BuiltinABTesting, model.MetadataKeyCategory: model.CategoryAdminInfra},
 	}
 }
 

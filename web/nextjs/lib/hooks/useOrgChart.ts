@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNodes, useEdges } from "reactflow";
 import { toast } from "sonner";
 import { updateOrgChart, type OrgChartEntry } from "@/lib/api/organizations";
-import { useAgents } from "@/lib/hooks/useAgents";
+import { useAllAgents } from "@/lib/hooks/useAgents";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { applyDagreLayout } from "@/lib/utils/org-chart-layout";
 import type { Agent } from "@/lib/types/agent";
@@ -83,8 +83,8 @@ export function useOrgChart() {
   const queryClient = useQueryClient();
 
   // Fetch agents list via the existing useAgents hook
-  const { data, isLoading, isError } = useAgents();
-  const agents = data?.data ?? [];
+  const { data, isLoading, isError } = useAllAgents();
+  const agents = useMemo(() => data?.data ?? [], [data]);
 
   // Derive the initial React Flow elements from the agents data
   const initialElements = useMemo(

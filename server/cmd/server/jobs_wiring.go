@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/boardsync"
 	"github.com/jobshout/server/internal/config"
 	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/repository"
@@ -35,6 +36,14 @@ func setupJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, logg
 	rec := jobs.NewReconciler(k.repo, logger.Named("jobs"), 4*time.Second, cfg.JobsStaleAfter)
 	rec.OrphanAfter = cfg.JobsOrphanAfter
 	go rec.Run(ctx)
+	// Board cards follow their jobs: done, stalled or back to todo.
+	sync := &boardsync.Sweeper{
+		Store:      repository.NewBoardSyncRepository(pool),
+		StaleAfter: cfg.TaskStaleAfter,
+		Interval:   time.Minute,
+		Logger:     logger.Named("boardsync"),
+	}
+	go sync.Run(ctx)
 	return k
 }
 

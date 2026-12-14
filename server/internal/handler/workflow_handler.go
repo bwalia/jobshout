@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -117,6 +118,10 @@ func (h *WorkflowHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wf, err := h.svc.Update(r.Context(), id, req)
+	if errors.Is(err, service.ErrWorkflowNoSteps) {
+		RespondError(w, http.StatusUnprocessableEntity, "This workflow has no steps yet. Add at least one step before making it active.")
+		return
+	}
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, "failed to update workflow: "+err.Error())
 		return
@@ -164,6 +169,10 @@ func (h *WorkflowHandler) ExecuteWorkflow(w http.ResponseWriter, r *http.Request
 	}
 
 	run, err := h.svc.Execute(r.Context(), wfID, orgID, userID, req)
+	if errors.Is(err, service.ErrWorkflowNoSteps) {
+		RespondError(w, http.StatusUnprocessableEntity, "This workflow has no steps yet. Add at least one step, then run it.")
+		return
+	}
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, "failed to start workflow: "+err.Error())
 		return

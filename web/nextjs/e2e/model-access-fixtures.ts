@@ -36,7 +36,19 @@ const MODELS = {
     { provider: "claude", is_default: false, source: "static", models: [m("claude-opus-5-5"), m("claude-sonnet-5-5")] },
     { provider: "openai", is_default: false, source: "static", models: [m("gpt-5.5")] },
     { provider: "bedrock", is_default: false, source: "configured", models: [m("eu.anthropic.claude-haiku-4-5-20251001-v1:0")] },
-    { provider: "ollama", is_default: true, source: "discovered", models: [m("qwen3-coder:30b")] },
+    {
+      provider: "ollama",
+      is_default: true,
+      source: "discovered",
+      // Only the first is a chat model: an embedder, an agent's own tag and
+      // a raw registry path must not reach a chat picker.
+      models: [
+        m("qwen3-coder:30b"),
+        { ...m("nomic-embed-text:latest"), capabilities: ["embedding"] },
+        { ...m("careerops:32k"), internal: true },
+        m("hf.co/unsloth/Some-Model-GGUF:Q4_K_M"),
+      ],
+    },
   ],
 };
 
@@ -62,6 +74,12 @@ export async function mockApi(page: Page, w: World) {
     json(r, r.request().method() === "GET" ? { data: [], total: 0, page: 1, per_page: 20, total_pages: 0 } : {})
   );
   await page.route("**/api/v1/metrics/task-completion**", (r) => json(r, []));
+  // Launch schemas are a plain list (GET /agent-schemas).
+  await page.route(/\/api\/v1\/agent-schemas(\?|$)/, (r) => json(r, []));
+  // The Jobs list (menu count, toasts) always carries counts.
+  await page.route(/\/api\/v1\/jobs(\?|$)/, (r) =>
+    json(r, { data: [], total: 0, counts: { running: 0, pending: 0, paused: 0, completed: 0, failed: 0, stopped: 0 } })
+  );
   await page.route("**/api/v1/agents/board**", (r) => json(r, []));
   await page.route("**/api/v1/metrics/summary**", (r) =>
     json(r, { total_tasks: 0, tasks_completed: 0, total_projects: 0, total_agents: 0, active_agents: 0 })

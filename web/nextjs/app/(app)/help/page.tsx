@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLayout } from "@/components/layout/PageLayout";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
@@ -91,14 +92,12 @@ export default function HelpPage() {
   }, []);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-10 p-6">
-      <header>
-        <h1>Help</h1>
-        <p className="mt-2 text-base text-muted-foreground">
-          JobShout gives your work to AI helpers, called agents, and shows you
-          how each job is going. Here is how to do the common things.
-        </p>
-      </header>
+    <PageLayout
+      title="Help"
+      description="JobShout gives your work to AI helpers, called agents, and shows you how each job is going. Here is how to do the common things."
+      width="readable"
+      className="space-y-10"
+    >
 
       <section aria-labelledby="comfort" className="rounded-xl border border-border bg-card p-5">
         <h2 id="comfort" className="text-xl">Make it easier to read</h2>
@@ -216,6 +215,6 @@ export default function HelpPage() {
           </li>
         </ul>
       </section>
-    </div>
+    </PageLayout>
   );
 }

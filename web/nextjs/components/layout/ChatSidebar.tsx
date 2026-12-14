@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -69,13 +69,13 @@ function NavLink({
   const Icon = item.icon;
   const failed = (failures ?? 0) > 0;
   const shown = failed ? failures! : count;
-  // The number is described, not named, so the link stays "Tasks" for
+  // The number is described, not named, so the link stays "Jobs" for
   // screen readers and tests alike.
   const descId = `nav-count-${item.id}`;
   const description = failed
     ? `${failures} failed`
     : count !== undefined
-      ? `${count.toLocaleString()}${item.count === "runs-running" ? " running" : ""}`
+      ? `${count.toLocaleString()}${item.count === "jobs-running" ? " running" : ""}`
       : undefined;
   return (
     <Link
@@ -169,6 +169,34 @@ function SidebarBody({
   const activeItem = activeNavItem(pathname);
   const activePanel = panelFromPath(pathname);
 
+  // Every section is on every page, but the menu scrolls between the search
+  // and the pinned bottom items: on a laptop the Agents and Automation
+  // sections sit below the fold. Keep the current page's item in view, and
+  // fade the edge that has more items past it so the rest is discoverable.
+  const navRef = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  const measure = () => {
+    const el = navRef.current;
+    if (!el) return;
+    const above = el.scrollTop > 4;
+    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 4;
+    setMore((m) => (m.above === above && m.below === below ? m : { above, below }));
+  };
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    // Also when the menu changes height (the credits card loads after it):
+    // the item that was in view can be pushed out.
+    const keepCurrent = () => {
+      el.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+      measure();
+    };
+    keepCurrent();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keepCurrent);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [pathname, collapsed, closed, sessions.length]);
+
   function markPanelNav(href: string) {
     rememberPanelTransition(activePanel, panelFromPath(href));
   }
@@ -189,7 +217,8 @@ function SidebarBody({
     <NavLink
       key={item.id}
       item={item}
-      active={activeItem?.id === item.id}
+      // In a chat, the chat itself (under Chats) is the current page.
+      active={activeItem?.id === item.id && !(item.id === "chat" && activeSession)}
       collapsed={collapsed}
       failures={item.badge ? badges[item.badge] : undefined}
       count={item.count ? counts[item.count] : undefined}
@@ -257,10 +286,13 @@ function SidebarBody({
         )}
       </div>
 
+      <div className="relative mt-1.5 flex min-h-0 flex-1 flex-col">
       <nav
+        ref={navRef}
+        onScroll={measure}
         aria-label="Main"
         className={cn(
-          "mt-1.5 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-2 scrollbar-thin",
+          "flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-2 scrollbar-thin",
           collapsed && "items-center"
         )}
       >
@@ -391,6 +423,17 @@ function SidebarBody({
           </div>
         )}
       </nav>
+        {more.above && (
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-sidebar to-transparent" />
+        )}
+        {more.below && (
+          <div
+            aria-hidden
+            data-testid="nav-more-below"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-sidebar to-transparent"
+          />
+        )}
+      </div>
 
       <div className={cn("flex shrink-0 flex-col gap-px border-t border-sidebar-border px-2 py-1.5", collapsed && "items-center")}>
         {NAV_BOTTOM.map(link)}

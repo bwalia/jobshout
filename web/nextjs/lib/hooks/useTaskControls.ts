@@ -20,6 +20,10 @@ function optimistic(task: Task, action: TaskControl): Task {
       return task.last_run_status
         ? { ...task, last_run_status: "stopped", last_run_control: null, controls: ["delete"] }
         : { ...task, status: "todo", controls: ["delete"] };
+    case "retry":
+      return { ...task, status: "in_progress", controls: ["delete"] };
+    case "cancel":
+      return { ...task, status: "todo", controls: ["delete"] };
     default:
       return task;
   }
@@ -30,6 +34,8 @@ const DONE: Record<TaskControl, string> = {
   resume: "Resumed from where it paused.",
   stop: "Task stopped.",
   delete: "Task deleted.",
+  retry: "Running the agent again.",
+  cancel: "Moved back to To do.",
 };
 
 const FAILED: Record<TaskControl, string> = {
@@ -37,6 +43,8 @@ const FAILED: Record<TaskControl, string> = {
   resume: "Couldn't resume the task",
   stop: "Couldn't stop the task",
   delete: "Couldn't delete the task",
+  retry: "Couldn't retry the task",
+  cancel: "Couldn't cancel the task",
 };
 
 type ListData = PaginatedResponse<Task>;

@@ -8,6 +8,7 @@ import { NeedsAttention } from "@/components/dashboard/NeedsAttention";
 import { AskAiCard } from "@/components/ai/AskAiCard";
 import { useRunFailures } from "@/lib/hooks/useRunFailures";
 import { useDashboardSummary } from "@/lib/hooks/useNavBadges";
+import { useJobsSummary } from "@/lib/hooks/useJobs";
 import { useAgents } from "@/lib/hooks/useAgents";
 import { useAllTasks, useTasks } from "@/lib/hooks/useTasks";
 import { useAuthStore } from "@/lib/store/auth-store";
@@ -28,6 +29,8 @@ export function DashboardPanel() {
   const user = useAuthStore((s) => s.user);
 
   const summaryQuery = useDashboardSummary();
+  const jobsQuery = useJobsSummary();
+  const jobCounts = jobsQuery.data?.counts;
   const { data: agentsResp, isLoading: agentsLoading } = useAgents({
     per_page: 100,
   });
@@ -95,15 +98,20 @@ export function DashboardPanel() {
         firstName={firstName}
         working={totalAgents !== undefined ? working : undefined}
         idle={totalAgents !== undefined ? Math.max(0, totalAgents - working) : undefined}
-        inProgress={summary?.tasks_in_progress}
-        done={summary?.tasks_completed}
+        running={jobsQuery.data?.running}
+        completed={jobCounts?.completed}
       />
 
       <AskAiCard />
 
       <NeedsAttention />
 
-      <HomeStatCards summary={summary} loading={summaryQuery.isLoading} working={working} />
+      <HomeStatCards
+        summary={summary}
+        jobs={jobCounts}
+        loading={summaryQuery.isLoading || jobsQuery.isLoading}
+        working={working}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <HomeCard
@@ -118,7 +126,7 @@ export function DashboardPanel() {
           <LiveActivity tasks={recentTasks} agentNames={agentNames} loading={tasksLoading} />
         </HomeCard>
 
-        <HomeCard title="Tasks by status">
+        <HomeCard title="Project tasks by status">
           {summaryQuery.isLoading ? (
             <Skeleton className="h-[200px]" />
           ) : (

@@ -17,7 +17,14 @@ type Store interface {
 	// Counts is the number of jobs per status in f, ignoring f.Statuses.
 	Counts(ctx context.Context, f Filter) (map[string]int, error)
 	Sources(ctx context.Context, s Scope) ([]string, error)
+	// FinishedPerDay counts jobs that completed or failed at or after from,
+	// per calendar day in loc. Days with none are absent; the service fills
+	// them in.
+	FinishedPerDay(ctx context.Context, s Scope, from time.Time, loc *time.Location) (map[string]DayCount, error)
 	Events(ctx context.Context, id uuid.UUID, limit int) ([]Event, error)
+	// UsageByAgent is, per agent with jobs in s, when it last ran and how
+	// many runs (and failures) it has. Deleted jobs still count as use.
+	UsageByAgent(ctx context.Context, s Scope) ([]AgentUse, error)
 
 	// Link records what runs the job once the feature knows it.
 	Link(ctx context.Context, id uuid.UUID, runKind string, runID *uuid.UUID, canPause bool) error

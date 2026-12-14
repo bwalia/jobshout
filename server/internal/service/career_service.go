@@ -123,9 +123,12 @@ func (s *careerService) EnsureCareerOps(ctx context.Context, orgID uuid.UUID) (*
 		return nil, err
 	}
 	if existing != nil {
-		if existing.Name != model.AgentNameCareerOps || existing.Role != "Career Agent" {
+		// A legacy agent (old name) is renamed and given the role; a current
+		// one whose role only repeats its name (the old default) gets the job
+		// title. A role someone wrote on the current agent is kept.
+		if existing.Name != model.AgentNameCareerOps || strings.EqualFold(existing.Role, model.AgentNameCareerOps) {
 			existing.Name = model.AgentNameCareerOps
-			existing.Role = "Career Agent"
+			existing.Role = model.AgentRoleCareerOps
 			if err := s.agentRepo.Update(ctx, existing); err != nil {
 				return nil, fmt.Errorf("career_svc: rename: %w", err)
 			}

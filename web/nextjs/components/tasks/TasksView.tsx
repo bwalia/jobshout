@@ -15,7 +15,7 @@ import { agentHref } from "@/lib/agents/links";
 import { useAgents } from "@/lib/hooks/useAgents";
 import { useProjects } from "@/lib/hooks/useProjects";
 import { useRunFailures } from "@/lib/hooks/useRunFailures";
-import { useAllTasks, useTask } from "@/lib/hooks/useTasks";
+import { useAllTasks, useTask, useTransitionTask } from "@/lib/hooks/useTasks";
 import { STATUS_DOT } from "@/lib/status-colors";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityLabel, statusLabel } from "@/lib/task-labels";
 import { taskResultHref } from "@/lib/run-links";
@@ -164,13 +164,41 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
       label: s.label,
       dot: STATUS_DOT[s.value],
       tasks: tasks.filter((t) => t.status === s.value),
-    }));
+    })).filter((col) => col.key !== "stalled" || col.tasks.length > 0); // Stalled shows only when something is
   }, [tasks, group, agentName, projectName]);
 
   // Drag-and-drop needs one project's board with nothing hidden from it.
   const dragBoard =
     layout === "board" && group === "status" && Boolean(projectFilter) &&
     !q && !agentFilter && !statusFilter && !priorityFilter && !failedOnly;
+
+  // Every other status board (all projects, or filtered) moves cards between
+  // columns too. Order within a column is per project, so a drop here only
+  // changes the status; the card shows in its new column at once.
+  const statusBoard = layout === "board" && group === "status" && !dragBoard;
+  const transition = useTransitionTask();
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [overColumn, setOverColumn] = useState<string | null>(null);
+  const [moved, setMoved] = useState<Record<string, string>>({});
+  const dropOn = (status: string) => {
+    const id = dragging;
+    setDragging(null);
+    setOverColumn(null);
+    const task = id ? tasks.find((t) => t.id === id) : undefined;
+    if (!task || (moved[task.id] ?? task.status) === status) return;
+    setMoved((m) => ({ ...m, [task.id]: status }));
+    transition.mutate(
+      { id: task.id, payload: { status: status as Task["status"] } },
+      {
+        onSuccess: () => toast.success(`Moved to ${statusLabel(status)}.`),
+        onSettled: () =>
+          setMoved((m) => {
+            const { [task.id]: _drop, ...rest } = m;
+            return rest;
+          }),
+      }
+    );
+  };
 
   const openTask = (t: Task) => {
     setSelected(t);
@@ -282,9 +310,8 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
         <p className="px-6 pt-2 text-xs text-muted-foreground">
           {filtered ? `${tasks.length} matching · ` : ""}
           <TaskCountLabel loaded={allTasks.length} total={tasksResp.total} />
-          {layout === "board" && group === "status" && !dragBoard && tasks.length > 0 && (
-            // Otherwise the board just refuses drags with no reason given.
-            <> · To drag cards between columns, choose one project{filtered ? " and clear the filters" : ""}.</>
+          {statusBoard && tasks.length > 0 && (
+            <> · Drag a card to change its status{projectFilter ? "" : "; choose one project to reorder cards"}.</>
           )}
         </p>
       )}
@@ -312,8 +339,35 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
           </div>
         ) : layout === "board" ? (
           <div className="flex h-full min-w-max gap-3">
-            {columns.map((col) => (
-              <section key={col.key} aria-label={col.label} className="flex w-72 shrink-0 flex-col rounded-lg border border-border bg-muted/30">
+            {(statusBoard
+              ? columns.map((col) => ({
+                  ...col,
+                  // Optimistic moves: a dropped card shows in its new column.
+                  tasks: [
+                    ...col.tasks.filter((t) => (moved[t.id] ?? t.status) === col.key),
+                    ...tasks.filter((t) => t.status !== col.key && moved[t.id] === col.key),
+                  ],
+                }))
+              : columns
+            ).map((col) => (
+              <section
+                key={col.key}
+                aria-label={col.label}
+                // Stalled is set by the system, never by a drop.
+                onDragOver={statusBoard && dragging && col.key !== "stalled" ? (e) => {
+                  e.preventDefault();
+                  setOverColumn(col.key);
+                } : undefined}
+                onDragLeave={statusBoard ? () => setOverColumn((c) => (c === col.key ? null : c)) : undefined}
+                onDrop={statusBoard && col.key !== "stalled" ? (e) => {
+                  e.preventDefault();
+                  dropOn(col.key);
+                } : undefined}
+                className={cn(
+                  "flex w-72 shrink-0 flex-col rounded-lg border border-border bg-muted/30",
+                  overColumn === col.key && "border-primary ring-1 ring-primary/40"
+                )}
+              >
                 <header className="flex items-center gap-2 border-b border-border px-3 py-2.5">
                   {col.dot && <span className={cn("h-2 w-2 rounded-full", col.dot)} />}
                   {col.href ? (
@@ -328,7 +382,25 @@ export function TasksView({ lockedProjectId }: { lockedProjectId?: string }) {
                     <li className="px-2 py-6 text-center text-xs text-muted-foreground">Empty</li>
                   ) : (
                     col.tasks.map((t) => (
-                      <li key={t.id} className={cn(failedTaskIds.has(t.id) && "rounded-lg ring-1 ring-destructive/50")}>
+                      <li
+                        key={t.id}
+                        data-task-id={t.id}
+                        draggable={statusBoard}
+                        onDragStart={statusBoard ? (e) => {
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", t.id);
+                          setDragging(t.id);
+                        } : undefined}
+                        onDragEnd={statusBoard ? () => {
+                          setDragging(null);
+                          setOverColumn(null);
+                        } : undefined}
+                        className={cn(
+                          failedTaskIds.has(t.id) && "rounded-lg ring-1 ring-destructive/50",
+                          statusBoard && "cursor-grab active:cursor-grabbing",
+                          dragging === t.id && "opacity-50"
+                        )}
+                      >
                         <TaskCardFace
                           task={t}
                           assigneeName={t.assigned_agent_id ? agentName.get(t.assigned_agent_id) : undefined}

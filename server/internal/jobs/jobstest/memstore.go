@@ -70,6 +70,12 @@ func (m *MemStore) match(j *Job, f Filter, withStatus bool) bool {
 	if f.Source != "" && j.Source != f.Source {
 		return false
 	}
+	if f.AgentID != nil && (j.AgentID == nil || *j.AgentID != *f.AgentID) {
+		return false
+	}
+	if f.BoardTaskID != nil && (j.BoardTaskID == nil || *j.BoardTaskID != *f.BoardTaskID) {
+		return false
+	}
 	if f.Search != "" && !strings.Contains(strings.ToLower(j.Title), strings.ToLower(f.Search)) {
 		return false
 	}
@@ -104,6 +110,59 @@ func (m *MemStore) Counts(_ context.Context, f Filter) (map[string]int, error) {
 }
 
 func (m *MemStore) Sources(context.Context, Scope) ([]string, error) { return []string{}, nil }
+
+func (m *MemStore) FinishedPerDay(_ context.Context, s Scope, from time.Time, loc *time.Location) (map[string]DayCount, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]DayCount{}
+	for _, j := range m.jobs {
+		if !m.match(j, Filter{Scope: s}, false) || j.CompletedAt == nil || j.CompletedAt.Before(from) {
+			continue
+		}
+		day := j.CompletedAt.In(loc).Format("2006-01-02")
+		d := out[day]
+		d.Day = day
+		switch j.Status {
+		case StatusCompleted:
+			d.Completed++
+		case StatusFailed:
+			d.Failed++
+		default:
+			continue
+		}
+		out[day] = d
+	}
+	return out, nil
+}
+
+func (m *MemStore) UsageByAgent(_ context.Context, s Scope) ([]AgentUse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	by := map[uuid.UUID]*AgentUse{}
+	for _, j := range m.jobs {
+		// Deleted jobs count: they were still runs.
+		if j.AgentID == nil || j.OrgID != s.OrgID || (s.UserID != nil && (j.UserID == nil || *j.UserID != *s.UserID)) {
+			continue
+		}
+		u := by[*j.AgentID]
+		if u == nil {
+			u = &AgentUse{AgentID: *j.AgentID}
+			by[*j.AgentID] = u
+		}
+		u.Runs++
+		if j.Status == StatusFailed {
+			u.Failed++
+		}
+		if j.CreatedAt.After(u.LastAt) {
+			u.LastAt, u.LastStatus = j.CreatedAt, j.Status
+		}
+	}
+	out := make([]AgentUse, 0, len(by))
+	for _, u := range by {
+		out = append(out, *u)
+	}
+	return out, nil
+}
 
 func (m *MemStore) Events(_ context.Context, id uuid.UUID, _ int) ([]Event, error) {
 	m.mu.Lock()

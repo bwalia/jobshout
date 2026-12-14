@@ -124,6 +124,17 @@ func jobScopeWhere(s jobs.Scope) *jobWhere {
 	return w
 }
 
+// jobScopeWhereWithDeleted is jobScopeWhere counting deleted jobs too: a
+// job someone cleared from the list was still a run.
+func jobScopeWhereWithDeleted(s jobs.Scope) *jobWhere {
+	w := &jobWhere{}
+	w.add("j.org_id = ?", s.OrgID)
+	if s.UserID != nil {
+		w.add("j.user_id = ?", *s.UserID)
+	}
+	return w
+}
+
 func jobFilterWhere(f jobs.Filter, withStatus bool) *jobWhere {
 	w := jobScopeWhere(f.Scope)
 	if withStatus && len(f.Statuses) > 0 {
@@ -138,6 +149,12 @@ func jobFilterWhere(f jobs.Filter, withStatus bool) *jobWhere {
 	if s := strings.TrimSpace(f.Search); s != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
 		w.add("(j.title ILIKE ? OR j.source ILIKE ? OR COALESCE(j.progress_message,'') ILIKE ?)", like, like, like)
+	}
+	if f.AgentID != nil {
+		w.add("j.agent_id = ?", *f.AgentID)
+	}
+	if f.BoardTaskID != nil {
+		w.add("j.board_task_id = ?", *f.BoardTaskID)
 	}
 	if f.From != nil {
 		w.add("j.created_at >= ?", *f.From)
@@ -203,6 +220,55 @@ func (r *JobRepository) Counts(ctx context.Context, f jobs.Filter) (map[string]i
 		total += n
 	}
 	out["all"] = total
+	return out, rows.Err()
+}
+
+func (r *JobRepository) FinishedPerDay(ctx context.Context, s jobs.Scope, from time.Time, loc *time.Location) (map[string]jobs.DayCount, error) {
+	w := jobScopeWhere(s)
+	w.add("j.status IN ('completed','failed')")
+	w.add("j.completed_at >= ?", from)
+	w.args = append(w.args, loc.String())
+	tz := fmt.Sprintf("$%d", len(w.args))
+	rows, err := r.pool.Query(ctx, `SELECT to_char((j.completed_at AT TIME ZONE `+tz+`)::date, 'YYYY-MM-DD') AS day,
+		    COUNT(*) FILTER (WHERE j.status = 'completed'),
+		    COUNT(*) FILTER (WHERE j.status = 'failed')
+		FROM jobs j WHERE `+w.sql()+` GROUP BY day`, w.args...)
+	if err != nil {
+		return nil, fmt.Errorf("job_repo: finished per day: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]jobs.DayCount{}
+	for rows.Next() {
+		var d jobs.DayCount
+		if err := rows.Scan(&d.Day, &d.Completed, &d.Failed); err != nil {
+			return nil, err
+		}
+		out[d.Day] = d
+	}
+	return out, rows.Err()
+}
+
+func (r *JobRepository) UsageByAgent(ctx context.Context, s jobs.Scope) ([]jobs.AgentUse, error) {
+	w := jobScopeWhereWithDeleted(s)
+	w.add("j.agent_id IS NOT NULL")
+	rows, err := r.pool.Query(ctx, `SELECT j.agent_id,
+		    MAX(j.created_at),
+		    (array_agg(j.status ORDER BY j.created_at DESC))[1],
+		    COUNT(*),
+		    COUNT(*) FILTER (WHERE j.status = 'failed')
+		FROM jobs j WHERE `+w.sql()+` GROUP BY j.agent_id`, w.args...)
+	if err != nil {
+		return nil, fmt.Errorf("job_repo: usage by agent: %w", err)
+	}
+	defer rows.Close()
+	out := []jobs.AgentUse{}
+	for rows.Next() {
+		var u jobs.AgentUse
+		if err := rows.Scan(&u.AgentID, &u.LastAt, &u.LastStatus, &u.Runs, &u.Failed); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
 	return out, rows.Err()
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLayout } from "@/components/layout/PageLayout";
 import { useState } from "react";
 import {
   useScheduledTasks,
@@ -10,7 +11,7 @@ import {
   useRunScheduledTaskOnce,
   resultHrefForRun,
 } from "@/lib/hooks/useScheduler";
-import { useAgents } from "@/lib/hooks/useAgents";
+import { useAllAgents } from "@/lib/hooks/useAgents";
 import { ModelPicker, type ModelSelection } from "@/components/agent/ModelPicker";
 import { useWorkflows } from "@/lib/hooks/useWorkflows";
 import { agentHref } from "@/lib/agents/links";
@@ -119,7 +120,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function SchedulerPage() {
   const { data: tasksResponse, isLoading } = useScheduledTasks();
-  const { data: agentsResponse } = useAgents();
+  const { data: agentsResponse } = useAllAgents();
   const { data: workflowsResponse } = useWorkflows({ per_page: 100 });
   const { data: agentCatalog } = useAgentSchemas();
   const createMutation = useCreateScheduledTask();
@@ -359,27 +360,24 @@ export default function SchedulerPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Schedules</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Schedule agent and workflow executions with cron, interval, or one-time triggers.
-          </p>
-        </div>
+    <PageLayout
+      title="Schedules"
+      description="Schedule agent and workflow executions with cron, interval, or one-time triggers."
+      actions={
         <button
           onClick={() => (showForm ? resetForm() : setShowForm(true))}
-          className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-9 items-center whitespace-nowrap rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          {showForm ? "Cancel" : "Schedule Task"}
+          {showForm ? "Cancel" : "New schedule"}
         </button>
-      </div>
+      }
+    >
 
       {/* Create form */}
       {showForm && (
         <section className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-base font-semibold">
-            {editingId ? "Edit schedule" : "New Scheduled Task"}
+            {editingId ? "Edit schedule" : "New schedule"}
           </h2>
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -669,7 +667,7 @@ export default function SchedulerPage() {
               )}
 
               <div className="space-y-2">
-                <label htmlFor="schedule-type" className="text-sm font-medium">Schedule Type</label>
+                <label htmlFor="schedule-type" className="text-sm font-medium">Repeats</label>
                 <select
                   id="schedule-type"
                   disabled={Boolean(editingId)}
@@ -841,7 +839,7 @@ export default function SchedulerPage() {
                   : "Save changes"
                 : createMutation.isPending
                   ? "Creating..."
-                  : "Create Scheduled Task"}
+                  : "Create schedule"}
             </button>
           </form>
         </section>
@@ -854,9 +852,9 @@ export default function SchedulerPage() {
         </div>
       ) : tasks.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-12 text-center">
-          <p className="text-sm text-muted-foreground">No scheduled tasks yet.</p>
+          <p className="text-sm text-muted-foreground">No schedules yet.</p>
           <button type="button" onClick={() => setShowForm(true)} className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
-            Schedule a task
+            New schedule
           </button>
         </div>
       ) : (
@@ -995,7 +993,7 @@ export default function SchedulerPage() {
                   </button>
                   <button
                     onClick={() => {
-                      if (confirm("Delete this scheduled task?")) {
+                      if (confirm("Delete this schedule?")) {
                         deleteMutation.mutate(task.id);
                       }
                     }}
@@ -1009,7 +1007,7 @@ export default function SchedulerPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageLayout>
   );
 }
 

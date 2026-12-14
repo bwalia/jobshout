@@ -8,6 +8,8 @@ import {
   Archive,
   CheckCircle2,
   Clock,
+  ChevronDown,
+  Clapperboard,
   ImageIcon,
   Newspaper,
   Plus,
@@ -20,8 +22,13 @@ import { resolveStoredImageSrc } from "@/lib/api/images";
 import {
   artifactsFromBlogRuns,
   artifactsFromImages,
+  artifactsFromVideoRuns,
   sortArtifacts,
 } from "@/lib/artifacts";
+import { useAllAgents } from "@/lib/hooks/useAgents";
+import { useVideoRuns } from "@/lib/hooks/useVideoRuns";
+import { useUiStore } from "@/lib/store/ui-store";
+import { agentHref } from "@/lib/agents/links";
 import { useBlogRuns } from "@/lib/hooks/useBlog";
 import { useGeneratedImages } from "@/lib/hooks/useImages";
 import {
@@ -97,7 +104,7 @@ function KindBadge({ kind }: { kind: ArtifactItem["kind"] }) {
 function ArtifactCard({ item }: { item: ArtifactItem }) {
   const inner = (
     <>
-      {item.kind === "image" && (
+      {(item.kind === "image" || item.imageUrl) && (
         <div className="mb-3 overflow-hidden rounded-lg bg-muted">
           {item.imageUrl ? (
             <StoredImage
@@ -125,6 +132,9 @@ function ArtifactCard({ item }: { item: ArtifactItem }) {
           {item.subtitle}
         </p>
       )}
+      {item.excerpt && (
+        <p className="mt-2 line-clamp-3 text-sm text-foreground/80">{item.excerpt}</p>
+      )}
       {item.status === "running" && item.meta && (
         <p className="mt-3 flex items-center gap-2 rounded bg-muted/60 px-2 py-1.5 text-2xs text-foreground/80">
           <SignalDot status="live" size="sm" />
@@ -133,7 +143,7 @@ function ArtifactCard({ item }: { item: ArtifactItem }) {
       )}
       <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-2xs text-muted-foreground">
         <span className="truncate">
-          {item.status === "running" ? null : item.meta}
+          {[item.agentName, item.status === "running" ? null : item.meta].filter(Boolean).join(" · ")}
         </span>
         {item.createdAt && (
           <time dateTime={item.createdAt}>
@@ -196,13 +206,29 @@ export function ArtifactsPanel() {
 
   const blogs = useBlogRuns({ per_page: 50 });
   const images = useGeneratedImages(50);
+  const videos = useVideoRuns();
+  const { data: agentsPage } = useAllAgents();
+  const openRunDialog = useUiStore((s) => s.openRunDialog);
+
+  // Who made what: agent names by id, and the specialists by builtin, so a
+  // video opens in its Workspace and "New output" can start the right one.
+  const agents = useMemo(() => agentsPage?.data ?? [], [agentsPage]);
+  const builtinAgent = (b: string) => agents.find((a) => a.metadata?.builtin === b);
 
   const items = useMemo(() => {
-    const articleItems = artifactsFromBlogRuns(blogs.data?.data ?? []);
+    const names = new Map(agents.map((a) => [a.id, a.name]));
+    const nameOf = (id: string | null | undefined) => (id ? names.get(id) : undefined);
+    const videoAgent = agents.find((a) => a.metadata?.builtin === "video_producer");
+    const workspaceOf = (id?: string) => {
+      const a = id ?? videoAgent?.id;
+      return a ? agentHref(a, "workspace") : undefined;
+    };
+    const articleItems = artifactsFromBlogRuns(blogs.data?.data ?? [], nameOf);
+    const videoItems = videos.isError ? [] : artifactsFromVideoRuns(videos.data ?? [], nameOf, workspaceOf);
     const imageItems = images.isError
       ? []
       : artifactsFromImages(images.data ?? [], blogs.data?.data ?? []);
-    const merged = sortArtifacts([...articleItems, ...imageItems]);
+    const merged = sortArtifacts([...articleItems, ...imageItems, ...videoItems]);
     const byKind =
       filter === "all" ? merged : merged.filter((item) => item.kind === filter);
     const q = searchQuery.trim().toLowerCase();
@@ -212,9 +238,12 @@ export function ArtifactsPanel() {
         .filter(Boolean)
         .some((field) => field!.toLowerCase().includes(q))
     );
-  }, [blogs.data, images.data, images.isError, filter, searchQuery]);
+  }, [blogs.data, images.data, images.isError, videos.data, videos.isError, agents, filter, searchQuery]);
 
-  const loading = blogs.isLoading || (filter !== "article" && images.isLoading);
+  const loading =
+    blogs.isLoading ||
+    ((filter === "all" || filter === "image") && images.isLoading) ||
+    ((filter === "all" || filter === "video") && videos.isLoading);
 
   function setFilter(next: ArtifactFilter) {
     const params = new URLSearchParams(searchParams.toString());
@@ -235,14 +264,34 @@ export function ArtifactsPanel() {
             Articles and other work agents have produced. Open one to review it.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsCreateOpen(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          Write articles
-        </button>
+        {/* One way to make any output: an article, an image or a video. */}
+        <details className="relative shrink-0">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 [&::-webkit-details-marker]:hidden">
+            <Plus className="h-4 w-4" aria-hidden />
+            New output
+            <ChevronDown className="h-3.5 w-3.5 opacity-80" aria-hidden />
+          </summary>
+          <div role="menu" className="absolute right-0 z-20 mt-1 w-52 rounded-lg border border-border bg-card p-1 shadow-card-hover">
+            {[
+              { label: "Article", icon: Newspaper, go: () => setIsCreateOpen(true) },
+              { label: "Image", icon: ImageIcon, go: () => openRunDialog(builtinAgent("images")?.id ?? null) },
+              { label: "Video", icon: Clapperboard, go: () => openRunDialog(builtinAgent("video_producer")?.id ?? null) },
+            ].map(({ label, icon: Icon, go }) => (
+              <button
+                key={label}
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
+                  go();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-secondary"
+              >
+                <Icon className="h-4 w-4 text-muted-foreground" aria-hidden /> {label}
+              </button>
+            ))}
+          </div>
+        </details>
       </div>
 
       <div className="flex gap-1 border-b border-border">
@@ -274,7 +323,7 @@ export function ArtifactsPanel() {
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search artifacts…"
+          placeholder="Search outputs…"
           className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground"
         />
       </div>
@@ -302,12 +351,14 @@ export function ArtifactsPanel() {
           )}
           <p className="mt-3 text-sm text-muted-foreground">
             {searchQuery
-              ? "No artifacts match that search."
+              ? "No outputs match that search."
               : filter === "image"
                 ? "No images yet."
                 : filter === "article"
                   ? "No articles yet."
-                  : "No artifacts yet."}
+                  : filter === "video"
+                    ? "No videos yet."
+                    : "No outputs yet."}
           </p>
           {searchQuery && (
             <button type="button" onClick={() => setSearchQuery("")} className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted">
@@ -319,7 +370,16 @@ export function ArtifactsPanel() {
               Generate an image
             </Link>
           )}
-          {!searchQuery && filter !== "image" && (
+          {!searchQuery && filter === "video" && (
+            <button
+              type="button"
+              onClick={() => openRunDialog(builtinAgent("video_producer")?.id ?? null)}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              Make a video
+            </button>
+          )}
+          {!searchQuery && filter !== "image" && filter !== "video" && (
             <button
               type="button"
               onClick={() => setIsCreateOpen(true)}

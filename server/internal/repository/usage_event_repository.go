@@ -283,21 +283,62 @@ func (r *usageEventRepository) Summary(ctx context.Context, f usage.Filter, admi
 	return s, nil
 }
 
-// Agent runs are launches; tasks run are tasks that finished (done or failed).
-const (
-	agentRunActions = `('agent_run','agent_executed','multi_agent_run','workflow_run')`
-	taskRunActions  = `('task_completed','task_failed')`
-)
+// Jobs started and finished come from the jobs table, the record the Jobs
+// and Runs pages list, so the three pages agree. They used to be counted from
+// usage events ("agent_run", "task_completed"...), which no list shows.
+// Cleared (soft-deleted) jobs still count: this is a history of the period.
+// Only the period, org, user and agent filters apply to them.
+func jobTotalsWhere(f usage.Filter) *where {
+	w := &where{}
+	if f.OrgID != nil {
+		w.add("j.org_id = ?", *f.OrgID)
+	}
+	if f.UserID != nil {
+		w.add("j.user_id = ?", *f.UserID)
+	}
+	if f.Agent != "" {
+		if id, err := uuid.Parse(f.Agent); err == nil {
+			w.add("j.agent_id = ?", id)
+		} else {
+			w.add("j.input->>'agent_name' = ?", f.Agent)
+		}
+	}
+	return w
+}
+
+// inPeriod appends from/to to w's args and returns the condition on col.
+func inPeriod(col string, w *where, from, to time.Time) string {
+	conds := []string{}
+	if !from.IsZero() {
+		w.args = append(w.args, from)
+		conds = append(conds, fmt.Sprintf("%s >= $%d", col, len(w.args)))
+	}
+	if !to.IsZero() {
+		w.args = append(w.args, to)
+		conds = append(conds, fmt.Sprintf("%s < $%d", col, len(w.args)))
+	}
+	if len(conds) == 0 {
+		return "TRUE"
+	}
+	return strings.Join(conds, " AND ")
+}
 
 func (r *usageEventRepository) totals(ctx context.Context, f usage.Filter) (*usage.PeriodTotals, error) {
 	t := &usage.PeriodTotals{}
 	w := eventWhere(f)
 	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*),
-		    COUNT(*) FILTER (WHERE e.action = 'video_generated'),
-		    COUNT(*) FILTER (WHERE e.action IN `+agentRunActions+`),
-		    COUNT(*) FILTER (WHERE e.action IN `+taskRunActions+`)
-		FROM usage_events e WHERE `+w.sql(), w.args...).Scan(&t.TotalActions, &t.VideosMade, &t.AgentRuns, &t.TasksRun); err != nil {
+		    COUNT(*) FILTER (WHERE e.action = 'video_generated')
+		FROM usage_events e WHERE `+w.sql(), w.args...).Scan(&t.TotalActions, &t.VideosMade); err != nil {
 		return nil, fmt.Errorf("usage_event_repo: totals: %w", err)
+	}
+	jw := jobTotalsWhere(f)
+	started := inPeriod("j.created_at", jw, f.From, f.To)
+	finished := inPeriod("j.completed_at", jw, f.From, f.To)
+	if err := r.pool.QueryRow(ctx, `SELECT
+		    COUNT(*) FILTER (WHERE `+started+`),
+		    COUNT(*) FILTER (WHERE j.status IN ('completed','failed') AND `+finished+`)
+		FROM jobs j WHERE `+jw.sql(), jw.args...).Scan(&t.AgentRuns, &t.TasksRun); err != nil {
+		return nil, fmt.Errorf("usage_event_repo: job totals: %w", err)
 	}
 	cw := callWhere(f)
 	var usd, gbp float64

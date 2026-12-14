@@ -19,6 +19,8 @@ export type TaskStatus =
   | "backlog"
   | "todo"
   | "in_progress"
+  /** Agent work failed or went quiet; set by the server's board sync. */
+  | "stalled"
   | "review"
   | "done";
 

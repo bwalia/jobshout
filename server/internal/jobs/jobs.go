@@ -165,10 +165,22 @@ type Filter struct {
 	Source   string
 	Type     string
 	Search   string
-	From     *time.Time
-	To       *time.Time
-	Page     int
-	Limit    int
+	// AgentID keeps jobs one agent ran (the Runs page's agent filter).
+	AgentID *uuid.UUID
+	// BoardTaskID keeps jobs launched for one board card.
+	BoardTaskID *uuid.UUID
+	From    *time.Time
+	To      *time.Time
+	Page    int
+	Limit   int
+}
+
+// DayCount is one day of the Runs throughput chart: jobs that finished that
+// day, in the viewer's time zone.
+type DayCount struct {
+	Day       string `json:"day"` // YYYY-MM-DD
+	Completed int    `json:"completed"`
+	Failed    int    `json:"failed"`
 }
 
 // Page is one page of jobs.

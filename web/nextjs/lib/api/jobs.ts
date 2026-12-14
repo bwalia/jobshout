@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/api/client";
-import type { BulkResult, Job, JobAction, JobEvent, JobFilters, JobPage, JobSummary } from "@/lib/types/job";
+import type { BulkResult, Job, JobAction, JobDayCount, JobEvent, JobFilters, JobPage, JobSummary } from "@/lib/types/job";
 
 function clean(params: JobFilters): Record<string, string | number> {
   const out: Record<string, string | number> = {};
@@ -27,6 +27,29 @@ export async function getJobEvents(id: string): Promise<JobEvent[]> {
 export async function getJobSummary(since?: string): Promise<JobSummary> {
   const { data } = await apiClient.get<JobSummary>("/jobs/summary", { params: since ? { since } : {} });
   return data;
+}
+
+/** Jobs finished per day (oldest first, quiet days as zeros) in the browser's time zone. */
+export async function getJobThroughput(days: number, scope: "all" | "" = ""): Promise<JobDayCount[]> {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const params: Record<string, string | number> = { days, tz };
+  if (scope) params.scope = scope;
+  const { data } = await apiClient.get<{ data: JobDayCount[] }>("/jobs/throughput", { params });
+  return data.data;
+}
+
+/** One agent's use, from the jobs table (GET /jobs/agents). */
+export interface AgentUse {
+  agent_id: string;
+  last_at: string;
+  last_status: string;
+  runs: number;
+  failed: number;
+}
+
+export async function getAgentUsage(scope: "all" | "" = ""): Promise<AgentUse[]> {
+  const { data } = await apiClient.get<{ data: AgentUse[] }>("/jobs/agents", { params: scope ? { scope } : {} });
+  return data.data ?? [];
 }
 
 /** Runs one action. Delete answers with no body; retry with the new job. */

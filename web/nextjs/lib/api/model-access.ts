@@ -1,3 +1,4 @@
+import { navigate } from "@/lib/navigate";
 import axios from "axios";
 import { apiClient } from "@/lib/api/client";
 import type {
@@ -139,7 +140,7 @@ export function toastAccessAwareError(
     action: {
       label: "Models & providers",
       onClick: () => {
-        window.location.href = MODEL_ACCESS_PAGE;
+        navigate(MODEL_ACCESS_PAGE);
       },
     },
   });

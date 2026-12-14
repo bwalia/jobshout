@@ -26,10 +26,18 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+/** Steps in a workflow: lists carry step_count, a loaded workflow its steps. */
+function stepCount(w: Workflow): number {
+  return w.step_count ?? w.steps?.length ?? 0;
+}
+
 function WorkflowCard({ workflow }: { workflow: Workflow }) {
   const router = useRouter();
   const deleteWorkflow = useDeleteWorkflow();
   const executeWorkflow = useExecuteWorkflow();
+  const steps = stepCount(workflow);
+  // The server refuses to run (or activate) a workflow with no steps.
+  const empty = steps === 0;
 
   return (
     <div className="group relative flex flex-col justify-between rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/40">
@@ -49,7 +57,7 @@ function WorkflowCard({ workflow }: { workflow: Workflow }) {
           </p>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          {workflow.steps?.length ?? 0} step{(workflow.steps?.length ?? 0) !== 1 ? "s" : ""}
+          {empty ? "No steps yet. Add steps in the editor to run it." : `${steps} step${steps !== 1 ? "s" : ""}`}
         </p>
       </div>
 
@@ -62,7 +70,8 @@ function WorkflowCard({ workflow }: { workflow: Workflow }) {
               { onSuccess: (run) => router.push(`/workflows/${workflow.id}?run=${run.id}`) }
             )
           }
-          disabled={executeWorkflow.isPending}
+          disabled={executeWorkflow.isPending || empty}
+          title={empty ? "Add at least one step before running this workflow" : undefined}
           className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
         >
           <Play className="h-3 w-3" />

@@ -47,7 +47,7 @@ type CreateTaskRequest struct {
 	Description *string `json:"description"`
 	// Status lets the board create a task directly in the column the user
 	// clicked "Add task" in. Empty means backlog.
-	Status          string         `json:"status" validate:"omitempty,oneof=backlog todo in_progress review done"`
+	Status          string         `json:"status" validate:"omitempty,oneof=backlog todo in_progress stalled review done"`
 	Priority        string         `json:"priority" validate:"omitempty,oneof=low medium high critical"`
 	AssignedAgentID *string        `json:"assigned_agent_id"`
 	AssignedUserID  *string        `json:"assigned_user_id"`
@@ -60,7 +60,7 @@ type CreateTaskRequest struct {
 type UpdateTaskRequest struct {
 	Title           *string        `json:"title"`
 	Description     *string        `json:"description"`
-	Status          *string        `json:"status" validate:"omitempty,oneof=backlog todo in_progress review done"`
+	Status          *string        `json:"status" validate:"omitempty,oneof=backlog todo in_progress stalled review done"`
 	Priority        *string        `json:"priority" validate:"omitempty,oneof=low medium high critical"`
 	AssignedAgentID OptionalString `json:"assigned_agent_id"`
 	AssignedUserID  OptionalString `json:"assigned_user_id"`
@@ -124,11 +124,11 @@ func WithModelOverride(meta map[string]any, o TaskModelOverride) map[string]any 
 }
 
 type TransitionTaskRequest struct {
-	Status string `json:"status" validate:"required,oneof=backlog todo in_progress review done"`
+	Status string `json:"status" validate:"required,oneof=backlog todo in_progress stalled review done"`
 }
 
 type ReorderTaskRequest struct {
-	Status   string `json:"status" validate:"required,oneof=backlog todo in_progress review done"`
+	Status   string `json:"status" validate:"required,oneof=backlog todo in_progress stalled review done"`
 	Position int    `json:"position" validate:"min=0"`
 }
 

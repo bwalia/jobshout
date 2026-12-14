@@ -1,5 +1,6 @@
 "use client";
 
+import { isNewAgent } from "@/lib/hooks/useAgentUsage";
 import Link from "next/link";
 import { MoreHorizontal, Star } from "lucide-react";
 import { providerName } from "@/components/agent/ModelPicker";
@@ -78,7 +79,7 @@ function Badges({ agent, stats }: { agent: Agent; stats?: AgentRunStats }) {
         <span className={cn("text-xs", secondaryText)}>
           {last.status === "running" ? "Running now" : `Used ${relativeTime(last.at)}`}
         </span>
-      ) : live ? (
+      ) : live && isNewAgent(agent) ? (
         <span className={cn(badge, "bg-emerald-100 text-emerald-800 dark:bg-status-done/15 dark:text-status-done")}>
           ✨ New — try it
         </span>

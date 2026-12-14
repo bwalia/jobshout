@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { OrgChart } from "@/components/orgchart/OrgChart";
-import { useAgents } from "@/lib/hooks/useAgents";
+import { useAllAgents } from "@/lib/hooks/useAgents";
 
 /**
  * Org Builder page — renders the full React Flow org chart canvas.
@@ -11,8 +11,9 @@ import { useAgents } from "@/lib/hooks/useAgents";
  * chart can be initialised with the current manager hierarchy.
  */
 export default function OrgBuilderPage() {
-  const { data, isLoading, isError } = useAgents();
+  const { data, isLoading, isError } = useAllAgents();
   const agents = data?.data ?? [];
+  const total = data?.total ?? agents.length;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -28,7 +29,7 @@ export default function OrgBuilderPage() {
         {/* Agent count badge */}
         {!isLoading && (
           <span className="inline-flex items-center rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-            {agents.length} agent{agents.length !== 1 ? "s" : ""}
+            {total} agent{total !== 1 ? "s" : ""}
           </span>
         )}
       </div>

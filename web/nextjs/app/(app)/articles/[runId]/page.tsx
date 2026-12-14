@@ -308,9 +308,9 @@ export default function ArticleRunPage() {
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               Articles already written are kept.{" "}
-              <a href="/panel/tasks?status=paused" className="text-primary hover:underline">
+              <Link href="/panel/tasks?status=paused" className="text-primary hover:underline">
                 Resume it from Tasks
-              </a>
+              </Link>
               .
             </p>
           </div>

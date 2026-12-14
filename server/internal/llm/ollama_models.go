@@ -7,9 +7,27 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
+
+// looksLikeEmbedder spots an embedding model when Ollama doesn't say: BERT-
+// family encoders (all-minilm is "bert", nomic-embed-text "nomic-bert") and
+// the usual embedder names.
+func looksLikeEmbedder(name, family string) bool {
+	f := strings.ToLower(family)
+	if strings.Contains(f, "bert") {
+		return true
+	}
+	n := strings.ToLower(name)
+	for _, s := range []string{"embed", "minilm", "bge-", "rerank"} {
+		if strings.Contains(n, s) {
+			return true
+		}
+	}
+	return false
+}
 
 // ollamaTagsResponse mirrors GET /api/tags.
 //
@@ -82,8 +100,13 @@ func (c *OllamaClient) ListModels(ctx context.Context) ([]ModelInfo, error) {
 			// Ollama before 0.6 reports no capabilities. Assume the model can
 			// chat and assume it cannot use tools: a false negative costs only
 			// the ReAct fallback, which works, while a false positive would
-			// silently break a run.
+			// silently break a run. An embedder, though, can't chat at all:
+			// assuming it could put all-minilm and nomic-embed-text in every
+			// model picker.
 			caps = []string{CapCompletion}
+			if looksLikeEmbedder(name, m.Details.Family) {
+				caps = []string{CapEmbedding}
+			}
 		}
 
 		out = append(out, ModelInfo{

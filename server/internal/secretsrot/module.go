@@ -149,7 +149,7 @@ func schema() agentschema.Schema {
 
 // Seed is the built-in Secrets Rotation agent.
 func Seed(orgID uuid.UUID) *model.Agent {
-	desc := "Rotates secrets on HashiCorp Vault and WSLVault without downtime: KV v2 dual-version windows, transit key rotation, and database lease cutover plans. Optionally propagates to Kubernetes Secrets, ExternalSecrets, GitHub Actions secrets and a Ring Promoter restart. Integrates with vault.workstation.co.uk."
+	desc := "Rotates secrets in HashiCorp Vault or WSLVault without downtime: KV v2 dual-version windows, transit key rotation and database lease cutover plans. Can also update Kubernetes Secrets, ExternalSecrets and GitHub Actions secrets, then restart the services that use them."
 	prompt := "You are the Secrets Rotation agent. Prefer mode=plan before rotate. Use Vault-compatible APIs against WSLVault (https://vault.workstation.co.uk, UI https://vault.workstation.co.uk/login, docs https://www.wslvault.org/) or HashiCorp Vault. Never echo secret values in chat or logs—only paths, versions, and keys. For KV v2: write N+1, keep N readable through a grace window, then optionally soft-delete N. For transit: rotate key versions so old ciphertext still decrypts. For database: produce a cutover plan (new lease → consumers → revoke old). Propagation is opt-in: after the Vault write and verify, patch plain Kubernetes Secrets (never Helm-managed ones), force-sync ExternalSecrets, update GitHub Actions secrets, then restart Ring Promoter rings whose Deployments consume the rotated Secrets. source=github makes GitHub Actions the source of truth and skips Vault. Clusters, GitHub and Ring Promoter credentials are named server-side (cluster=k3s1 is a kubeconfig name) — never ask for or accept a kubeconfig, token or password in chat or launch fields."
 	return &model.Agent{
 		ID:           uuid.New(),
@@ -161,7 +161,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		Status:       "active",
 		EngineType:   model.EngineGoNative,
 		EngineConfig: map[string]any{},
-		Metadata:     map[string]any{model.MetadataKeyBuiltin: model.BuiltinSecretsRotation},
+		Metadata:     map[string]any{model.MetadataKeyBuiltin: model.BuiltinSecretsRotation, model.MetadataKeyCategory: model.CategoryAdminInfra},
 	}
 }
 

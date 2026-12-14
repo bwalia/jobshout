@@ -114,3 +114,41 @@ func TestListModelsDegradesWhenProviderUnreachable(t *testing.T) {
 		t.Error("an unreachable provider should report why")
 	}
 }
+
+// An Ollama older than 0.6 reports no capabilities. Embedders must still stay
+// out of the picker, and a tag listed in LLM_INTERNAL_MODELS is marked
+// internal (agents may run it; the chat picker doesn't offer it).
+func TestListModelsOldOllamaEmbeddersAndInternalTags(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"models":[
+		 {"name":"qwen3-coder:30b","details":{"family":"qwen3moe"}},
+		 {"name":"all-minilm:latest","details":{"family":"bert"}},
+		 {"name":"nomic-embed-text:latest","details":{"family":"nomic-bert"}},
+		 {"name":"careerops:32k","details":{"family":"qwen3"}}
+		]}`))
+	}))
+	defer stub.Close()
+
+	router := llm.NewTestRouter("ollama", map[string]llm.Client{
+		"ollama": llm.NewOllamaClient(stub.URL, "qwen3-coder:30b"),
+	})
+	h := NewLLMProviderHandler(nil, router, false)
+	h.SetInternalModels([]string{"careerops*"})
+
+	rec := httptest.NewRecorder()
+	h.ListModels(rec, httptest.NewRequest(http.MethodGet, "/llm-providers/models", nil))
+	var got AvailableModelsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	internal := map[string]bool{}
+	for _, m := range got.Providers[0].Models {
+		internal[m.Name] = m.Internal
+	}
+	if len(internal) != 2 {
+		t.Fatalf("want qwen3-coder and careerops only, got %v", internal)
+	}
+	if internal["qwen3-coder:30b"] || !internal["careerops:32k"] {
+		t.Fatalf("internal flags wrong: %v", internal)
+	}
+}

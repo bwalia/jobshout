@@ -8,19 +8,20 @@ function greeting(): string {
   return "Good evening";
 }
 
-/** "Good evening, Sam", today's date with who is working, and the task pills. */
+/** "Good evening, Sam", today's date with who is working, and the job pills. */
 export function HomeGreeting({
   firstName,
   working,
   idle,
-  inProgress,
-  done,
+  running,
+  completed,
 }: {
   firstName?: string;
   working?: number;
   idle?: number;
-  inProgress?: number;
-  done?: number;
+  /** Your jobs running or queued: the same number as the Jobs menu badge. */
+  running?: number;
+  completed?: number;
 }) {
   const date = new Date().toLocaleDateString(undefined, {
     weekday: "long",
@@ -45,22 +46,22 @@ export function HomeGreeting({
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {inProgress !== undefined && (
+        {running !== undefined && (
           <Link
-            href="/panel/tasks?status=in_progress"
+            href="/panel/tasks?status=running"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-progress-pill px-3 text-sm font-semibold text-progress-pill-foreground hover:opacity-90"
           >
             <span aria-hidden className="h-2 w-2 rounded-full bg-progress" />
-            {inProgress.toLocaleString()} in progress
+            {running.toLocaleString()} running
           </Link>
         )}
-        {done !== undefined && (
+        {completed !== undefined && (
           <Link
-            href="/panel/tasks?status=done"
+            href="/panel/tasks?status=completed"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-done-pill px-3 text-sm font-semibold text-done-pill-foreground hover:opacity-90"
           >
             <Check className="h-3.5 w-3.5" aria-hidden />
-            {done.toLocaleString()} done
+            {completed.toLocaleString()} completed
           </Link>
         )}
       </div>

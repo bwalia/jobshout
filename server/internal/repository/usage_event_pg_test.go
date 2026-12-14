@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/jobshout/server/internal/database"
+	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmbench"
 	"github.com/jobshout/server/internal/llmtrace"
@@ -156,6 +157,18 @@ func TestUsagePG(t *testing.T) {
 		t.Fatalf("unpriced call source %q", src)
 	}
 
+	// Jobs: Alice started one that finished, Bob one still running. Usage's
+	// "jobs started / finished" and the Runs chart both count these rows.
+	must(pool.QueryRow(ctx, `INSERT INTO jobs (org_id, user_id, title, status, created_at, completed_at)
+		VALUES ($1, $2, 'Summer Hiring Promo', 'completed', $3, $4) RETURNING id`, org, alice, now.Add(-time.Minute), now.Add(-10*time.Second)).Scan(new(uuid.UUID)))
+	must(pool.QueryRow(ctx, `INSERT INTO jobs (org_id, user_id, title, status, created_at)
+		VALUES ($1, $2, 'Quarterly report', 'running', $3) RETURNING id`, org, bob, now.Add(-time.Minute)).Scan(new(uuid.UUID)))
+	perDay, err := NewJobRepository(pool).FinishedPerDay(ctx, jobs.Scope{OrgID: org}, now.Add(-24*time.Hour), time.UTC)
+	must(err)
+	if d := perDay[now.Format("2006-01-02")]; len(perDay) != 1 || d.Completed != 1 || d.Failed != 0 {
+		t.Fatalf("finished per day: %+v", perDay)
+	}
+
 	day := usage.Filter{Scope: usage.Scope{OrgID: &org}, From: now.Add(-time.Hour), To: now.Add(time.Hour), GroupBy: "day", TZ: "Europe/London"}
 	mine := day
 	mine.UserID = &alice
@@ -163,7 +176,7 @@ func TestUsagePG(t *testing.T) {
 	// Summary: Alice sees her run and its cost, not Bob's pause.
 	s, err := repo.Summary(ctx, mine, false)
 	must(err)
-	if s.TotalActions != 1 || s.AgentRuns != 1 || s.AICalls != 3 || s.UnpricedCalls != 1 || !near(*s.AICost.USD, wantUSD) {
+	if s.TotalActions != 1 || s.AgentRuns != 1 || s.TasksRun != 1 || s.AICalls != 3 || s.UnpricedCalls != 1 || !near(*s.AICost.USD, wantUSD) {
 		t.Fatalf("alice summary: %+v", s)
 	}
 	if s.MostCostlyModel == nil || s.MostCostlyModel.Model != "gpt-5.4-mini" || s.PlatformCost != nil || s.Previous == nil {

@@ -179,6 +179,11 @@ func TestResolve(t *testing.T) {
 		{"POST", "/api/v1/tasks/launch", false, "", ""},  // recorded by the service
 		{"GET", "/api/v1/tasks", false, "", ""},          // reads are not actions
 		{"POST", "/api/v1/agents/select", false, "", ""}, // quiet
+		// Reads done with POST: asking which models are allowed isn't a
+		// Settings action (it ran on every page with a model picker).
+		{"POST", "/api/v1/model-access/check", false, "", ""},
+		{"POST", "/api/v1/agents/{agentID}/estimate", false, "", ""},
+		{"PUT", "/api/v1/model-access/providers/{provider}/mode", true, FeatureSettings, "mode_updated"},
 		{"DELETE", "/api/v1/integrations/{integrationID}", true, FeatureIntegration, "integration_deleted"},
 		{"POST", "/api/v1/waf-lab/runs/{runID}/cancel", true, FeatureSecurity, "run_cancel"},
 		{"PUT", "/api/v1/brand-new-thing", true, FeatureOther, "brand_new_thing_updated"},

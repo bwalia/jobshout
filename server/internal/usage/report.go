@@ -40,8 +40,11 @@ type Summary struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
 
-	TotalActions    int       `json:"total_actions"`
-	VideosMade      int       `json:"videos_generated"`
+	TotalActions int `json:"total_actions"`
+	VideosMade   int `json:"videos_generated"`
+	// AgentRuns is jobs started in the period and TasksRun jobs that
+	// finished (completed or failed); both from the jobs table. The JSON
+	// names are kept for older clients.
 	AgentRuns       int       `json:"agent_runs"`
 	TasksRun        int       `json:"tasks_run"`
 	FailedActions   int       `json:"failed_actions"`

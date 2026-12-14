@@ -176,9 +176,14 @@ var featureBySegment = map[string]string{
 // quietRoutes change nothing a user would call an action (reads done with
 // POST, heartbeats, the dashboard's own export).
 var quietRoutes = map[string]bool{
-	"POST /agents/select":         true,
-	"POST /agents/scores/refresh": true,
-	"POST /chat/route":            true,
+	// The model picker asks which models the org may use on every page that
+	// shows one; recorded, it made "Settings" the most-used feature.
+	"POST /model-access/check":        true,
+	"POST /agents/{agentID}/estimate": true,
+	"POST /agents/import/preview":     true,
+	"POST /agents/select":             true,
+	"POST /agents/scores/refresh":     true,
+	"POST /chat/route":                true,
 }
 
 // Resolve returns what a request to pattern means, and whether to record it.

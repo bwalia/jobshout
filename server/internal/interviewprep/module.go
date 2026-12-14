@@ -78,7 +78,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 	desc := "Drafts interview prep notes from a role and JD. A person always takes the interview."
 	prompt := "You prepare interview notes. Never invent employment history. Never contact the employer."
 	return &model.Agent{
-		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameInterviewPrep, Role: "Interview Prep",
+		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameInterviewPrep, Role: "Interview Coach",
 		Description: &desc, SystemPrompt: &prompt, Status: "active", EngineType: model.EngineGoNative,
 		EngineConfig: map[string]any{}, Metadata: map[string]any{model.MetadataKeyBuiltin: model.BuiltinInterviewPrep},
 	}

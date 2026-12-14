@@ -9,6 +9,7 @@ export const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
   { value: "backlog", label: "Backlog" },
   { value: "todo", label: "Todo" },
   { value: "in_progress", label: "In Progress" },
+  { value: "stalled", label: "Stalled" },
   { value: "review", label: "Review" },
   { value: "done", label: "Done" },
 ];

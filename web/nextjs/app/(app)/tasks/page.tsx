@@ -16,6 +16,7 @@ const ALL_STATUSES: TaskStatus[] = [
   "backlog",
   "todo",
   "in_progress",
+  "stalled",
   "review",
   "done",
 ];
@@ -24,6 +25,7 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
   backlog: "Backlog",
   todo: "To Do",
   in_progress: "In Progress",
+  stalled: "Stalled",
   review: "Review",
   done: "Done",
 };
@@ -32,6 +34,7 @@ const STATUS_BADGE_STYLES: Record<TaskStatus, string> = {
   backlog: "bg-secondary text-secondary-foreground",
   todo: THEME_BADGE.info,
   in_progress: THEME_BADGE.warning,
+  stalled: THEME_BADGE.danger,
   review: THEME_BADGE.purple,
   done: THEME_BADGE.success,
 };

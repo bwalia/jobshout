@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils/cn";
 const PAGE_SIZE = 25;
 
 const BOARD_KEYS = ["task", "new", "failed", "group", "state", "priority", "agent", "project", "view"];
-const BOARD_STATUSES = new Set(["backlog", "todo", "in_progress", "review", "done"]);
+const BOARD_STATUSES = new Set(["backlog", "todo", "in_progress", "stalled", "review", "done"]);
 
 function isBoardLink(p: URLSearchParams): boolean {
   return BOARD_KEYS.some((k) => p.has(k)) || BOARD_STATUSES.has(p.get("status") ?? "");
@@ -26,14 +26,14 @@ type BulkAction = Exclude<JobAction, "retry" | "resume">;
 const BULK_CONFIRM: Record<BulkAction, { title: string; body: string; cta: string } | null> = {
   pause: null,
   stop: {
-    title: "Stop the selected tasks?",
+    title: "Stop the selected jobs?",
     body: "They stop now and can't carry on from where they were. Are you sure? This can't be undone.",
-    cta: "Stop tasks",
+    cta: "Stop jobs",
   },
   delete: {
-    title: "Delete the selected tasks?",
-    body: "They are removed from your Tasks list; any still working are stopped first. Are you sure? This can't be undone.",
-    cta: "Delete tasks",
+    title: "Delete the selected jobs?",
+    body: "They are removed from your Jobs list; any still working are stopped first. Are you sure? This can't be undone.",
+    cta: "Delete jobs",
   },
 };
 
@@ -132,7 +132,7 @@ export function JobsView() {
     <div className="flex h-full min-h-0 flex-col">
       {/* Tabs with counts */}
       <div className="border-b border-border px-4 sm:px-6">
-        <div role="tablist" aria-label="Task status" className="-mb-px flex gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Job status" className="-mb-px flex gap-1 overflow-x-auto">
           {JOB_TABS.map((t) => {
             const n = t.value ? counts[t.value] ?? 0 : counts.all ?? 0;
             const active = status === t.value;
@@ -167,13 +167,13 @@ export function JobsView() {
       {/* Search and filters */}
       <div className="flex flex-wrap items-end gap-2 px-4 py-3 sm:px-6">
         <label className="relative min-w-[12rem] flex-1">
-          <span className="sr-only">Search tasks</span>
+          <span className="sr-only">Search jobs</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tasks"
+            placeholder="Search jobs"
             className="h-11 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </label>
@@ -213,7 +213,7 @@ export function JobsView() {
           />
         </label>
         {isAdmin && (
-          <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Whose tasks">
+          <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Whose jobs">
             {[
               { v: false, label: "Mine" },
               { v: true, label: "Everyone" },
@@ -256,7 +256,7 @@ export function JobsView() {
             checked={allChecked}
             disabled={jobs.length === 0}
             onChange={(e) => setSelected(e.target.checked ? new Set(jobs.map((j) => j.id)) : new Set())}
-            aria-label="Select all tasks on this page"
+            aria-label="Select all jobs on this page"
           />
           {selected.size > 0 ? `${selected.size} selected` : "Select all"}
         </label>
@@ -282,13 +282,13 @@ export function JobsView() {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6" aria-live="polite" aria-busy={isLoading}>
         {isError && !data ? (
           <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm">
-            Couldn&apos;t load your tasks.{" "}
+            Couldn&apos;t load your jobs.{" "}
             <button type="button" className="font-medium text-primary underline" onClick={() => refetch()}>
               Try again
             </button>
           </div>
         ) : isLoading && !data ? (
-          <ul className="space-y-3" aria-label="Loading tasks">
+          <ul className="space-y-3" aria-label="Loading jobs">
             {Array.from({ length: 5 }, (_, i) => (
               <JobRowSkeleton key={i} />
             ))}
@@ -355,7 +355,7 @@ export function JobsView() {
       <ConfirmDialog
         open={confirmBulk !== null}
         title={confirmBulk ? BULK_CONFIRM[confirmBulk]?.title ?? "" : ""}
-        subject={`${selected.size} ${selected.size === 1 ? "task" : "tasks"}`}
+        subject={`${selected.size} ${selected.size === 1 ? "job" : "jobs"}`}
         body={confirmBulk ? BULK_CONFIRM[confirmBulk]?.body ?? "" : ""}
         cta={confirmBulk ? BULK_CONFIRM[confirmBulk]?.cta ?? "" : ""}
         onCancel={() => setConfirmBulk(null)}
@@ -366,8 +366,8 @@ export function JobsView() {
       />
       <ConfirmDialog
         open={confirmClear}
-        title="Clear completed tasks?"
-        body="Every completed task is removed from your list. Their results stay where they are. This can't be undone."
+        title="Clear completed jobs?"
+        body="Every completed job is removed from your list. Their results stay where they are. This can't be undone."
         cta="Clear completed"
         onCancel={() => setConfirmClear(false)}
         onConfirm={() => {
@@ -415,12 +415,12 @@ function EmptyState({ filtered }: { filtered: boolean }) {
       <Inbox className="h-10 w-10 text-muted-foreground/60" aria-hidden />
       {filtered ? (
         <>
-          <p className="mt-3 font-medium">No tasks match.</p>
+          <p className="mt-3 font-medium">No jobs match.</p>
           <p className="mt-1 text-sm text-muted-foreground">Try another tab, or clear the filters.</p>
         </>
       ) : (
         <>
-          <p className="mt-3 font-medium">No tasks yet.</p>
+          <p className="mt-3 font-medium">No jobs yet.</p>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             Anything you start in JobShout will appear here, with its progress and buttons to pause, stop or retry it.
           </p>

@@ -125,7 +125,7 @@ export async function deleteTask(id: string): Promise<void> {
  */
 export async function controlTask(
   id: string,
-  action: "pause" | "resume" | "stop"
+  action: "pause" | "resume" | "stop" | "retry" | "cancel"
 ): Promise<Task> {
   const { data } = await apiClient.post<Task>(`/tasks/${id}/${action}`);
   return data;

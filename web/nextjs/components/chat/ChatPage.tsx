@@ -14,12 +14,15 @@ import { toast } from "sonner";
 import { streamChatMessage } from "@/lib/api/chat";
 import { ModelErrorNotice } from "@/components/ai/ModelErrorNotice";
 import { AccessDialog } from "@/components/ai/AccessDialog";
+import { CreditsNotice } from "@/components/ai/CreditsNotice";
+import { UsageBar } from "@/components/ai/UsageMeter";
+import { useUsage } from "@/lib/hooks/useModelAccess";
 import { ModelPill, useTextModelAccess } from "@/components/ai/ModelSelect";
-import { chatDraft, lastModel, pendingAsk, sessionModel, type ChosenModel } from "@/lib/ask-ai";
+import { chatDraft, lastModel, meterFor, pendingAsk, sessionModel, usageLevel, type ChosenModel } from "@/lib/ask-ai";
 import { CHAT_ACCESS, MODEL_ERROR } from "@/lib/strings/ai";
 import type { ModelError } from "@/lib/types/model-access";
 import { useQueryClient } from "@tanstack/react-query";
-import { sessionTitle, type ChatMessage, type ChatResponse } from "@/lib/types/chat";
+import { sessionTitle, type ChatMessage, type ChatResponse, type ChatSession } from "@/lib/types/chat";
 import { MessageList } from "./MessageList";
 import { Composer } from "./Composer";
 import { ChatHeader } from "./ChatHeader";
@@ -60,6 +63,14 @@ export function ChatPage({ className }: { className?: string }) {
   // subscription or the free allowance).
   const noAccess = modelAccess.blocked;
   const freeAllowance = modelAccess.decision?.free_allowance ? modelAccess.decision : undefined;
+  // The picked model's own monthly meter: a small bar from 80% (used up is
+  // the model-error notice, or the credits warning).
+  const { data: meters } = useUsage();
+  const modelMeter =
+    modelAccess.selected && meters
+      ? meterFor(meters, "text", modelAccess.selected.provider, modelAccess.selected.model)
+      : undefined;
+  const meterLevel = modelMeter ? usageLevel(modelMeter.used, modelMeter.limit) : "ok";
   const [accessOpen, setAccessOpen] = useState(false);
   // Dismissed: no more pop-ups on focus or typing, a note under the box instead.
   const accessDismissedRef = useRef(false);
@@ -153,14 +164,26 @@ export function ChatPage({ className }: { className?: string }) {
       setStreaming("");
       setRunningLabel("Thinking");
       let id = sessionId;
+      // The server names a chat from its first message as the turn starts;
+      // reload the list on the turn's first event so the new title shows
+      // now, not only once the whole reply is in (or never, if it drops).
+      let titled = false;
       try {
         id = await ensureSession();
         if (turn !== turnRef.current) return;
+        const sessionNow = id;
         await streamChatMessage(
           id,
           content || "yes",
           (ev) => {
             if (turn !== turnRef.current) return;
+            if (!titled) {
+              titled = true;
+              const s = (qc.getQueryData<{ data?: ChatSession[] }>(chatKeys.sessions())?.data ?? []).find(
+                (x) => x.id === sessionNow
+              );
+              if (!s || sessionTitle(s) === "New chat") void qc.invalidateQueries({ queryKey: chatKeys.sessions() });
+            }
             if (ev.type === "token" && ev.token) {
               setRunningLabel(null);
               setStreaming((s) => s + ev.token);
@@ -283,8 +306,11 @@ export function ChatPage({ className }: { className?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Ask AI hands its question over here: sent once, on the model it chose.
+  // Home's Ask AI hands its question over here, on the model it chose. The
+  // access check is this page's: with access it is sent at once; without,
+  // it waits in the box and the access pop-up opens, as if typed here.
   const askedRef = useRef(false);
+  const [handoff, setHandoff] = useState<{ content: string; model: ChosenModel | null } | null>(null);
   useEffect(() => {
     if (askedRef.current || sessionFromUrl) return;
     askedRef.current = true;
@@ -293,8 +319,22 @@ export function ChatPage({ className }: { className?: string }) {
     if (kept) setDraft((d) => d || kept);
     const ask = pendingAsk.take();
     if (!ask) return;
-    void send(ask.content, { model: ask.provider ? { provider: ask.provider, model: ask.model } : null });
-  }, [send, sessionFromUrl]);
+    const m = ask.provider ? { provider: ask.provider, model: ask.model } : null;
+    chosenRef.current = m;
+    setChosen(m);
+    setHandoff({ content: ask.content, model: m });
+  }, [sessionFromUrl]);
+  useEffect(() => {
+    if (!handoff || modelAccess.isLoading || !modelAccess.locksLoaded) return;
+    setHandoff(null);
+    if (modelAccess.blocked) {
+      setDraft(handoff.content);
+      sendAfterUnlockRef.current = true;
+      setAccessOpen(true);
+      return;
+    }
+    void send(handoff.content, { model: handoff.model });
+  }, [handoff, modelAccess.isLoading, modelAccess.locksLoaded, modelAccess.blocked, send]);
 
   /** One click on "Continue with …": switch this chat's model and resend. */
   const switchModel = (alt: ChosenModel) => {
@@ -447,11 +487,22 @@ export function ChatPage({ className }: { className?: string }) {
               {CHAT_ACCESS.setUp}
             </button>
           </p>
-        ) : freeAllowance?.limit ? (
-          <p className="mt-2 px-1 text-xs text-muted-foreground">
-            {CHAT_ACCESS.freeAllowance(freeAllowance.used ?? 0, freeAllowance.limit)}
-          </p>
-        ) : null
+        ) : (
+          <>
+            {/* The same credits warning as Home's, with the same numbers. */}
+            <CreditsNotice testId="chat-credits" className="mt-2" />
+            {modelMeter && meterLevel !== "ok" && meterLevel !== "full" && (
+              <div className="mt-2 px-1" data-testid="chat-usage">
+                <UsageBar meter={modelMeter} compact />
+              </div>
+            )}
+            {freeAllowance?.limit ? (
+              <p className="mt-2 px-1 text-xs text-muted-foreground">
+                {CHAT_ACCESS.freeAllowance(freeAllowance.used ?? 0, freeAllowance.limit)}
+              </p>
+            ) : null}
+          </>
+        )
       }
       onSend={onSend}
       onStop={onStop}

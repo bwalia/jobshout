@@ -64,6 +64,7 @@ export default function SprintsPage() {
     selectedId ?? (sprints.length > 0 ? sprints[0].id : null);
 
   const { data: detail, isLoading: detailLoading } = useSprint(effectiveId ?? undefined);
+  const [showCreate, setShowCreate] = useState(false);
 
   return (
     <div className="flex h-full min-h-[calc(100vh-8rem)] flex-col gap-6">
@@ -82,8 +83,14 @@ export default function SprintsPage() {
           loading={sprintsLoading}
           selectedId={effectiveId}
           onSelect={setSelectedId}
+          showCreate={showCreate}
+          setShowCreate={setShowCreate}
         />
-        <SprintDetailPane detail={detail ?? null} loading={detailLoading} />
+        {!sprintsLoading && sprints.length === 0 ? (
+          <SprintsEmpty onNew={() => setShowCreate(true)} onCreated={(s) => setSelectedId(s.id)} />
+        ) : (
+          <SprintDetailPane detail={detail ?? null} loading={detailLoading} />
+        )}
       </div>
     </div>
   );
@@ -98,13 +105,16 @@ function SprintList({
   loading,
   selectedId,
   onSelect,
+  showCreate,
+  setShowCreate,
 }: {
   sprints: Sprint[];
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  showCreate: boolean;
+  setShowCreate: (open: boolean) => void;
 }) {
-  const [showCreate, setShowCreate] = useState(false);
 
   return (
     <aside className="flex flex-col gap-3 rounded-lg border border-border bg-card">
@@ -164,6 +174,49 @@ function SprintList({
         />
       ) : null}
     </aside>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// No sprints yet: what a sprint is, a button, and starters
+// ---------------------------------------------------------------------------
+
+/** Starter sprints: a name and a goal, created in one click. */
+const SPRINT_TEMPLATES = [
+  { name: "Content sprint", goal: "Research, write and review this week's articles." },
+  { name: "Launch sprint", goal: "Plan, build and check everything a launch needs." },
+  { name: "Hiring sprint", goal: "Write the job posts, screen candidates and prepare interviews." },
+];
+
+function SprintsEmpty({ onNew, onCreated }: { onNew: () => void; onCreated: (s: Sprint) => void }) {
+  const create = useCreateSprint();
+  return (
+    <section className="rounded-lg border border-dashed border-border bg-card p-8">
+      <h2 className="font-display text-lg font-semibold text-foreground">Run work in sprints</h2>
+      <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+        A sprint is a short burst of work for a team of agents: one plans each job, one does it, one checks it. Add
+        agents and jobs, start it, and follow every job on its board.
+      </p>
+      <button type="button" onClick={onNew} className={cn(PRIMARY_BUTTON, "mt-5")}>
+        <Plus className="h-4 w-4" /> Create a sprint
+      </button>
+      <h3 className="mt-8 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Or start from one of these</h3>
+      <ul className="mt-3 grid gap-3 sm:grid-cols-3">
+        {SPRINT_TEMPLATES.map((t) => (
+          <li key={t.name}>
+            <button
+              type="button"
+              disabled={create.isPending}
+              onClick={() => create.mutate(t, { onSuccess: onCreated })}
+              className="flex h-full w-full flex-col items-start rounded-lg border border-border p-4 text-left hover:border-primary/50 hover:bg-muted/40 disabled:opacity-60"
+            >
+              <span className="text-sm font-medium text-foreground">{t.name}</span>
+              <span className="mt-1 text-xs text-muted-foreground">{t.goal}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

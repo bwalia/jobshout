@@ -66,10 +66,10 @@ function PanelBody({ panel }: { panel: Exclude<PanelId, "chat"> }) {
       return (
         <div className="flex h-full min-h-0 flex-col">
           <div className="px-4 pt-5 sm:px-6">
-            <h1 className="text-2xl">Tasks</h1>
+            <h1 className="text-2xl">Jobs</h1>
             <p className="text-sm text-muted-foreground">
               Everything you&apos;ve started in JobShout, live: agents, videos, articles and more. Pause, stop, retry
-              or delete any of it. The project task board is under Projects.
+              or delete any of it. Project tasks are on the board under Projects.
             </p>
           </div>
           <div className="min-h-0 flex-1">

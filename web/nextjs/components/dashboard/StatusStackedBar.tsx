@@ -3,6 +3,7 @@ const SEGMENTS = [
   { key: "backlog", label: "Backlog", cls: "bg-status-idle/60", always: true },
   { key: "todo", label: "To do", cls: "bg-status-todo", always: false },
   { key: "in_progress", label: "In progress", cls: "bg-progress", always: true },
+  { key: "stalled", label: "Stalled", cls: "bg-signal-warn", always: false },
   { key: "review", label: "Review", cls: "bg-status-review", always: false },
   { key: "done", label: "Done", cls: "bg-done", always: true },
 ] as const;

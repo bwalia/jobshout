@@ -82,7 +82,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		ID:           uuid.New(),
 		OrgID:        orgID,
 		Name:         model.AgentNameProposalGenerator,
-		Role:         "Proposal Generator",
+		Role:         "Proposal Writer",
 		Description:  &desc,
 		SystemPrompt: &prompt,
 		Status:       "active",

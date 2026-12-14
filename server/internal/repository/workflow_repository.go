@@ -146,6 +146,7 @@ func (r *workflowRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.
 		return nil, err
 	}
 	wf.Steps = steps
+	wf.StepCount = len(steps)
 	return wf, nil
 }
 
@@ -217,9 +218,10 @@ func (r *workflowRepository) ListByOrg(ctx context.Context, orgID uuid.UUID, par
 	}
 
 	const listSQL = `
-		SELECT id, org_id, name, description, status, created_by, created_at, updated_at
-		FROM workflows WHERE org_id = $1
-		ORDER BY created_at DESC
+		SELECT w.id, w.org_id, w.name, w.description, w.status, w.created_by, w.created_at, w.updated_at,
+		       (SELECT COUNT(*) FROM workflow_steps s WHERE s.workflow_id = w.id)
+		FROM workflows w WHERE w.org_id = $1
+		ORDER BY w.created_at DESC
 		LIMIT $2 OFFSET $3`
 
 	rows, err := r.pool.Query(ctx, listSQL, orgID, params.PerPage, params.Offset())
@@ -232,7 +234,7 @@ func (r *workflowRepository) ListByOrg(ctx context.Context, orgID uuid.UUID, par
 	for rows.Next() {
 		var wf model.Workflow
 		if err := rows.Scan(&wf.ID, &wf.OrgID, &wf.Name, &wf.Description, &wf.Status,
-			&wf.CreatedBy, &wf.CreatedAt, &wf.UpdatedAt); err != nil {
+			&wf.CreatedBy, &wf.CreatedAt, &wf.UpdatedAt, &wf.StepCount); err != nil {
 			return nil, fmt.Errorf("workflow_repo: scan workflow: %w", err)
 		}
 		wfs = append(wfs, wf)

@@ -3,16 +3,18 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bot, Download, LayoutGrid, List, Loader2, MessageSquare, Play, Plus, Search } from "lucide-react";
+import { AlertTriangle, Bot, Download, LayoutGrid, List, Loader2, MessageSquare, Plus, Search } from "lucide-react";
 import { CreateAgentDialog } from "@/components/agent/CreateAgentDialog";
 import { ImportAgentPackageDialog } from "@/components/agent/ImportAgentPackageDialog";
 import { AgentCard, modelBadge } from "@/components/agents/AgentCard";
-import { categoryOf, type AgentCategory } from "@/lib/agents/categories";
+import { ADMIN_INFRA, categoryOf, type AgentCategory } from "@/lib/agents/categories";
+import { useOrganization } from "@/lib/hooks/useOrganization";
 import { agentHref } from "@/lib/agents/links";
 import { hasAgentClient } from "@/lib/agents/specialist";
 import { useAgents } from "@/lib/hooks/useAgents";
 import { usePinnedAgents } from "@/lib/hooks/usePinnedAgents";
 import { useRunFailures } from "@/lib/hooks/useRunFailures";
+import { useAgentUsage, withLastUse } from "@/lib/hooks/useAgentUsage";
 import { useUiStore } from "@/lib/store/ui-store";
 import type { Agent } from "@/lib/types/agent";
 import { cn } from "@/lib/utils/cn";
@@ -47,7 +49,17 @@ function profileHref(agent: Agent): string {
 export default function AgentsPage() {
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useAgents({ per_page: 100 });
-  const { byAgent } = useRunFailures();
+  const { byAgent: sampled } = useRunFailures();
+  const used = useAgentUsage();
+  // Failures as sampled before; last use from every job the user started.
+  const byAgent = useMemo(() => {
+    const m = new Map(sampled);
+    used.forEach((u, id) => {
+      const s = withLastUse(m.get(id), u);
+      if (s) m.set(id, s);
+    });
+    return m;
+  }, [sampled, used]);
   const { pinned, toggle } = usePinnedAgents();
   const openRunDialog = useUiStore((s) => s.openRunDialog);
   const [query, setQuery] = useState("");
@@ -81,7 +93,13 @@ export default function AgentsPage() {
     }
   }
 
-  const all = useMemo(() => data?.data ?? [], [data]);
+  // An organisation can hide the Admin / Infra specialists (Settings).
+  const { data: org } = useOrganization();
+  const hideAdmin = Boolean(org?.settings?.hide_admin_agents);
+  const all = useMemo(
+    () => (data?.data ?? []).filter((a) => !hideAdmin || categoryOf(a).name !== ADMIN_INFRA.name),
+    [data, hideAdmin]
+  );
   const categories = useMemo(() => {
     const m = new Map<string, AgentCategory>();
     for (const a of all) m.set(a.id, categoryOf(a));
@@ -172,9 +190,6 @@ export default function AgentsPage() {
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setImportOpen(true)} className={secondaryBtn}>
             <Download className="h-4 w-4" aria-hidden /> Import
-          </button>
-          <button type="button" onClick={() => openRunDialog()} className={secondaryBtn}>
-            <Play className="h-3.5 w-3.5 fill-current" aria-hidden /> Run a task
           </button>
           <button type="button" onClick={() => setCreateOpen(true)} className={primaryBtn}>
             <Plus className="h-4 w-4" aria-hidden /> New agent

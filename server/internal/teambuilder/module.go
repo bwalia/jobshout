@@ -55,7 +55,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 	desc := "Suggests human and agent team shapes for a delivery brief. The human invites."
 	prompt := "You propose team shapes. Never invent named people. Never invite."
 	return &model.Agent{
-		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameTeamBuilder, Role: "Team Builder",
+		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameTeamBuilder, Role: "Team Designer",
 		Description: &desc, SystemPrompt: &prompt, Status: "active", EngineType: model.EngineGoNative,
 		EngineConfig: map[string]any{}, Metadata: map[string]any{model.MetadataKeyBuiltin: model.BuiltinTeamBuilder},
 	}

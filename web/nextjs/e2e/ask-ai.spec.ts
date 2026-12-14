@@ -27,8 +27,58 @@ test.describe("Ask AI", () => {
     const select = page.getByLabel("Model", { exact: true });
     await expect(select.locator("optgroup")).toHaveCount(4);
     await expect(select.locator('optgroup[label="Anthropic · Claude"] option')).toHaveCount(2);
-    await expect(select.locator("option", { hasText: "Locked · claude-opus-5-5" })).toHaveCount(1);
+    await expect(select.locator("option", { hasText: "Locked · Claude Opus 5.5" })).toHaveCount(1);
+    // Chat models only, with friendly names (the id is the tooltip).
+    const selfHosted = select.locator('optgroup[label="JobShout (self-hosted)"] option');
+    await expect(selfHosted).toHaveCount(1);
+    await expect(selfHosted).toHaveText("Qwen3 Coder 30B");
+    await expect(selfHosted).toHaveAttribute("title", "qwen3-coder:30b");
     await expect(page.getByRole("link", { name: "Manage models & keys" })).toHaveAttribute("href", "/panel/llm-providers");
+  });
+
+  test("preview (limits not enforced): no Locked labels, and the banner and sidebar agree on credits", async ({ page }) => {
+    const w = world({
+      enforcement: "log",
+      decisions: {
+        "claude/claude-opus-5-5": { allowed: false, reason: "OWN_KEY_MISSING", access_type: "subscription" },
+        "openai/gpt-5.5": { allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "pro", access_type: "subscription" },
+        "ollama/": { allowed: false, reason: "PLAN_LIMIT_REACHED", access_type: "subscription", limit: 50, used: 87 },
+      },
+    });
+    await mockApi(page, w);
+    await page.route("**/api/v1/model-access/usage", (r) =>
+      r.fulfill({ json: { meters: [{ kind: "text", provider: "ollama", model: "*", limit: 50, used: 87, reset_at: "2027-01-01T00:00:00Z" }] } })
+    );
+    await page.addInitScript(() => localStorage.setItem("access_token", "fixture-token"));
+    await page.goto("/panel/dashboard");
+    const select = page.getByLabel("Model", { exact: true });
+    await expect(select.locator("option", { hasText: "GPT-5.5" })).toHaveCount(1);
+    // A plan lock that isn't enforced is not a lock.
+    await expect(select.locator("option", { hasText: "Locked · GPT-5.5" })).toHaveCount(0);
+    // An own-key lock still is: sending to it really fails.
+    await expect(select.locator("option", { hasText: "Locked · Claude Opus 5.5" })).toHaveCount(1);
+    // Same numbers in both places, and no "used up" while chat still works.
+    await expect(page.getByTestId("ask-ai-quota")).toContainText("You've used 87 of this month's 50 Free credits");
+    await expect(page.getByTestId("ask-ai-quota")).toContainText("Limits aren't enforced during the preview");
+    const card = page.getByTestId("sidebar-credits");
+    await expect(card).toContainText("87");
+    await expect(card).toContainText("/ 50");
+    await expect(card).toContainText("37 over (not enforced)");
+  });
+
+  test("enforced: plan locks are labelled, but never the model already chosen", async ({ page }) => {
+    const w = world({
+      enforcement: "on",
+      decisions: {
+        "openai/gpt-5.5": { allowed: false, reason: "SUBSCRIPTION_REQUIRED", required_plan: "pro", access_type: "subscription" },
+      },
+    });
+    await openDashboard(page, w);
+    const select = page.getByLabel("Model", { exact: true });
+    await expect(select.locator("option", { hasText: "Locked · GPT-5.5" })).toHaveCount(1);
+    await page.evaluate(() => sessionStorage.setItem("jobshout.askAi.accessPopupShown", "1"));
+    await pick(page, "openai", "gpt-5.5");
+    await expect(select.locator("option", { hasText: "Locked · GPT-5.5" })).toHaveCount(0);
   });
 
   test("a model with access sends straight to Chat on that model, no pop-up", async ({ page }) => {
@@ -51,55 +101,44 @@ test.describe("Ask AI", () => {
     await expect(page.getByLabel("Model", { exact: true })).toHaveValue("openai\u0000gpt-5.5");
   });
 
-  test("pop-up only without access, keeps the text, once per session", async ({ page }) => {
+  test("without access, Home hands over to Chat, which keeps the text and asks there", async ({ page }) => {
     const w = world();
     await openDashboard(page, w);
     await page.getByLabel("Your question").fill("Summarise my week");
     await pick(page, "claude", "claude-opus-5-5");
     await page.getByRole("button", { name: "Send" }).click();
 
+    // One access flow: Chat's. Home has no pop-up of its own.
+    await expect(page).toHaveURL(/\/chat/);
     const dialog = page.getByTestId("access-dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "How would you like to chat with AI?" })).toBeVisible();
     await expect(dialog.getByText("To use claude-opus-5-5, choose one of these options.")).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Get JobShout subscription" })).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Use my own API key" })).toBeVisible();
-    // ESC closes; the typed text is still there.
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByLabel("Your question")).toHaveValue("Summarise my week");
-
-    // Second time this session: an inline note, not the pop-up.
-    await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "You don't have access to claude-opus-5-5 yet" })).toBeVisible();
-    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#chat-composer")).toHaveValue("Summarise my week");
     expect(w.streamBodies).toHaveLength(0);
   });
 
-  test("adding a working key unlocks and sends the kept message", async ({ page }) => {
+  test("adding a working key in Chat sends the question from Home", async ({ page }) => {
     const w = world({ turns: ["ok"] });
     await openDashboard(page, w);
     await page.getByLabel("Your question").fill("Draft a release note");
     await pick(page, "claude", "claude-opus-5-5");
     await page.getByRole("button", { name: "Send" }).click();
+    await expect(page).toHaveURL(/\/chat/);
     const dialog = page.getByTestId("access-dialog");
     await dialog.getByLabel("Anthropic (Claude) API key").fill(["sk", "ant", "fixture", "wxyz"].join("-"));
     await dialog.getByRole("button", { name: "Save and test" }).click();
-    await expect(page).toHaveURL(/\/chat/);
     await expect.poll(() => w.streamBodies.length).toBe(1);
     expect(w.streamBodies[0]).toMatchObject({ content: "Draft a release note", provider: "claude", model: "claude-opus-5-5" });
   });
 
-  test("Get key link opens the provider in a new tab safely", async ({ page }) => {
+  test("Home and Chat share the model: picked on Home, chosen in Chat", async ({ page }) => {
     const w = world();
     await openDashboard(page, w);
-    await pick(page, "claude", "claude-opus-5-5");
-    const link = page.getByTestId("get-key-claude");
-    await expect(link).toHaveAttribute("href", "https://platform.claude.com/settings/keys");
-    await expect(link).toHaveAttribute("target", "_blank");
-    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    await link.hover();
-    await expect(page.getByRole("tooltip")).toContainText('Keys start with "sk-ant-"');
+    await pick(page, "openai", "gpt-5.5");
+    await page.goto("/chat");
+    await expect(page.locator("#chat-model")).toHaveValue("openai\u0000gpt-5.5");
   });
 
   test("bottom sheet on a phone", async ({ page }) => {
@@ -109,6 +148,8 @@ test.describe("Ask AI", () => {
     await page.getByLabel("Your question").fill("Hi");
     await pick(page, "claude", "claude-opus-5-5");
     await page.getByRole("button", { name: "Send" }).click();
+    await expect(page).toHaveURL(/\/chat/);
+    await expect(page.getByTestId("access-dialog")).toBeVisible();
     const box = await page.getByTestId("access-dialog").boundingBox();
     expect(box).not.toBeNull();
     expect(Math.round(box!.y + box!.height)).toBe(844);
@@ -167,10 +208,11 @@ test.describe("Limit messages and alternatives", () => {
     await expect(notice.getByRole("link", { name: "Add your own key" })).toBeVisible();
   });
 
-  test("usage warning from 80%", async ({ page }) => {
+  test("usage warning from 80%, in Chat on the model picked on Home", async ({ page }) => {
     const w = world();
     await openDashboard(page, w);
     await pick(page, "openai", "gpt-5.5");
-    await expect(page.getByTestId("ask-ai").getByText("You've used over 80% of this allowance.")).toBeVisible();
+    await page.goto("/chat");
+    await expect(page.getByTestId("chat-usage").getByText("You've used over 80% of this allowance.")).toBeVisible();
   });
 });
