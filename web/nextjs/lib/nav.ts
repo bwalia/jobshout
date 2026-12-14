@@ -12,6 +12,7 @@ import {
   History,
   Home,
   Kanban,
+  MessageSquare,
   Network,
   Puzzle,
   Settings,
@@ -71,6 +72,14 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Work",
     items: [
       NAV_HOME,
+      {
+        id: "chat",
+        label: "Chat",
+        href: "/chat",
+        icon: MessageSquare,
+        match: ["/chat"],
+        keywords: ["ask ai", "assistant", "conversation", "new chat"],
+      },
       {
         id: "projects",
         label: "Projects",
