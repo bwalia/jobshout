@@ -41,7 +41,6 @@ test("the top bar and the page frame are the same everywhere", async ({ page }) 
   await page.route(/\/api\/v1\/jobs(\?|$)/, (r) =>
     r.fulfill({ json: { data: [], total: 0, counts: { running: 0, pending: 0, completed: 0, failed: 0 } } })
   );
-  await page.route(/\/api\/v1\/agent-schemas/, (r) => r.fulfill({ json: { data: [] } }));
   await page.route(/\/api\/v1\/llm-routing/, (r) => r.fulfill({ json: { mode: "fallback", chain: [], source: "env" } }));
   const lefts: Record<string, number> = {};
   for (const [path, title] of [

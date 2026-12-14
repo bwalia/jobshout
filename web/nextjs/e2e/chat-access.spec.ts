@@ -144,7 +144,7 @@ test.describe("Chat access pop-up", () => {
     const w = world({ enforcement: "on", turns: ["ok"] });
     w.decisions["ollama/"] = { allowed: true, access_type: "subscription", key_source: "platform", free_allowance: true, limit: 50, used: 7 };
     await openChat(page, w, null);
-    await expect(page.getByText("Free plan: 7 of 50 requests used this month.")).toBeVisible();
+    await expect(page.getByText("Free plan: 7 of 50 credits used this month.")).toBeVisible();
     await composer(page).fill("Hello");
     await composer(page).press("Enter");
     await expect(page.getByText("Here is your answer.").first()).toBeVisible();
@@ -161,7 +161,7 @@ test.describe("Chat access pop-up", () => {
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByText("To use the JobShout assistant, choose one of these options.")).toBeVisible();
     await expect(dialog(page)).toContainText("JobShout Basic covers JobShout's own AI models");
-    await expect(dialog(page)).toContainText("You've used this month's 50 free requests.");
+    await expect(dialog(page)).toContainText("You've used this month's 50 free credits.");
     await expect(dialog(page).getByRole("heading", { name: "Use my own API key" })).toHaveCount(0);
     await expect(dialog(page)).toContainText("there's no API key to add");
     await composer(page).press("Enter").catch(() => undefined);

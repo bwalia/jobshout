@@ -13,7 +13,6 @@ async function pageApis(page: import("@playwright/test").Page) {
   await page.route(/\/api\/v1\/jobs(\?|$)/, (r) =>
     r.fulfill({ json: { data: [], total: 0, counts: { running: 0, pending: 0, completed: 0, failed: 0 } } })
   );
-  await page.route(/\/api\/v1\/agent-schemas/, (r) => r.fulfill({ json: { data: [] } }));
 }
 
 // The menu is one config for every page; these render on the shared fixtures.

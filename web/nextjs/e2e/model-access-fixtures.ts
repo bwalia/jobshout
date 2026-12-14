@@ -62,6 +62,12 @@ export async function mockApi(page: Page, w: World) {
     json(r, r.request().method() === "GET" ? { data: [], total: 0, page: 1, per_page: 20, total_pages: 0 } : {})
   );
   await page.route("**/api/v1/metrics/task-completion**", (r) => json(r, []));
+  // Launch schemas are a plain list (GET /agent-schemas).
+  await page.route(/\/api\/v1\/agent-schemas(\?|$)/, (r) => json(r, []));
+  // The Jobs list (menu count, toasts) always carries counts.
+  await page.route(/\/api\/v1\/jobs(\?|$)/, (r) =>
+    json(r, { data: [], total: 0, counts: { running: 0, pending: 0, paused: 0, completed: 0, failed: 0, stopped: 0 } })
+  );
   await page.route("**/api/v1/agents/board**", (r) => json(r, []));
   await page.route("**/api/v1/metrics/summary**", (r) =>
     json(r, { total_tasks: 0, tasks_completed: 0, total_projects: 0, total_agents: 0, active_agents: 0 })
