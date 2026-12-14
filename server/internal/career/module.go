@@ -95,7 +95,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		ID:           uuid.New(),
 		OrgID:        orgID,
 		Name:         model.AgentNameCareerOps,
-		Role:         "Job Search Coach",
+		Role:         model.AgentRoleCareerOps,
 		Description:  &desc,
 		SystemPrompt: &prompt,
 		Status:       "active",

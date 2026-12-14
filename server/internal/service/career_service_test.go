@@ -566,7 +566,7 @@ func TestEnsureCareerOpsCreatesOnce(t *testing.T) {
 	if a1.Name != model.AgentNameCareerOps {
 		t.Fatalf("name = %q", a1.Name)
 	}
-	if a1.Role != "Career Agent" {
+	if a1.Role != model.AgentRoleCareerOps {
 		t.Fatalf("role = %q", a1.Role)
 	}
 }
@@ -589,7 +589,7 @@ func TestEnsureCareerOpsRenamesLegacy(t *testing.T) {
 	if got.ID != legacy.ID {
 		t.Fatal("must keep the existing agent")
 	}
-	if got.Name != model.AgentNameCareerOps || got.Role != "Career Agent" {
+	if got.Name != model.AgentNameCareerOps || got.Role != model.AgentRoleCareerOps {
 		t.Fatalf("got name=%q role=%q", got.Name, got.Role)
 	}
 }

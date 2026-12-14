@@ -8,6 +8,10 @@ import (
 
 const AgentNameCareerOps = "Career Agent"
 
+// AgentRoleCareerOps is the Career Agent's role: a job title, not its name
+// again (the Agents page hides a role that repeats the name).
+const AgentRoleCareerOps = "Job Search Coach"
+
 // Application tracker states. Transitions are enforced in package career.
 const (
 	CareerStatusEvaluated = "evaluated"
