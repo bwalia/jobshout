@@ -5,6 +5,7 @@
 export const ARTIFACT_KINDS = [
   { id: "article", label: "Articles", singular: "Article" },
   { id: "image", label: "Images", singular: "Image" },
+  { id: "video", label: "Videos", singular: "Video" },
 ] as const;
 
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number]["id"];
@@ -21,4 +22,8 @@ export interface ArtifactItem {
   status?: string;
   meta?: string;
   imageUrl?: string;
+  /** Opening lines of an article. */
+  excerpt?: string;
+  /** Which agent made it. */
+  agentName?: string;
 }

@@ -84,6 +84,10 @@ export interface BlogRunArticle {
   word_count: number;
   /** How well-sourced the article is, without loading its references. */
   reference_count: number;
+  /** The opening lines, filled in when runs are listed. */
+  excerpt?: string;
+  /** The cover image, when the run drew one. */
+  cover_image_url?: string;
 }
 
 /**

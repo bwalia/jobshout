@@ -404,10 +404,58 @@ func (r *blogRepository) ListByOrg(ctx context.Context, orgID uuid.UUID, params 
 		runs = append(runs, *run)
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.fillArticleCards(ctx, runs); err != nil {
+		return nil, err
+	}
 	totalPages := (total + params.PerPage - 1) / params.PerPage
 	return &model.PaginatedResponse[model.BlogRun]{
 		Data: runs, Total: total, Page: params.Page, PerPage: params.PerPage, TotalPages: totalPages,
-	}, rows.Err()
+	}, nil
+}
+
+// fillArticleCards adds each listed article's opening lines and cover, read
+// from blog_articles in one query, so the Outputs cards aren't empty boxes.
+func (r *blogRepository) fillArticleCards(ctx context.Context, runs []model.BlogRun) error {
+	ids := []uuid.UUID{}
+	for _, run := range runs {
+		if len(run.Articles) > 0 {
+			ids = append(ids, run.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := r.pool.Query(ctx, `SELECT id, COALESCE(cover_image_url, ''), left(markdown, 1500)
+		FROM blog_articles WHERE run_id = ANY($1)`, ids)
+	if err != nil {
+		return fmt.Errorf("blog_repo: article cards: %w", err)
+	}
+	defer rows.Close()
+	type card struct{ cover, excerpt string }
+	cards := map[uuid.UUID]card{}
+	for rows.Next() {
+		var id uuid.UUID
+		var cover, md string
+		if err := rows.Scan(&id, &cover, &md); err != nil {
+			return err
+		}
+		cards[id] = card{cover: cover, excerpt: markdownExcerpt(md, 220)}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range runs {
+		for j := range runs[i].Articles {
+			if c, ok := cards[runs[i].Articles[j].ID]; ok {
+				runs[i].Articles[j].Excerpt = c.excerpt
+				runs[i].Articles[j].CoverImageURL = c.cover
+			}
+		}
+	}
+	return nil
 }
 
 func (r *blogRepository) ListByAgent(ctx context.Context, orgID uuid.UUID, agentID *uuid.UUID, includeUnowned bool, params model.PaginationParams) (*model.PaginatedResponse[model.BlogRun], error) {
@@ -441,10 +489,16 @@ func (r *blogRepository) ListByAgent(ctx context.Context, orgID uuid.UUID, agent
 		runs = append(runs, *run)
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.fillArticleCards(ctx, runs); err != nil {
+		return nil, err
+	}
 	totalPages := (total + params.PerPage - 1) / params.PerPage
 	return &model.PaginatedResponse[model.BlogRun]{
 		Data: runs, Total: total, Page: params.Page, PerPage: params.PerPage, TotalPages: totalPages,
-	}, rows.Err()
+	}, nil
 }
 
 func (r *blogRepository) CreateArticles(ctx context.Context, articles []model.BlogArticle) error {

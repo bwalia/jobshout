@@ -2,6 +2,10 @@ import { resolveStoredImageSrc } from "@/lib/api/images";
 import type { ArtifactItem } from "@/lib/types/artifact";
 import type { BlogRun } from "@/lib/types/blog";
 import type { GeneratedImage } from "@/lib/types/image";
+import type { VideoRun } from "@/lib/types/video";
+
+/** Who made an output, from its agent id (the page passes a lookup). */
+export type AgentNameOf = (agentId: string | null | undefined) => string | undefined;
 
 const IMAGE_SOURCE_LABELS: Record<string, string> = {
   blog_cover: "Article cover",
@@ -18,9 +22,11 @@ function currentStepLabel(run: BlogRun): string | null {
  * One card per written article. A run that has not produced a body yet still
  * appears, so in-flight and failed work is not hidden from the library.
  */
-export function artifactsFromBlogRuns(runs: BlogRun[]): ArtifactItem[] {
+export function artifactsFromBlogRuns(runs: BlogRun[], agentNameOf: AgentNameOf = () => undefined): ArtifactItem[] {
   const items: ArtifactItem[] = [];
   for (const run of runs) {
+    // An unowned run is the Article Writer's (runs from before agents had ids).
+    const agentName = agentNameOf(run.agent_id) ?? (run.options?.writer ? undefined : "Article Writer");
     if (run.articles.length > 0) {
       for (const article of run.articles) {
         items.push({
@@ -37,6 +43,9 @@ export function artifactsFromBlogRuns(runs: BlogRun[]): ArtifactItem[] {
           meta: article.word_count
             ? `${article.word_count.toLocaleString()} words`
             : undefined,
+          excerpt: article.excerpt || undefined,
+          imageUrl: article.cover_image_url || undefined,
+          agentName,
         });
       }
       continue;
@@ -52,9 +61,42 @@ export function artifactsFromBlogRuns(runs: BlogRun[]): ArtifactItem[] {
       createdAt: run.created_at,
       status: run.status,
       meta: step ?? undefined,
+      agentName,
     });
   }
   return items;
+}
+
+const VIDEO_STATUS: Record<string, string> = {
+  scripting: "running",
+  queued: "pending",
+  rendering: "running",
+  done: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+};
+
+/** Video Producer runs as outputs; a card opens the run in its Workspace. */
+export function artifactsFromVideoRuns(
+  runs: VideoRun[],
+  agentNameOf: AgentNameOf = () => undefined,
+  workspaceOf: (agentId?: string) => string | undefined = () => undefined
+): ArtifactItem[] {
+  return runs.map((run) => {
+    const base = workspaceOf(run.agent_id);
+    return {
+      id: `video:${run.id}`,
+      kind: "video" as const,
+      title: run.title || run.topic || "Video",
+      subtitle: run.title && run.topic && run.title !== run.topic ? run.topic : undefined,
+      href: base ? `${base}&run=${run.id}` : undefined,
+      createdAt: run.created_at,
+      status: VIDEO_STATUS[run.status] ?? run.status,
+      meta: run.status === "done" && run.duration_seconds ? `${Math.round(run.duration_seconds)} s` : run.message || undefined,
+      imageUrl: run.thumbnail_url || undefined,
+      agentName: agentNameOf(run.agent_id) ?? "Video Producer",
+    };
+  });
 }
 
 /** "Cover of <title>" when the run wrote one article, else a generic label. */
