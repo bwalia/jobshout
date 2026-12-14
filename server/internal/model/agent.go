@@ -162,3 +162,12 @@ func (p *PaginationParams) Normalize() {
 		p.PerPage = 200
 	}
 }
+
+// MetadataKeyCategory is the Agents page category an agent declares
+// (metadata.category); without one the page guesses from name and role.
+const MetadataKeyCategory = "category"
+
+// CategoryAdminInfra groups the platform-operations specialists (patching,
+// secrets, traffic splits, WAF tests). An organisation can hide them from
+// its Agents page (organizations.settings.hide_admin_agents).
+const CategoryAdminInfra = "Admin / Infra"

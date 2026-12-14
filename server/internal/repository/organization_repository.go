@@ -42,12 +42,12 @@ func (r *organizationRepository) Create(ctx context.Context, org *model.Organiza
 
 func (r *organizationRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.Organization, error) {
 	query := `
-		SELECT id, name, slug, owner_id, created_at, updated_at
+		SELECT id, name, slug, owner_id, settings, created_at, updated_at
 		FROM organizations WHERE id = $1`
 
 	org := &model.Organization{}
 	err := r.pool.QueryRow(ctx, query, id).Scan(
-		&org.ID, &org.Name, &org.Slug, &org.OwnerID,
+		&org.ID, &org.Name, &org.Slug, &org.OwnerID, &org.Settings,
 		&org.CreatedAt, &org.UpdatedAt,
 	)
 	if err != nil {
@@ -61,12 +61,12 @@ func (r *organizationRepository) FindByID(ctx context.Context, id uuid.UUID) (*m
 
 func (r *organizationRepository) FindBySlug(ctx context.Context, slug string) (*model.Organization, error) {
 	query := `
-		SELECT id, name, slug, owner_id, created_at, updated_at
+		SELECT id, name, slug, owner_id, settings, created_at, updated_at
 		FROM organizations WHERE slug = $1`
 
 	org := &model.Organization{}
 	err := r.pool.QueryRow(ctx, query, slug).Scan(
-		&org.ID, &org.Name, &org.Slug, &org.OwnerID,
+		&org.ID, &org.Name, &org.Slug, &org.OwnerID, &org.Settings,
 		&org.CreatedAt, &org.UpdatedAt,
 	)
 	if err != nil {
@@ -80,11 +80,11 @@ func (r *organizationRepository) FindBySlug(ctx context.Context, slug string) (*
 
 func (r *organizationRepository) Update(ctx context.Context, org *model.Organization) error {
 	query := `
-		UPDATE organizations SET name = $1, slug = $2, updated_at = NOW()
-		WHERE id = $3
+		UPDATE organizations SET name = $1, slug = $2, settings = $3, updated_at = NOW()
+		WHERE id = $4
 		RETURNING updated_at`
 
-	return r.pool.QueryRow(ctx, query, org.Name, org.Slug, org.ID).Scan(&org.UpdatedAt)
+	return r.pool.QueryRow(ctx, query, org.Name, org.Slug, org.Settings, org.ID).Scan(&org.UpdatedAt)
 }
 
 func (r *organizationRepository) UpdateChart(ctx context.Context, orgID uuid.UUID, entries []model.UpdateOrgChartEntry) error {

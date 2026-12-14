@@ -73,7 +73,8 @@ func (h *OrganizationHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var update struct {
-		Name string `json:"name"`
+		Name     string             `json:"name"`
+		Settings *model.OrgSettings `json:"settings"`
 	}
 	if !DecodeJSON(w, r, &update) {
 		return
@@ -81,6 +82,9 @@ func (h *OrganizationHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	if update.Name != "" {
 		org.Name = update.Name
+	}
+	if update.Settings != nil {
+		org.Settings = *update.Settings
 	}
 
 	if err := h.repo.Update(r.Context(), org); err != nil {

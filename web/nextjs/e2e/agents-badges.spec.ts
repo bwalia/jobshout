@@ -39,3 +39,26 @@ test("New only for recently added agents nobody has run; last use from jobs", as
   // The role shows when it says something the name doesn't.
   await expect(card("Busy Agent")).toContainText("Recruiter");
 });
+
+for (const hide of [false, true]) {
+  test(`infra agents: grouped under Admin / Infra, hidden when the org says so (hide=${hide})`, async ({ page }) => {
+    await signIn(page, world());
+    const infra = { ...agent("4", "Linux Patch Agent", "Linux Patch Specialist", ago(90)), metadata: { builtin: "linux_patch", category: "Admin / Infra" } };
+    const agents = [agent("1", "Content Writer", "Content Writer", ago(90)), infra];
+    await page.route(/\/api\/v1\/agents(\?|$)/, (r) =>
+      r.fulfill({ json: { data: agents, total: agents.length, page: 1, per_page: 100, total_pages: 1 } })
+    );
+    await page.route(/\/api\/v1\/organizations\/o1\/?$/, (r) =>
+      r.fulfill({ json: { id: "o1", name: "Org", slug: "org", settings: { hide_admin_agents: hide } } })
+    );
+    await page.goto("/panel/agents");
+    await expect(page.getByRole("link", { name: "Content Writer", exact: true })).toBeVisible();
+    const chips = page.getByRole("group", { name: "Categories" });
+    if (hide) {
+      await expect(page.getByRole("link", { name: "Linux Patch Agent", exact: true })).toHaveCount(0);
+      await expect(chips.getByRole("button", { name: /^Admin \/ Infra/ })).toHaveCount(0);
+    } else {
+      await expect(chips.getByRole("button", { name: /^Admin \/ Infra 1$/ })).toBeVisible();
+    }
+  });
+}

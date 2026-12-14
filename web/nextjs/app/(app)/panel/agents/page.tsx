@@ -7,7 +7,8 @@ import { AlertTriangle, Bot, Download, LayoutGrid, List, Loader2, MessageSquare,
 import { CreateAgentDialog } from "@/components/agent/CreateAgentDialog";
 import { ImportAgentPackageDialog } from "@/components/agent/ImportAgentPackageDialog";
 import { AgentCard, modelBadge } from "@/components/agents/AgentCard";
-import { categoryOf, type AgentCategory } from "@/lib/agents/categories";
+import { ADMIN_INFRA, categoryOf, type AgentCategory } from "@/lib/agents/categories";
+import { useOrganization } from "@/lib/hooks/useOrganization";
 import { agentHref } from "@/lib/agents/links";
 import { hasAgentClient } from "@/lib/agents/specialist";
 import { useAgents } from "@/lib/hooks/useAgents";
@@ -92,7 +93,13 @@ export default function AgentsPage() {
     }
   }
 
-  const all = useMemo(() => data?.data ?? [], [data]);
+  // An organisation can hide the Admin / Infra specialists (Settings).
+  const { data: org } = useOrganization();
+  const hideAdmin = Boolean(org?.settings?.hide_admin_agents);
+  const all = useMemo(
+    () => (data?.data ?? []).filter((a) => !hideAdmin || categoryOf(a).name !== ADMIN_INFRA.name),
+    [data, hideAdmin]
+  );
   const categories = useMemo(() => {
     const m = new Map<string, AgentCategory>();
     for (const a of all) m.set(a.id, categoryOf(a));

@@ -59,8 +59,16 @@ const RULES: { category: AgentCategory; keywords: string[] }[] = [
   },
 ];
 
+/** Declared by the platform-operations specialists (their module seeds it);
+ *  never guessed. An organisation can hide it (Settings → Organisation). */
+export const ADMIN_INFRA: AgentCategory = {
+  name: "Admin / Infra",
+  emoji: "🖥️",
+  tile: "bg-zinc-200 dark:bg-zinc-500/20",
+};
+
 const BY_NAME = new Map(
-  [...RULES.map((r) => r.category), OTHER].map((c) => [c.name.toLowerCase(), c])
+  [...RULES.map((r) => r.category), ADMIN_INFRA, OTHER].map((c) => [c.name.toLowerCase(), c])
 );
 
 /** The category name set on the agent itself, if any. */

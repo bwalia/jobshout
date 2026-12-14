@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/api/client";
 import { useAuthStore } from "@/lib/store/auth-store";
 import type { AuthUser } from "@/lib/auth/auth";
 import { IntegrationsSettings } from "@/components/settings/IntegrationsSettings";
+import { useOrganization, useUpdateOrganization } from "@/lib/hooks/useOrganization";
 
 export default function SettingsPage() {
   const user = useAuthStore((s) => s.user);
@@ -17,22 +18,14 @@ export default function SettingsPage() {
   const [orgName, setOrgName] = useState("");
   // The organisation's real name: the field used to start empty with an
   // "Acme Corp" placeholder, which read like seeded data.
-  const [orgLoaded, setOrgLoaded] = useState(false);
+  const orgQuery = useOrganization();
+  const updateOrg = useUpdateOrganization();
+  const orgLoaded = !orgQuery.isLoading;
   const canEditOrg = user?.role === "owner" || user?.role === "admin";
+  const hideAdmin = Boolean(orgQuery.data?.settings?.hide_admin_agents);
   useEffect(() => {
-    if (!user?.org_id) return;
-    let live = true;
-    apiClient
-      .get<{ name: string }>(`/organizations/${user.org_id}`)
-      .then(({ data }) => {
-        if (live) setOrgName((n) => n || data.name || "");
-      })
-      .catch(() => {})
-      .finally(() => live && setOrgLoaded(true));
-    return () => {
-      live = false;
-    };
-  }, [user?.org_id]);
+    if (orgQuery.data?.name) setOrgName((n) => n || orgQuery.data.name);
+  }, [orgQuery.data?.name]);
 
   // Avatar display: prefer live state over the store value so an upload is
   // reflected immediately without a page reload.
@@ -294,6 +287,31 @@ export default function SettingsPage() {
             {orgSaving ? "Saving..." : "Save Organisation"}
           </button>
         </form>
+
+        <label className="mt-6 flex items-start gap-3 border-t border-border pt-5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={!hideAdmin}
+            disabled={!canEditOrg || updateOrg.isPending || !orgQuery.data}
+            onChange={(e) =>
+              updateOrg.mutate(
+                { settings: { ...(orgQuery.data?.settings ?? { hide_admin_agents: false }), hide_admin_agents: !e.target.checked } },
+                {
+                  onSuccess: () => toast.success(e.target.checked ? "Admin & infra agents shown." : "Admin & infra agents hidden."),
+                  onError: () => toast.error("Couldn't save that setting."),
+                }
+              )
+            }
+          />
+          <span>
+            <span className="font-medium">Show Admin &amp; infra agents</span>
+            <span className="block text-muted-foreground">
+              Linux Patch, Secrets Rotation, AB Testing and WAF Lab, for teams that run their own servers. Turn off to
+              keep them off the Agents page.
+            </span>
+          </span>
+        </label>
       </section>
 
       <IntegrationsSettings />
