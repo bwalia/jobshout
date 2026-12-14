@@ -7,6 +7,13 @@ import (
 )
 
 // Workflow is a user-defined multi-agent pipeline stored in the database.
+// Workflow statuses.
+const (
+	WorkflowStatusDraft    = "draft"
+	WorkflowStatusActive   = "active"
+	WorkflowStatusArchived = "archived"
+)
+
 type Workflow struct {
 	ID          uuid.UUID  `json:"id"`
 	OrgID       uuid.UUID  `json:"org_id"`
@@ -14,6 +21,9 @@ type Workflow struct {
 	Description *string    `json:"description"`
 	Status      string     `json:"status"`
 	Steps       []WorkflowStep `json:"steps,omitempty"`
+	// StepCount is set on lists (which don't load Steps) and on GetByID.
+	// A workflow with none can't be active or run.
+	StepCount int `json:"step_count"`
 	CreatedBy   *uuid.UUID `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`

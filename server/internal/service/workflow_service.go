@@ -173,6 +173,15 @@ func (s *workflowService) Update(ctx context.Context, id uuid.UUID, req model.Up
 	if req.Status != nil {
 		wf.Status = *req.Status
 	}
+	// A workflow with no steps is a draft: it can't be made active. The
+	// steps it will have are the ones in this request, if any.
+	stepCount := len(wf.Steps)
+	if req.Steps != nil {
+		stepCount = len(req.Steps)
+	}
+	if wf.Status == model.WorkflowStatusActive && stepCount == 0 {
+		return nil, ErrWorkflowNoSteps
+	}
 
 	if err := s.wfRepo.Update(ctx, wf); err != nil {
 		return nil, fmt.Errorf("workflow_svc: update: %w", err)
@@ -190,12 +199,16 @@ func (s *workflowService) Update(ctx context.Context, id uuid.UUID, req model.Up
 		}
 		wf.Steps = steps
 	}
+	wf.StepCount = len(wf.Steps)
 	return wf, nil
 }
 
 func (s *workflowService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.wfRepo.Delete(ctx, id)
 }
+
+// ErrWorkflowNoSteps: a workflow with no steps can't be run or made active.
+var ErrWorkflowNoSteps = errors.New("this workflow has no steps yet: add at least one step before running or activating it")
 
 // activeWorkflowRun are the statuses a run can still be stopped from.
 var activeWorkflowRun = []string{
@@ -211,6 +224,10 @@ func (s *workflowService) Execute(ctx context.Context, wfID uuid.UUID, orgID uui
 	// be that org's.
 	if wf.OrgID != orgID {
 		return nil, fmt.Errorf("workflow_svc: workflow %s is not in this org", wfID)
+	}
+	// An empty DAG used to "complete" at once, which read as success.
+	if len(wf.Steps) == 0 {
+		return nil, ErrWorkflowNoSteps
 	}
 
 	input := req.Input

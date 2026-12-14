@@ -19,6 +19,8 @@ export interface Workflow {
   description: string | null;
   status: string;
   steps: WorkflowStep[];
+  /** Number of steps; set on lists, which don't include the steps. */
+  step_count?: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;
