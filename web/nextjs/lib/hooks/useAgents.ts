@@ -45,6 +45,18 @@ export function useAgents(
   });
 }
 
+/** The server's page-size cap (model.PaginationParams.Normalize). */
+export const ALL_AGENTS: AgentListParams = { per_page: 200 };
+
+/**
+ * Every agent in the org, for screens that show or pick from all of them.
+ * useAgents() with no params gets the server's default page of 20, which is
+ * how the org chart showed 20 of 31 agents.
+ */
+export function useAllAgents(): UseQueryResult<PaginatedResponse<Agent>> {
+  return useAgents(ALL_AGENTS);
+}
+
 /**
  * Returns a single agent by ID.
  */

@@ -10,7 +10,7 @@ import {
   useRunScheduledTaskOnce,
   resultHrefForRun,
 } from "@/lib/hooks/useScheduler";
-import { useAgents } from "@/lib/hooks/useAgents";
+import { useAllAgents } from "@/lib/hooks/useAgents";
 import { ModelPicker, type ModelSelection } from "@/components/agent/ModelPicker";
 import { useWorkflows } from "@/lib/hooks/useWorkflows";
 import { agentHref } from "@/lib/agents/links";
@@ -119,7 +119,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function SchedulerPage() {
   const { data: tasksResponse, isLoading } = useScheduledTasks();
-  const { data: agentsResponse } = useAgents();
+  const { data: agentsResponse } = useAllAgents();
   const { data: workflowsResponse } = useWorkflows({ per_page: 100 });
   const { data: agentCatalog } = useAgentSchemas();
   const createMutation = useCreateScheduledTask();
