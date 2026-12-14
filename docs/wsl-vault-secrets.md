@@ -23,7 +23,7 @@ implement HashiCorp `auth/token/create` or `sys/policies`.
 
 | K8s Secret | WSLVault path (under mount `kv`) | Expected env keys |
 | --- | --- | --- |
-| `jobshout-core` | `jobshout/<ring>/core` | `DATABASE_PASSWORD`, `JWT_SECRET`, `PYTHON_SIDECAR_SECRET` |
+| `jobshout-core` | `jobshout/<ring>/core` | `DATABASE_PASSWORD`, `JWT_SECRET`, `PYTHON_SIDECAR_SECRET`, `SECRETS_ENCRYPTION_KEY` (see below) |
 | `jobshout-cms` | `jobshout/<ring>/cms` | `OPSAPI_API_KEY` (no gateway/Gemini keys). On **int** also `OPSAPI_API_KEY_PREVIOUS`, `OPSAPI_TOKEN` and the image store's `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_USE_SSL` — leave them out and int stops saving generated images |
 | `jobshout-research` | `jobshout/<ring>/research` | `BRAVE_SEARCH_API_KEY`, optional research `GITHUB_TOKEN` |
 | `jobshout-review` | `jobshout/<ring>/review` | `GITHUB_TOKEN`, `REVIEW_BOT_TOKEN` |
@@ -101,6 +101,26 @@ Optional / missing secrets (`research`, `linkedin`, `meta`) can wait; refs are
 `optional: true`. Populate **gemini / gateways / strix / cms / core** before
 merge so ExternalSecrets can sync on deploy.
 
+## `SECRETS_ENCRYPTION_KEY` (tenant secrets at rest)
+
+The API seals tenant secrets with AES-256-GCM using `SECRETS_ENCRYPTION_KEY`
+from `jobshout/<ring>/core`. These are org LLM provider keys, webhook signing
+secrets and integration credentials (e.g. the OpsAPI key the Article Writer
+saves for a website namespace). Without it the API logs
+`SECRETS_ENCRYPTION_KEY not set` at boot and **refuses new integration
+credentials**. In the UI that shows as "This server can't store keys encrypted
+yet" in the Article Writer's website field.
+
+- Generate once per ring: `openssl rand -hex 32` (64 hex chars are used as the
+  raw key; any other value is hashed).
+- **Never rotate or lose it.** A different or missing key makes every secret
+  sealed with it unreadable, and users must re-enter them. Keep the Vault entry
+  as the only copy of record and don't share a key across rings.
+- Setting it on a ring that ran without one is safe: plaintext rows still read
+  and are sealed the next time they are saved.
+- After adding it, sync `jobshout-core` and restart `jobshout-api` (below).
+  Verify with `SECRETS_ENCRYPTION_KEY` in the step 4 loop.
+
 ## After chart deploy: sync and restart
 
 1. Wait for ESO (or force-sync):
@@ -123,7 +143,7 @@ merge so ExternalSecrets can sync on deploy.
 4. Verify key presence only, not values:
    ```bash
    kubectl -n <ring> exec deploy/jobshout-api -- sh -c \
-     'for k in GEMINI_API_KEY OPSAPI_API_KEY IMAGE_JWT_SECRET; do
+     'for k in GEMINI_API_KEY OPSAPI_API_KEY IMAGE_JWT_SECRET SECRETS_ENCRYPTION_KEY; do
         eval v=\$$k; echo "$k=$([ -n \"$v\" ] && echo SET || echo unset)"; done'
    ```
 

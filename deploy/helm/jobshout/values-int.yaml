@@ -14,6 +14,9 @@ logLevel: debug
 extraSecretRefs:
   # DATABASE_PASSWORD / JWT_SECRET / PYTHON_SIDECAR_SECRET override Helm
   # placeholders in jobshout-secrets (which RP resets every deploy).
+  # jobshout-core also carries SECRETS_ENCRYPTION_KEY (openssl rand -hex 32,
+  # unique per ring, never rotated). Without it the API refuses new
+  # integration credentials. See docs/wsl-vault-secrets.md.
   - jobshout-core
   - jobshout-cms
   # BRAVE_SEARCH_API_KEY: general web search for the Research Agent. Without
