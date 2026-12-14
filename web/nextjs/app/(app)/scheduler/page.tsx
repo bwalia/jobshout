@@ -368,7 +368,7 @@ export default function SchedulerPage() {
           onClick={() => (showForm ? resetForm() : setShowForm(true))}
           className="inline-flex h-9 items-center whitespace-nowrap rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          {showForm ? "Cancel" : "Schedule Task"}
+          {showForm ? "Cancel" : "New schedule"}
         </button>
       }
     >
@@ -377,7 +377,7 @@ export default function SchedulerPage() {
       {showForm && (
         <section className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-base font-semibold">
-            {editingId ? "Edit schedule" : "New Scheduled Task"}
+            {editingId ? "Edit schedule" : "New schedule"}
           </h2>
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -667,7 +667,7 @@ export default function SchedulerPage() {
               )}
 
               <div className="space-y-2">
-                <label htmlFor="schedule-type" className="text-sm font-medium">Schedule Type</label>
+                <label htmlFor="schedule-type" className="text-sm font-medium">Repeats</label>
                 <select
                   id="schedule-type"
                   disabled={Boolean(editingId)}
@@ -839,7 +839,7 @@ export default function SchedulerPage() {
                   : "Save changes"
                 : createMutation.isPending
                   ? "Creating..."
-                  : "Create Scheduled Task"}
+                  : "Create schedule"}
             </button>
           </form>
         </section>
@@ -852,9 +852,9 @@ export default function SchedulerPage() {
         </div>
       ) : tasks.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-12 text-center">
-          <p className="text-sm text-muted-foreground">No scheduled tasks yet.</p>
+          <p className="text-sm text-muted-foreground">No schedules yet.</p>
           <button type="button" onClick={() => setShowForm(true)} className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
-            Schedule a task
+            New schedule
           </button>
         </div>
       ) : (
@@ -993,7 +993,7 @@ export default function SchedulerPage() {
                   </button>
                   <button
                     onClick={() => {
-                      if (confirm("Delete this scheduled task?")) {
+                      if (confirm("Delete this schedule?")) {
                         deleteMutation.mutate(task.id);
                       }
                     }}
