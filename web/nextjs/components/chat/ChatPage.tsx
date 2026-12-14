@@ -22,7 +22,7 @@ import { chatDraft, lastModel, meterFor, pendingAsk, sessionModel, usageLevel, t
 import { CHAT_ACCESS, MODEL_ERROR } from "@/lib/strings/ai";
 import type { ModelError } from "@/lib/types/model-access";
 import { useQueryClient } from "@tanstack/react-query";
-import { sessionTitle, type ChatMessage, type ChatResponse } from "@/lib/types/chat";
+import { sessionTitle, type ChatMessage, type ChatResponse, type ChatSession } from "@/lib/types/chat";
 import { MessageList } from "./MessageList";
 import { Composer } from "./Composer";
 import { ChatHeader } from "./ChatHeader";
@@ -164,14 +164,26 @@ export function ChatPage({ className }: { className?: string }) {
       setStreaming("");
       setRunningLabel("Thinking");
       let id = sessionId;
+      // The server names a chat from its first message as the turn starts;
+      // reload the list on the turn's first event so the new title shows
+      // now, not only once the whole reply is in (or never, if it drops).
+      let titled = false;
       try {
         id = await ensureSession();
         if (turn !== turnRef.current) return;
+        const sessionNow = id;
         await streamChatMessage(
           id,
           content || "yes",
           (ev) => {
             if (turn !== turnRef.current) return;
+            if (!titled) {
+              titled = true;
+              const s = (qc.getQueryData<{ data?: ChatSession[] }>(chatKeys.sessions())?.data ?? []).find(
+                (x) => x.id === sessionNow
+              );
+              if (!s || sessionTitle(s) === "New chat") void qc.invalidateQueries({ queryKey: chatKeys.sessions() });
+            }
             if (ev.type === "token" && ev.token) {
               setRunningLabel(null);
               setStreaming((s) => s + ev.token);
