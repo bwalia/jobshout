@@ -177,17 +177,17 @@ function ProvidersTab() {
   }
 
   return (
-    <div className="max-w-4xl space-y-8">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
+    <div className="space-y-8">
+      <div className="flex items-start justify-between gap-4">
+        <p className="max-w-prose text-sm text-muted-foreground">
           Configure LLM providers (local and cloud) for your agents and workflows. Click a built-in
           provider to see the models it offers.
         </p>
         <button
           onClick={() => setShowForm(!showForm)}
-          className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          {showForm ? "Cancel" : "Add Provider"}
+          {showForm ? "Cancel" : "Add provider"}
         </button>
       </div>
 
