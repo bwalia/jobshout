@@ -7,6 +7,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
+	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
 )
@@ -20,10 +21,26 @@ func NewOrganizationHandler(repo repository.OrganizationRepository) *Organizatio
 	return &OrganizationHandler{repo: repo, validate: validator.New()}
 }
 
-func (h *OrganizationHandler) GetByID(w http.ResponseWriter, r *http.Request) {
+// ownOrg reads {orgID} and allows only the caller's own organisation. The
+// routes used to trust the URL, so anyone signed in could read, rename or
+// re-wire the org chart of any organisation whose id they had.
+func ownOrg(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "orgID"))
 	if err != nil {
 		RespondError(w, http.StatusBadRequest, "invalid org ID")
+		return uuid.Nil, false
+	}
+	if mine, err := uuid.Parse(middleware.GetOrgID(r.Context())); err != nil || mine != id {
+		// Not found, not forbidden: don't confirm another org exists.
+		RespondError(w, http.StatusNotFound, "organization not found")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *OrganizationHandler) GetByID(w http.ResponseWriter, r *http.Request) {
+	id, ok := ownOrg(w, r)
+	if !ok {
 		return
 	}
 
@@ -40,9 +57,12 @@ func (h *OrganizationHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OrganizationHandler) Update(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "orgID"))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid org ID")
+	id, ok := ownOrg(w, r)
+	if !ok {
+		return
+	}
+	if role := middleware.GetRole(r.Context()); role != "owner" && role != "admin" {
+		RespondError(w, http.StatusForbidden, "Only an owner or admin can change the organisation.")
 		return
 	}
 
@@ -71,9 +91,8 @@ func (h *OrganizationHandler) Update(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OrganizationHandler) UpdateChart(w http.ResponseWriter, r *http.Request) {
-	orgID, err := uuid.Parse(chi.URLParam(r, "orgID"))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid org ID")
+	orgID, ok := ownOrg(w, r)
+	if !ok {
 		return
 	}
 
