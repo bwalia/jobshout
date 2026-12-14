@@ -64,7 +64,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 	desc := "Drafts job descriptions and hiring outreach. The human publishes and invites."
 	prompt := "You help recruiters draft clear JDs. Never invent salary. Never invite candidates."
 	return &model.Agent{
-		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameHiringAssistant, Role: "Hiring Assistant",
+		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameHiringAssistant, Role: "Recruiter",
 		Description: &desc, SystemPrompt: &prompt, Status: "active", EngineType: model.EngineGoNative,
 		EngineConfig: map[string]any{}, Metadata: map[string]any{model.MetadataKeyBuiltin: model.BuiltinHiringAssistant},
 	}

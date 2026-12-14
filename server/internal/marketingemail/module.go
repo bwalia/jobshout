@@ -128,7 +128,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		ID:           uuid.New(),
 		OrgID:        orgID,
 		Name:         model.AgentNameMarketingEmail,
-		Role:         "Marketing Email Writer",
+		Role:         "Email Copywriter",
 		Description:  &desc,
 		SystemPrompt: &prompt,
 		Status:       "active",

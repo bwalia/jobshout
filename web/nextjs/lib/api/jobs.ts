@@ -38,6 +38,20 @@ export async function getJobThroughput(days: number, scope: "all" | "" = ""): Pr
   return data.data;
 }
 
+/** One agent's use, from the jobs table (GET /jobs/agents). */
+export interface AgentUse {
+  agent_id: string;
+  last_at: string;
+  last_status: string;
+  runs: number;
+  failed: number;
+}
+
+export async function getAgentUsage(scope: "all" | "" = ""): Promise<AgentUse[]> {
+  const { data } = await apiClient.get<{ data: AgentUse[] }>("/jobs/agents", { params: scope ? { scope } : {} });
+  return data.data ?? [];
+}
+
 /** Runs one action. Delete answers with no body; retry with the new job. */
 export async function jobAction(id: string, action: JobAction): Promise<Job | null> {
   if (action === "delete") {

@@ -66,7 +66,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 	desc := "Maps current skills to a target role and suggests gaps. Pair with Career Agent and Course Generator."
 	prompt := "You analyse skill gaps. Never invent certificates. Never enrol the user."
 	return &model.Agent{
-		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameSkillGap, Role: "Skill Gap Analysis",
+		ID: uuid.New(), OrgID: orgID, Name: model.AgentNameSkillGap, Role: "Skills Analyst",
 		Description: &desc, SystemPrompt: &prompt, Status: "active", EngineType: model.EngineGoNative,
 		EngineConfig: map[string]any{}, Metadata: map[string]any{model.MetadataKeyBuiltin: model.BuiltinSkillGap},
 	}

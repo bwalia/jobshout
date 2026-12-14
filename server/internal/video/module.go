@@ -202,7 +202,7 @@ func Seed(orgID uuid.UUID) *model.Agent {
 		ID:           uuid.New(),
 		OrgID:        orgID,
 		Name:         model.AgentNameVideo,
-		Role:         "Video Producer",
+		Role:         "Video Creator",
 		Description:  &desc,
 		SystemPrompt: &prompt,
 		Status:       "active",

@@ -196,6 +196,22 @@ func (s *Service) Throughput(ctx context.Context, c Caller, everyone bool, days 
 	return out, nil
 }
 
+// AgentUse is one agent's use in a scope: the Agents page's "Used 2h ago"
+// and "New" badge, from the same jobs as the Jobs and Runs pages.
+type AgentUse struct {
+	AgentID    uuid.UUID `json:"agent_id"`
+	LastAt     time.Time `json:"last_at"`
+	LastStatus string    `json:"last_status"`
+	Runs       int       `json:"runs"`
+	Failed     int       `json:"failed"`
+}
+
+// UsageByAgent is AgentUse for each agent the caller (or, for an admin
+// asking for everyone, the org) has run.
+func (s *Service) UsageByAgent(ctx context.Context, c Caller, everyone bool) ([]AgentUse, error) {
+	return s.store.UsageByAgent(ctx, s.scope(c, everyone))
+}
+
 // Summary is what the nav badge and the finish toasts need.
 type Summary struct {
 	Running  int            `json:"running"`

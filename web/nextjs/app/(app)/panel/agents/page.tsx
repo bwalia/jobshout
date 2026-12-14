@@ -13,6 +13,7 @@ import { hasAgentClient } from "@/lib/agents/specialist";
 import { useAgents } from "@/lib/hooks/useAgents";
 import { usePinnedAgents } from "@/lib/hooks/usePinnedAgents";
 import { useRunFailures } from "@/lib/hooks/useRunFailures";
+import { useAgentUsage, withLastUse } from "@/lib/hooks/useAgentUsage";
 import { useUiStore } from "@/lib/store/ui-store";
 import type { Agent } from "@/lib/types/agent";
 import { cn } from "@/lib/utils/cn";
@@ -47,7 +48,17 @@ function profileHref(agent: Agent): string {
 export default function AgentsPage() {
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useAgents({ per_page: 100 });
-  const { byAgent } = useRunFailures();
+  const { byAgent: sampled } = useRunFailures();
+  const used = useAgentUsage();
+  // Failures as sampled before; last use from every job the user started.
+  const byAgent = useMemo(() => {
+    const m = new Map(sampled);
+    used.forEach((u, id) => {
+      const s = withLastUse(m.get(id), u);
+      if (s) m.set(id, s);
+    });
+    return m;
+  }, [sampled, used]);
   const { pinned, toggle } = usePinnedAgents();
   const openRunDialog = useUiStore((s) => s.openRunDialog);
   const [query, setQuery] = useState("");

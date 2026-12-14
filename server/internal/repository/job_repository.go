@@ -124,6 +124,17 @@ func jobScopeWhere(s jobs.Scope) *jobWhere {
 	return w
 }
 
+// jobScopeWhereWithDeleted is jobScopeWhere counting deleted jobs too: a
+// job someone cleared from the list was still a run.
+func jobScopeWhereWithDeleted(s jobs.Scope) *jobWhere {
+	w := &jobWhere{}
+	w.add("j.org_id = ?", s.OrgID)
+	if s.UserID != nil {
+		w.add("j.user_id = ?", *s.UserID)
+	}
+	return w
+}
+
 func jobFilterWhere(f jobs.Filter, withStatus bool) *jobWhere {
 	w := jobScopeWhere(f.Scope)
 	if withStatus && len(f.Statuses) > 0 {
@@ -233,6 +244,30 @@ func (r *JobRepository) FinishedPerDay(ctx context.Context, s jobs.Scope, from t
 			return nil, err
 		}
 		out[d.Day] = d
+	}
+	return out, rows.Err()
+}
+
+func (r *JobRepository) UsageByAgent(ctx context.Context, s jobs.Scope) ([]jobs.AgentUse, error) {
+	w := jobScopeWhereWithDeleted(s)
+	w.add("j.agent_id IS NOT NULL")
+	rows, err := r.pool.Query(ctx, `SELECT j.agent_id,
+		    MAX(j.created_at),
+		    (array_agg(j.status ORDER BY j.created_at DESC))[1],
+		    COUNT(*),
+		    COUNT(*) FILTER (WHERE j.status = 'failed')
+		FROM jobs j WHERE `+w.sql()+` GROUP BY j.agent_id`, w.args...)
+	if err != nil {
+		return nil, fmt.Errorf("job_repo: usage by agent: %w", err)
+	}
+	defer rows.Close()
+	out := []jobs.AgentUse{}
+	for rows.Next() {
+		var u jobs.AgentUse
+		if err := rows.Scan(&u.AgentID, &u.LastAt, &u.LastStatus, &u.Runs, &u.Failed); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
 	}
 	return out, rows.Err()
 }

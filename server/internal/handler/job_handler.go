@@ -135,6 +135,22 @@ func (h *JobHandler) Throughput(w http.ResponseWriter, r *http.Request) {
 	RespondJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
+// UsageByAgent serves GET /jobs/agents: per agent, when it last ran and how
+// often, from the jobs table (?scope=all for an admin's whole org).
+func (h *JobHandler) UsageByAgent(w http.ResponseWriter, r *http.Request) {
+	c, ok := jobCaller(r)
+	if !ok {
+		RespondError(w, http.StatusUnauthorized, "Sign in again.")
+		return
+	}
+	out, err := h.svc.UsageByAgent(r.Context(), c, r.URL.Query().Get("scope") == "all")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	RespondJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
 // parseDay reads a date or an RFC 3339 time. A bare date as an upper bound
 // means the end of that day.
 func parseDay(s string, end bool) (*time.Time, error) {

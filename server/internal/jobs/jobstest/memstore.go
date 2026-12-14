@@ -135,6 +135,35 @@ func (m *MemStore) FinishedPerDay(_ context.Context, s Scope, from time.Time, lo
 	return out, nil
 }
 
+func (m *MemStore) UsageByAgent(_ context.Context, s Scope) ([]AgentUse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	by := map[uuid.UUID]*AgentUse{}
+	for _, j := range m.jobs {
+		// Deleted jobs count: they were still runs.
+		if j.AgentID == nil || j.OrgID != s.OrgID || (s.UserID != nil && (j.UserID == nil || *j.UserID != *s.UserID)) {
+			continue
+		}
+		u := by[*j.AgentID]
+		if u == nil {
+			u = &AgentUse{AgentID: *j.AgentID}
+			by[*j.AgentID] = u
+		}
+		u.Runs++
+		if j.Status == StatusFailed {
+			u.Failed++
+		}
+		if j.CreatedAt.After(u.LastAt) {
+			u.LastAt, u.LastStatus = j.CreatedAt, j.Status
+		}
+	}
+	out := make([]AgentUse, 0, len(by))
+	for _, u := range by {
+		out = append(out, *u)
+	}
+	return out, nil
+}
+
 func (m *MemStore) Events(_ context.Context, id uuid.UUID, _ int) ([]Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -1641,6 +1641,7 @@ func main() {
 				r.Get("/", jobHandler.List)
 				r.Get("/summary", jobHandler.Summary)
 				r.Get("/throughput", jobHandler.Throughput)
+				r.Get("/agents", jobHandler.UsageByAgent)
 				r.Post("/bulk", jobHandler.Bulk)
 				r.Post("/clear-completed", jobHandler.ClearCompleted)
 				r.Route("/{jobID}", func(r chi.Router) {

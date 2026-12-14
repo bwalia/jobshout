@@ -22,6 +22,9 @@ type Store interface {
 	// them in.
 	FinishedPerDay(ctx context.Context, s Scope, from time.Time, loc *time.Location) (map[string]DayCount, error)
 	Events(ctx context.Context, id uuid.UUID, limit int) ([]Event, error)
+	// UsageByAgent is, per agent with jobs in s, when it last ran and how
+	// many runs (and failures) it has. Deleted jobs still count as use.
+	UsageByAgent(ctx context.Context, s Scope) ([]AgentUse, error)
 
 	// Link records what runs the job once the feature knows it.
 	Link(ctx context.Context, id uuid.UUID, runKind string, runID *uuid.UUID, canPause bool) error
