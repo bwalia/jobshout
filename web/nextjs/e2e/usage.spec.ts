@@ -127,6 +127,7 @@ const MODELS = {
 
 interface UsageWorld {
   empty?: boolean;
+  unpriced?: number;
 }
 
 async function mockUsage(page: Page, u: UsageWorld = {}) {
@@ -139,7 +140,7 @@ async function mockUsage(page: Page, u: UsageWorld = {}) {
       empty
         ? { ...SUMMARY, total_actions: 0, videos_generated: 0, agent_runs: 0, tasks_run: 0, ai_calls: 0, ai_cost: money(0, 0),
             most_used_model: null, most_expensive_model: null, by_feature: [], previous: undefined }
-        : SUMMARY
+        : { ...SUMMARY, unpriced_calls: u.unpriced ?? 0 }
     )
   );
   await page.route(/\/api\/v1\/usage\/events(\?|$)/, (r) =>
@@ -176,6 +177,16 @@ test.describe("Usage dashboard", () => {
     // 850 of 1000: over 80%, so the allowance warns.
     await expect(page.getByTestId("usage-card-allowance")).toContainText("850 used · 150 left");
     await expect(page.getByTestId("usage-card-allowance")).toContainText("Plan resets on");
+  });
+
+  test("calls without a price say why, on hover or focus", async ({ page }) => {
+    await openUsage(page, { unpriced: 8 });
+    const why = page.getByRole("button", { name: "Why aren't these calls priced?" });
+    await expect(page.getByText("8 calls without a price not included")).toBeVisible();
+    await expect(page.getByRole("tooltip")).toBeHidden();
+    await why.focus();
+    await expect(page.getByRole("tooltip")).toContainText("no price on file");
+    await expect(why).toHaveAccessibleDescription(/no price on file/);
   });
 
   test("tabs switch views, also with the keyboard", async ({ page }) => {

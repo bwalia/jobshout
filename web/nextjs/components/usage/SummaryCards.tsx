@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Cpu,
   Gauge,
+  Info,
   ListChecks,
   PoundSterling,
   DollarSign,
@@ -174,8 +175,25 @@ export function SummaryCards({
             <div className="flex flex-col gap-0.5">
               <Change current={costNow} previous={costPrev} lowerIsBetter />
               {(s?.unpriced_calls ?? 0) > 0 && (
-                <span className="text-xs text-muted-foreground">
+                <span className="group relative inline-flex items-center gap-1 text-xs text-muted-foreground">
                   {s?.unpriced_calls} call{s?.unpriced_calls === 1 ? "" : "s"} without a price not included
+                  <button
+                    type="button"
+                    aria-describedby="unpriced-calls-tip"
+                    aria-label="Why aren't these calls priced?"
+                    className="rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Info className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                  <span
+                    id="unpriced-calls-tip"
+                    role="tooltip"
+                    className="pointer-events-none invisible absolute bottom-full left-0 z-20 mb-1 w-64 rounded-md border border-border bg-popover p-2 text-xs text-popover-foreground opacity-0 shadow-md transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+                  >
+                    These AI calls used a model with no price on file, such as a self-hosted model or one added
+                    without rates. They count towards calls and tokens, but not towards cost, so the real total may
+                    be higher.
+                  </span>
                 </span>
               )}
             </div>
