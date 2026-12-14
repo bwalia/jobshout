@@ -96,55 +96,44 @@ test.describe("Ask AI", () => {
     await expect(page.getByLabel("Model", { exact: true })).toHaveValue("openai\u0000gpt-5.5");
   });
 
-  test("pop-up only without access, keeps the text, once per session", async ({ page }) => {
+  test("without access, Home hands over to Chat, which keeps the text and asks there", async ({ page }) => {
     const w = world();
     await openDashboard(page, w);
     await page.getByLabel("Your question").fill("Summarise my week");
     await pick(page, "claude", "claude-opus-5-5");
     await page.getByRole("button", { name: "Send" }).click();
 
+    // One access flow: Chat's. Home has no pop-up of its own.
+    await expect(page).toHaveURL(/\/chat/);
     const dialog = page.getByTestId("access-dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "How would you like to chat with AI?" })).toBeVisible();
     await expect(dialog.getByText("To use claude-opus-5-5, choose one of these options.")).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Get JobShout subscription" })).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Use my own API key" })).toBeVisible();
-    // ESC closes; the typed text is still there.
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByLabel("Your question")).toHaveValue("Summarise my week");
-
-    // Second time this session: an inline note, not the pop-up.
-    await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "You don't have access to claude-opus-5-5 yet" })).toBeVisible();
-    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#chat-composer")).toHaveValue("Summarise my week");
     expect(w.streamBodies).toHaveLength(0);
   });
 
-  test("adding a working key unlocks and sends the kept message", async ({ page }) => {
+  test("adding a working key in Chat sends the question from Home", async ({ page }) => {
     const w = world({ turns: ["ok"] });
     await openDashboard(page, w);
     await page.getByLabel("Your question").fill("Draft a release note");
     await pick(page, "claude", "claude-opus-5-5");
     await page.getByRole("button", { name: "Send" }).click();
+    await expect(page).toHaveURL(/\/chat/);
     const dialog = page.getByTestId("access-dialog");
     await dialog.getByLabel("Anthropic (Claude) API key").fill(["sk", "ant", "fixture", "wxyz"].join("-"));
     await dialog.getByRole("button", { name: "Save and test" }).click();
-    await expect(page).toHaveURL(/\/chat/);
     await expect.poll(() => w.streamBodies.length).toBe(1);
     expect(w.streamBodies[0]).toMatchObject({ content: "Draft a release note", provider: "claude", model: "claude-opus-5-5" });
   });
 
-  test("Get key link opens the provider in a new tab safely", async ({ page }) => {
+  test("Home and Chat share the model: picked on Home, chosen in Chat", async ({ page }) => {
     const w = world();
     await openDashboard(page, w);
-    await pick(page, "claude", "claude-opus-5-5");
-    const link = page.getByTestId("get-key-claude");
-    await expect(link).toHaveAttribute("href", "https://platform.claude.com/settings/keys");
-    await expect(link).toHaveAttribute("target", "_blank");
-    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    await link.hover();
-    await expect(page.getByRole("tooltip")).toContainText('Keys start with "sk-ant-"');
+    await pick(page, "openai", "gpt-5.5");
+    await page.goto("/chat");
+    await expect(page.locator("#chat-model")).toHaveValue("openai\u0000gpt-5.5");
   });
 
   test("bottom sheet on a phone", async ({ page }) => {
@@ -154,6 +143,8 @@ test.describe("Ask AI", () => {
     await page.getByLabel("Your question").fill("Hi");
     await pick(page, "claude", "claude-opus-5-5");
     await page.getByRole("button", { name: "Send" }).click();
+    await expect(page).toHaveURL(/\/chat/);
+    await expect(page.getByTestId("access-dialog")).toBeVisible();
     const box = await page.getByTestId("access-dialog").boundingBox();
     expect(box).not.toBeNull();
     expect(Math.round(box!.y + box!.height)).toBe(844);
@@ -212,10 +203,11 @@ test.describe("Limit messages and alternatives", () => {
     await expect(notice.getByRole("link", { name: "Add your own key" })).toBeVisible();
   });
 
-  test("usage warning from 80%", async ({ page }) => {
+  test("usage warning from 80%, in Chat on the model picked on Home", async ({ page }) => {
     const w = world();
     await openDashboard(page, w);
     await pick(page, "openai", "gpt-5.5");
-    await expect(page.getByTestId("ask-ai").getByText("You've used over 80% of this allowance.")).toBeVisible();
+    await page.goto("/chat");
+    await expect(page.getByTestId("chat-usage").getByText("You've used over 80% of this allowance.")).toBeVisible();
   });
 });
