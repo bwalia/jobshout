@@ -1372,7 +1372,7 @@ func main() {
 	agentSchemaHandler := handler.NewAgentSchemaHandler()
 	taskRunHandler := handler.NewTaskRunHandler(taskRunSvc)
 	orgHandler := handler.NewOrganizationHandler(orgRepo)
-	marketplaceHandler := handler.NewMarketplaceHandler(pool, logger)
+	marketplaceHandler := handler.NewMarketplaceHandler(pool, agentSvc, logger)
 	knowledgeHandler := handler.NewKnowledgeHandler(pool, knowledgeIngestSvc, logger)
 	// Property PA: install/upgrade the Seller PA and Manager PA agents per org.
 	propertyPAHandler := handler.NewPropertyPAHandler(&propertypa.Installer{

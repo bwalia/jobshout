@@ -14,7 +14,7 @@ export function CategoryFilter({
   return (
     // overflow-x-auto with no-scrollbar allows horizontal scrolling on small screens
     <div className="relative">
-      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+      <div role="group" aria-label="Categories" className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
         {categories.map((category) => {
           const isActive = category === activeCategory;
           return (

@@ -6,6 +6,8 @@ interface ImportAgentDialogProps {
   agentName: string;
   agentModelProvider: string;
   agentModelName: string;
+  /** A built-in template: the team gets a copy of its own agent. */
+  isCopy?: boolean;
   agentCategory: string;
   agentDescription: string;
   /** Whether the import mutation is currently in-flight */
@@ -18,6 +20,7 @@ export function ImportAgentDialog({
   agentName,
   agentModelProvider,
   agentModelName,
+  isCopy = false,
   agentCategory,
   agentDescription,
   isImporting = false,
@@ -62,11 +65,12 @@ export function ImportAgentDialog({
           id="import-dialog-title"
           className="text-lg font-semibold leading-tight"
         >
-          Import {agentName} to your team?
+          {isCopy ? `Add a copy of ${agentName}?` : `Import ${agentName} to your team?`}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          This agent will be added to your organisation and ready to assign to
-          projects immediately.
+          {isCopy
+            ? "A second one with the same tools, which you can rename and give its own instructions."
+            : "This agent will be added to your organisation and ready to assign to projects immediately."}
         </p>
 
         {/* Agent preview card */}
@@ -84,9 +88,11 @@ export function ImportAgentDialog({
                   {agentCategory}
                 </span>
               </div>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {agentModelProvider} &middot; {agentModelName}
-              </p>
+              {(agentModelProvider || agentModelName) && (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {[agentModelProvider, agentModelName].filter(Boolean).join(" · ")}
+                </p>
+              )}
               <p className="mt-2 text-sm text-muted-foreground line-clamp-3">
                 {agentDescription}
               </p>
@@ -110,7 +116,7 @@ export function ImportAgentDialog({
             disabled={isImporting}
             className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
-            {isImporting ? "Importing…" : "Confirm Import"}
+            {isImporting ? "Adding…" : isCopy ? "Add a copy" : "Confirm Import"}
           </button>
         </div>
       </div>

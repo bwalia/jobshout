@@ -1,20 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import type { MarketplaceAgent } from "@/lib/api/marketplace";
-import { THEME_BADGE } from "@/lib/status-colors";
+import { agentHref } from "@/lib/agents/links";
+import { categoryOf } from "@/lib/agents/categories";
 
 interface MarketplaceCardProps {
   agent: MarketplaceAgent;
   onImport: (agentId: string) => void;
 }
-
-const CATEGORY_COLORS: Record<string, string> = {
-  Engineering: THEME_BADGE.info,
-  Design: THEME_BADGE.purple,
-  QA: THEME_BADGE.success,
-  Management: THEME_BADGE.orange,
-  DevOps: THEME_BADGE.danger,
-};
 
 function formatDownloadCount(count: number): string {
   if (count >= 1000) {
@@ -24,8 +18,8 @@ function formatDownloadCount(count: number): string {
 }
 
 export function MarketplaceCard({ agent, onImport }: MarketplaceCardProps) {
-  const categoryColour =
-    CATEGORY_COLORS[agent.category] ?? "bg-secondary text-secondary-foreground";
+  const category = categoryOf(agent);
+  const template = Boolean(agent.builtin);
 
   // Build star display: filled stars up to Math.floor(rating), partial or empty remainder
   const fullStars = Math.floor(agent.rating);
@@ -36,13 +30,11 @@ export function MarketplaceCard({ agent, onImport }: MarketplaceCardProps) {
     <div className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
       {/* Avatar placeholder + category badge row */}
       <div className="flex items-start justify-between">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-xl font-bold text-primary">
-          {agent.name.charAt(0)}
+        <div className={`flex h-12 w-12 items-center justify-center rounded-full text-xl ${category.tile}`} aria-hidden>
+          {category.emoji}
         </div>
-        <span
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${categoryColour}`}
-        >
-          {agent.category}
+        <span className="inline-flex items-center rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
+          {category.name}
         </span>
       </div>
 
@@ -50,7 +42,9 @@ export function MarketplaceCard({ agent, onImport }: MarketplaceCardProps) {
       <div className="mt-3">
         <h3 className="font-semibold leading-tight">{agent.name}</h3>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          {agent.model_provider} &middot; {agent.model_name}
+          {template
+            ? agent.role || "Built-in agent"
+            : [agent.model_provider, agent.model_name].filter(Boolean).join(" · ") || agent.role}
         </p>
       </div>
 
@@ -59,7 +53,8 @@ export function MarketplaceCard({ agent, onImport }: MarketplaceCardProps) {
         {agent.description}
       </p>
 
-      {/* Stats row */}
+      {/* Stats row: community listings only */}
+      {!template && (
       <div className="mt-4 flex items-center gap-4 text-xs text-muted-foreground">
         {/* Download count */}
         <span className="flex items-center gap-1">
@@ -120,6 +115,7 @@ export function MarketplaceCard({ agent, onImport }: MarketplaceCardProps) {
           {agent.rating.toFixed(1)}
         </span>
       </div>
+      )}
 
       {/* Author ID */}
       {agent.author_id && (
@@ -128,14 +124,30 @@ export function MarketplaceCard({ agent, onImport }: MarketplaceCardProps) {
         </p>
       )}
 
-      {/* Import button */}
-      <button
-        type="button"
-        onClick={() => onImport(agent.id)}
-        className="mt-4 inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Import
-      </button>
+      {template && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {agent.agent_id ? "Built in · on your team" : "Built in"}
+        </p>
+      )}
+
+      {/* A built-in that a copy can't carry (its tools are the platform's)
+          is offered as the team's own agent; the rest can be added. */}
+      {template && !agent.clonable && agent.agent_id ? (
+        <Link
+          href={agentHref(agent.agent_id)}
+          className="mt-4 inline-flex h-9 w-full items-center justify-center rounded-md border border-border px-4 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Open
+        </Link>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onImport(agent.id)}
+          className="mt-4 inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {template ? "Add a copy" : "Import"}
+        </button>
+      )}
     </div>
   );
 }

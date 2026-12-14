@@ -71,9 +71,16 @@ const BY_NAME = new Map(
   [...RULES.map((r) => r.category), ADMIN_INFRA, OTHER].map((c) => [c.name.toLowerCase(), c])
 );
 
+/** Anything with a name and role that may declare a category: an agent, or
+ *  a marketplace listing. */
+export type Categorisable = Pick<Agent, "name" | "role"> & {
+  metadata?: Agent["metadata"];
+  category?: string;
+};
+
 /** The category name set on the agent itself, if any. */
-function declared(agent: Agent): string {
-  const own = (agent as Agent & { category?: unknown }).category;
+function declared(agent: Categorisable): string {
+  const own = agent.category;
   const meta = agent.metadata?.category;
   const v = typeof own === "string" && own.trim() ? own : typeof meta === "string" ? meta : "";
   return v.trim();
@@ -84,7 +91,7 @@ function matchesWord(text: string, keyword: string): boolean {
   return new RegExp(`(^|[^a-z0-9])${k}`, "i").test(text);
 }
 
-export function categoryOf(agent: Agent): AgentCategory {
+export function categoryOf(agent: Categorisable): AgentCategory {
   const own = declared(agent);
   if (own) {
     // A category we know keeps its icon; a new one gets the neutral tile.

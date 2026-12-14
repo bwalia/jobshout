@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { agentHref } from "@/lib/agents/links";
+import { ADMIN_INFRA, categoryOf } from "@/lib/agents/categories";
+import { useOrganization } from "@/lib/hooks/useOrganization";
 import { agentKeys } from "@/lib/hooks/useAgents";
 import { MarketplaceCard } from "@/components/marketplace/MarketplaceCard";
 import { CategoryFilter } from "@/components/marketplace/CategoryFilter";
@@ -16,7 +18,6 @@ import {
   type MarketplaceAgent,
 } from "@/lib/api/marketplace";
 
-const CATEGORIES = ["All", "Engineering", "Design", "QA", "Management", "DevOps"];
 
 // Skeleton card shown while the agent list is loading
 function AgentCardSkeleton() {
@@ -50,7 +51,7 @@ export default function MarketplacePage() {
   const queryClient = useQueryClient();
 
   const {
-    data: agents = [],
+    data: listed = [],
     isLoading,
     isError,
     error,
@@ -66,9 +67,13 @@ export default function MarketplacePage() {
       // The new agent must show up in every agent list without a reload, and
       // be one click away rather than something to go and find.
       queryClient.invalidateQueries({ queryKey: agentKeys.lists() });
-      toast.success(`"${pendingImport?.name}" has been added to your team.`, {
-        action: { label: "Open agent", onClick: () => router.push(agentHref(data.id)) },
-      });
+      queryClient.invalidateQueries({ queryKey: ["marketplace-agents"] });
+      toast.success(
+        data.existing
+          ? `"${pendingImport?.name}" is already on your team.`
+          : `A copy of "${pendingImport?.name}" has been added to your team.`,
+        { action: { label: "Open agent", onClick: () => router.push(agentHref(data.id)) } }
+      );
       setPendingImport(null);
     },
     onError: (err: unknown) => {
@@ -78,16 +83,38 @@ export default function MarketplacePage() {
     },
   });
 
+  // The organisation may hide the Admin / Infra agents (Settings).
+  const { data: org } = useOrganization();
+  const hideAdmin = Boolean(org?.settings?.hide_admin_agents);
+  const agents = useMemo(
+    () => listed.filter((a) => !hideAdmin || categoryOf(a).name !== ADMIN_INFRA.name),
+    [listed, hideAdmin]
+  );
+
+  // Chips come from what is listed (busiest first), not a fixed list that
+  // named categories nothing belonged to.
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of agents) {
+      const name = categoryOf(a).name;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const names = Array.from(counts.keys()).sort(
+      (x, y) => (x === "Other" ? 1 : y === "Other" ? -1 : counts.get(y)! - counts.get(x)! || x.localeCompare(y))
+    );
+    return ["All", ...names];
+  }, [agents]);
+  const category = categories.includes(activeCategory) ? activeCategory : "All";
+
   // Client-side filtering applied on top of the live data
   const filteredAgents = agents.filter((agent) => {
-    const matchesCategory =
-      activeCategory === "All" || agent.category === activeCategory;
+    const matchesCategory = category === "All" || categoryOf(agent).name === category;
     const searchLower = searchQuery.toLowerCase();
     const matchesSearch =
       searchQuery === "" ||
-      agent.name.toLowerCase().includes(searchLower) ||
-      agent.model_name.toLowerCase().includes(searchLower) ||
-      agent.description.toLowerCase().includes(searchLower);
+      [agent.name, agent.role, agent.model_name, agent.description].some((f) =>
+        (f ?? "").toLowerCase().includes(searchLower)
+      );
     return matchesCategory && matchesSearch;
   });
 
@@ -115,8 +142,7 @@ export default function MarketplacePage() {
           AI Agent Marketplace
         </h1>
         <p className="mt-2 max-w-xl text-muted-foreground">
-          Discover and import pre-built AI agents crafted by the community.
-          One click to add them to your team.
+          Agents to add to your team: the built-in specialists and any shared by the community.
         </p>
 
         {/* Search bar */}
@@ -149,8 +175,8 @@ export default function MarketplacePage() {
 
       {/* Category filter */}
       <CategoryFilter
-        categories={CATEGORIES}
-        activeCategory={activeCategory}
+        categories={categories}
+        activeCategory={category}
         onCategoryChange={setActiveCategory}
       />
 
@@ -179,8 +205,8 @@ export default function MarketplacePage() {
           Showing{" "}
           <span className="font-medium text-foreground">{filteredAgents.length}</span>{" "}
           agent{filteredAgents.length !== 1 ? "s" : ""}
-          {activeCategory !== "All" && (
-            <> in <span className="font-medium text-foreground">{activeCategory}</span></>
+          {category !== "All" && (
+            <> in <span className="font-medium text-foreground">{category}</span></>
           )}
           {searchQuery && (
             <> matching &ldquo;<span className="font-medium text-foreground">{searchQuery}</span>&rdquo;</>
@@ -252,7 +278,8 @@ export default function MarketplacePage() {
           agentName={pendingImport.name}
           agentModelProvider={pendingImport.model_provider}
           agentModelName={pendingImport.model_name}
-          agentCategory={pendingImport.category}
+          agentCategory={categoryOf(pendingImport).name}
+          isCopy={Boolean(pendingImport.builtin)}
           agentDescription={pendingImport.description}
           isImporting={importMutation.isPending}
           onConfirm={handleImportConfirm}
