@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.AddTask
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -179,6 +180,12 @@ fun AgentDetailScreen(model: AppModel, nav: NavController, agentId: String, acti
                             Modifier.fillMaxWidth().height(48.dp).testTag("run-agent"),
                         ) {
                             Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Run", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            { nav.navigate(Routes.newTask(a.id)) },
+                            Modifier.fillMaxWidth().testTag("new-task"),
+                        ) {
+                            Icon(Icons.Outlined.AddTask, null); Spacer(Modifier.width(6.dp)); Text("New task")
                         }
                         OutlinedButton(
                             { askInChat(a) },
