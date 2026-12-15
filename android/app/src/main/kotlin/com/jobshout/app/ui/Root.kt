@@ -1,14 +1,15 @@
 package com.jobshout.app.ui
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,11 +22,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -37,8 +43,11 @@ import com.jobshout.app.ui.screens.AgentsScreen
 import com.jobshout.app.ui.screens.ApprovalDetailScreen
 import com.jobshout.app.ui.screens.ApprovalsScreen
 import com.jobshout.app.ui.screens.CallAgentScreen
+import com.jobshout.app.ui.screens.ChatListScreen
+import com.jobshout.app.ui.screens.ChatSessionScreen
 import com.jobshout.app.ui.screens.HomeScreen
 import com.jobshout.app.ui.screens.MeScreen
+import com.jobshout.app.ui.screens.MoreScreen
 import com.jobshout.app.ui.screens.SignInScreen
 import com.jobshout.app.ui.screens.TaskDetailScreen
 import com.jobshout.app.ui.screens.WorkScreen
@@ -61,20 +70,25 @@ object Routes {
     const val WORK = "work"
     const val APPROVALS = "approvals"
     const val ME = "me"
+    const val CHAT = "chat"
+    const val MORE = "more"
     fun agent(id: String) = "agent/$id"
     fun runAgent(id: String) = "agent/$id/run"
     fun task(id: String) = "task/$id"
     fun approval(id: String) = "approval/$id"
+    fun chat(id: String, title: String?) = "chat/$id" + (title?.let { "?title=" + Uri.encode(it) } ?: "")
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
+// iPhone order: Home, Agents, Chat, then the rest. Approvals and Me sit under
+// More, as they do on iPhone; More carries the approvals badge.
 private val tabs = listOf(
     Tab(Routes.HOME, "Home", Icons.Outlined.Home),
     Tab(Routes.AGENTS, "Agents", Icons.Outlined.AutoAwesome),
+    Tab(Routes.CHAT, "Chat", Icons.AutoMirrored.Outlined.Chat),
     Tab(Routes.WORK, "Work", Icons.Outlined.Layers),
-    Tab(Routes.APPROVALS, "Approvals", Icons.Outlined.VerifiedUser),
-    Tab(Routes.ME, "Me", Icons.Outlined.AccountCircle),
+    Tab(Routes.MORE, "More", Icons.Outlined.MoreHoriz),
 )
 
 @Composable
@@ -85,18 +99,31 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
 
-    LaunchedEffect(focus) { if (focus > 0) nav.selectTab(Routes.APPROVALS) }
+    // The lit tab is the stack you're in, so "Ask in chat" from an agent stays
+    // under Agents. It changes on a tab tap, or when a tab's root is showing
+    // (which covers Back to Home).
+    var activeTab by rememberSaveable { mutableStateOf(Routes.HOME) }
+    LaunchedEffect(current) { tabs.firstOrNull { it.route == current }?.let { activeTab = it.route } }
+
+    // A notification tap: More, then Approvals on top of it.
+    LaunchedEffect(focus) {
+        if (focus > 0) {
+            activeTab = Routes.MORE
+            nav.selectTab(Routes.MORE)
+            if (current != Routes.APPROVALS) nav.navigate(Routes.APPROVALS) { launchSingleTop = true }
+        }
+    }
 
     Scaffold(
         bottomBar = {
             NavigationBar {
                 tabs.forEach { tab ->
                     NavigationBarItem(
-                        selected = current == tab.route,
-                        onClick = { nav.selectTab(tab.route) },
+                        selected = activeTab == tab.route,
+                        onClick = { activeTab = tab.route; nav.selectTab(tab.route) },
                         label = { Text(tab.label) },
                         icon = {
-                            if (tab.route == Routes.APPROVALS && pending > 0) {
+                            if (tab.route == Routes.MORE && pending > 0) {
                                 BadgedBox(badge = { Badge { Text("$pending") } }) { Icon(tab.icon, null) }
                             } else Icon(tab.icon, null)
                         },
@@ -109,8 +136,14 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
             composable(Routes.HOME) { HomeScreen(model, nav) }
             composable(Routes.AGENTS) { AgentsScreen(model, nav) }
             composable(Routes.WORK) { WorkScreen(model, nav) }
+            composable(Routes.CHAT) { ChatListScreen(model, nav) }
+            composable(Routes.MORE) { MoreScreen(model, nav) }
             composable(Routes.APPROVALS) { ApprovalsScreen(model, nav) }
-            composable(Routes.ME) { MeScreen(model) }
+            composable(Routes.ME) { MeScreen(model) { nav.popBackStack() } }
+            composable(
+                "chat/{id}?title={title}",
+                arguments = listOf(navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) { ChatSessionScreen(model, nav, it.arguments?.getString("id")!!, it.arguments?.getString("title")) }
             composable("agent/{id}") { AgentDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
             composable("agent/{id}/run") { CallAgentScreen(model, nav, it.arguments?.getString("id")!!) }
             composable("task/{id}") { TaskDetailScreen(model, nav, it.arguments?.getString("id")!!) }

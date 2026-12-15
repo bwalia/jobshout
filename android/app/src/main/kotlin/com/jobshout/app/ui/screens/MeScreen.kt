@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -49,7 +51,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MeScreen(model: AppModel) {
+fun MeScreen(model: AppModel, onBack: () -> Unit) {
     val me = remember { Resource<User>() }
     val devices = remember { Resource<List<Device>>() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -64,7 +66,10 @@ fun MeScreen(model: AppModel) {
     LaunchedEffect(Unit) { load() }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Me") })
+        TopAppBar(
+            title = { Text("Me") },
+            navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+        )
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 val u = me.value

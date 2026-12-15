@@ -41,10 +41,12 @@ the two disagree, fix whichever is wrong in both places, not just one.
    - Launch forms come from `/agent-schemas`, with no per-agent code
      (`.claude/rules/agent-modules.md`). A specialist with a web Workspace opens
      `/panel/agents/{id}?tab=workspace` in the browser.
-7. **Navigation.** A bottom bar holds at most five tabs (Material). The phone tabs are
-   Home, Agents, Work, Approvals and Me. Chat, Schedules and Freelance (iOS
-   tabs 3, 6 and 4) come in phase B, from Home and a "More" entry, and use a
-   navigation rail on tablets.
+7. **Navigation.** A bottom bar holds at most five tabs (Material). Phase A had
+   Home, Agents, Work, Approvals and Me. From the chat PR the tabs are Home,
+   Agents, Chat, Work and More, in iPhone order (where Approvals and Me also sit
+   under More). More carries the approvals badge, and a notification tap opens
+   More → Approvals. Schedules, Freelance and the task board join More later in
+   phase B; tablets get a navigation rail.
 
 ## Parity matrix (iPhone → Android)
 
@@ -62,8 +64,8 @@ the two disagree, fix whichever is wrong in both places, not just one.
 | Run agent: schema-driven launch form, project picker, "My work" | ✅ (`LaunchFormTest` = iOS rules) |
 | Open specialist workspace on web | ✅ (list checked against iOS by test) |
 | New task from an agent | 🅱 |
-| Ask in chat (agent → chat session) | 🅱 |
-| Chat tab: sessions, SSE-over-POST stream, confirmations | 🅱 |
+| Ask in chat (agent → chat session) | ✅ phase B (chat PR) |
+| Chat tab: sessions, SSE-over-POST stream, confirmations | ✅ phase B (chat PR): titles from the server, tool rows hidden, `ChatStreamTest` |
 | Work: filters, task detail, runs, output, cost, polling | ✅ (+ link to the approval a run waits on) |
 | Task board view | 🅱 |
 | Approvals inbox + badge, detail, approve (biometric) / reject with reason | ✅ |
@@ -95,10 +97,15 @@ the two disagree, fix whichever is wrong in both places, not just one.
 Approvals, Me, CI (`.github/workflows/android.yml`: kit tests, debug and minified
 staging builds, lint).
 
-**B: the rest of the iPhone app.** Chat (OkHttp SSE over POST, the same events
+**B: the rest of the iPhone app.** ✅ Chat (OkHttp SSE over POST, the same events
 as `ChatStreamClient.swift`: deltas, `tool_call`, `tool_result`,
-`confirmation`), New task, Task board, Schedules, Freelance, "More" navigation,
-tablet layout.
+`confirmation`, `clarify`) and "More" navigation. Still to do: New task, Task
+board, Schedules, Freelance, tablet layout.
+
+Chat needed one server fix: `chat_sessions` and `chat_messages` only allowed
+sources `web`, `telegram` and `api` (migration 000009), so every native
+`POST /chat/sessions` returned 500, on iPhone as well. Migration 000099 adds
+`ios` and `android`.
 
 **C: ship.** FCM push (after the server change above), notification tap →
 Approvals, Compose UI test of the core loop against int, Play Console app, fastlane

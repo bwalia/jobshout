@@ -81,7 +81,10 @@ fun ApprovalsScreen(model: AppModel, nav: NavController) {
     LaunchedEffect(revision(model, LiveEvent.Topic.APPROVALS)) { load() }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Approvals") })
+        TopAppBar(
+            title = { Text("Approvals") },
+            navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+        )
         ResourceView(approvals, ::load) { list ->
             PullToRefreshBox(approvals.isLoading, { scope.launch { load() } }) {
                 LazyColumn(Modifier.fillMaxSize()) {

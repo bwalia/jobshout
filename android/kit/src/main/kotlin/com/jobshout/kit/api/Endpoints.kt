@@ -54,7 +54,11 @@ object Endpoints {
     val approval = Endpoint("GET", "/approvals/{approvalID}")
     val decideApproval = Endpoint("POST", "/approvals/{approvalID}/decide")
 
+    val chatSessions = Endpoint("GET", "/chat/sessions")
     val startChatSession = Endpoint("POST", "/chat/sessions")
+    val deleteChatSession = Endpoint("DELETE", "/chat/sessions/{sessionID}")
+    val chatMessages = Endpoint("GET", "/chat/sessions/{sessionID}/messages")
+    val streamChatMessage = Endpoint("POST", "/chat/sessions/{sessionID}/messages/stream")
 
     val liveEvents = Endpoint("GET", "/ws")
 
@@ -63,6 +67,8 @@ object Endpoints {
         devices, revokeDevice, setDevicePush,
         agents, agent, agentKnowledge, agentSkills, agentSchemas, genericAgentSchema,
         projects, createProject, tasks, launchTask, task, taskRuns,
-        approvals, approval, decideApproval, startChatSession, liveEvents,
+        approvals, approval, decideApproval,
+        chatSessions, startChatSession, deleteChatSession, chatMessages, streamChatMessage,
+        liveEvents,
     )
 }
