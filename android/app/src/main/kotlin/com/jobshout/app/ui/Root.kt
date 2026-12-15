@@ -1,5 +1,6 @@
 package com.jobshout.app.ui
 
+import com.jobshout.app.push.AskForNotifications
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,8 +150,11 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
     val nav = rememberNavController()
     val pending by model.pendingApprovals.collectAsState()
     val focus by model.approvalsFocus.collectAsState()
+    val taskFocus by model.taskFocus.collectAsState()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
+
+    AskForNotifications()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A rail needs ~520dp for eight items, so a phone on its side keeps the bar.
@@ -174,12 +179,25 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
         }
 
         // A notification tap opens Approvals: a tab on the rail, under More on a phone.
+        // The handled count is saved so a rotation doesn't open it again.
+        var seenFocus by rememberSaveable { mutableIntStateOf(0) }
         LaunchedEffect(focus) {
-            if (focus > 0) {
+            if (focus > seenFocus) {
+                seenFocus = focus
                 if (rail) select(Routes.APPROVALS) else {
                     select(Routes.MORE)
                     if (current != Routes.APPROVALS) nav.navigate(Routes.APPROVALS) { launchSingleTop = true }
                 }
+            }
+        }
+        // A finished-task notification opens that task, under Work.
+        var seenTask by rememberSaveable { mutableIntStateOf(0) }
+        LaunchedEffect(taskFocus) {
+            val (n, id) = taskFocus ?: return@LaunchedEffect
+            if (n > seenTask) {
+                seenTask = n
+                select(Routes.WORK)
+                nav.navigate(Routes.task(id))
             }
         }
 

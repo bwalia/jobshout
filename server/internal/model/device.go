@@ -16,6 +16,7 @@ type Device struct {
 	AppVersion      string    `json:"app_version"`
 	PushToken       *string   `json:"-"`
 	PushEnvironment *string   `json:"push_environment,omitempty"`
+	PushProvider    string    `json:"push_provider,omitempty"`
 	HasPush         bool      `json:"has_push"`
 	CreatedAt       time.Time `json:"created_at"`
 	LastSeenAt      time.Time `json:"last_seen_at"`
@@ -32,11 +33,19 @@ type DeviceInfo struct {
 }
 
 // DevicePushRequest registers (or clears, with an empty token) a device's
-// APNs token.
+// push token. Provider is apns (the default, so older iPhone builds keep
+// working) or fcm. Environment is the APNs gateway; FCM has only one.
 type DevicePushRequest struct {
 	Token       string `json:"token" validate:"max=512"`
+	Provider    string `json:"provider" validate:"omitempty,oneof=apns fcm"`
 	Environment string `json:"environment" validate:"omitempty,oneof=sandbox production"`
 }
+
+// Push providers.
+const (
+	PushProviderAPNs = "apns"
+	PushProviderFCM  = "fcm"
+)
 
 // LogoutRequest revokes the session a refresh token belongs to.
 type LogoutRequest struct {
@@ -53,4 +62,10 @@ type AppleSignInRequest struct {
 	FullName      string      `json:"full_name" validate:"max=255"`
 	OrgName       string      `json:"org_name" validate:"max=255"`
 	Device        *DeviceInfo `json:"device,omitempty"`
+}
+
+// PushTarget is one device token to notify.
+type PushTarget struct {
+	Token    string
+	Provider string
 }

@@ -72,7 +72,7 @@ Freelance/bids mirror jobshout.com `/projects` (same seeded catalog until the Ru
 ### APNs gap (intentional leftover)
 
 - **Client:** registers for remote notifications, uploads device push token via `PUT /devices/{id}/push`, opens Approvals on notification tap.
-- **Server:** no APNs sender yet. Approval notices still go through Slack/Teams/Telegram (`notifyManager` → `notifSvc`). Device table + token storage exist; push-when-approval-needed waits on an APNs sender that reads `devices.push_token`.
+- **Server:** no APNs sender yet. The push pipeline exists (`server/internal/push`: approval requests to the org, finished tasks to their creator) with an FCM sender for Android; iPhone tokens are stored as `push_provider = apns` and wait for an APNs `push.Sender`. Approval notices also go through Slack/Teams/Telegram (`notifyManager` → `notifSvc`).
 
 ## Related
 

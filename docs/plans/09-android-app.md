@@ -76,7 +76,7 @@ the two disagree, fix whichever is wrong in both places, not just one.
 | Freelance: projects, detail, submit bid | ✅ phase B (schedules PR): same fixed catalog and simulated bid as iOS (`FreelanceTest` keeps them in step) |
 | Me: profile, signed-in devices, revoke, sign out, sign out everywhere | ✅ |
 | Live WebSocket with backoff + foreground resync | ✅ (socket closes in background) |
-| Push: token registration + tap → Approvals | 🖥 then 🅲. See below |
+| Push: token registration + tap → Approvals | ✅ phase C (push PR): approval requests and finished tasks; tap opens Approvals or the task. Needs a Firebase project to switch on (see Push below) |
 | Watch app | 🅲 Wear OS, only if there's demand |
 | Mac app | n/a (Android has no desktop counterpart; use the web) |
 | UI test against a real server (`CoreLoopUITests`) | 🅲 Compose UI test, same walk-through |
@@ -84,12 +84,13 @@ the two disagree, fix whichever is wrong in both places, not just one.
 
 ## Server work Android needs
 
-- **Push (FCM).** `PUT /devices/{id}/push` takes `{token, environment: sandbox|production}`, which
-  describes APNs. Add `provider` (`apns` | `fcm`), defaulting to `apns` so iOS is
-  unchanged, plus a migration (`IF NOT EXISTS`) and an FCM sender beside the
-  APNs sender. iOS is still waiting on its APNs sender too (`ios/Brand/TESTFLIGHT.md`),
-  so build both senders behind one `notify.Push` interface, triggered by
-  `approval.requested` and task completion.
+- ✅ **Push (FCM).** `PUT /devices/{id}/push` takes `provider` (`apns` | `fcm`,
+  default `apns` so older iPhone builds are unchanged; migration 000100). The
+  `push` package wraps the live-events broadcaster: `approval.requested` notifies
+  every device in the org, a task moving to done notifies its creator's devices.
+  Each provider is a `push.Sender`; FCM (HTTP v1, service account) is built,
+  APNs isn't yet, so iPhone tokens are stored but not notified
+  (`ios/Brand/TESTFLIGHT.md`).
 - **App Links.** `/.well-known/assetlinks.json` on each ring, next to
   `apple-app-site-association`, once the Play signing key exists.
 - **Google OAuth.** Nothing to do: the native flow already returns `jobshout://`.
@@ -115,10 +116,34 @@ sources `web`, `telegram` and `api` (migration 000009), so every native
 `POST /chat/sessions` returned 500, on iPhone as well. Migration 000099 adds
 `ios` and `android`.
 
-**C: ship.** FCM push (after the server change above), notification tap →
-Approvals, Compose UI test of the core loop against int, Play Console app, fastlane
+**C: ship.** ✅ FCM push and notification taps (Approvals, or the finished task),
+Compose UI test of the core loop against int, Play Console app, fastlane
 `supply` to the internal track, Play Data safety form (copy the App Store privacy
 answers), adaptive icon from `docs/brand/icon-layers/`.
+
+## Push
+
+Off until a Firebase project exists; with no config the app and server run as
+before.
+
+1. Create a Firebase project and add three Android apps: `com.jobshout.app.dev`
+   (debug), `com.jobshout.app.staging` and `com.jobshout.app`.
+2. **App:** pass the config as Gradle properties or environment variables, never
+   a committed `google-services.json`:
+   `jobshout.fcm.projectId`, `jobshout.fcm.senderId`, `jobshout.fcm.apiKey`,
+   `jobshout.fcm.appId.debug|staging|release`
+   (or `JOBSHOUT_FCM_PROJECTID`, `JOBSHOUT_FCM_SENDERID`, `JOBSHOUT_FCM_APIKEY`,
+   `JOBSHOUT_FCM_APPID_DEBUG|STAGING|RELEASE`). Any missing value builds an
+   app with push off.
+3. **Server:** a service account with the Firebase Cloud Messaging API role; put
+   its key file in Vault at `jobshout/<ring>/push` as `FCM_SERVICE_ACCOUNT_JSON`
+   (`jobshout-push`, listed for int), then restart `jobshout-api`. The log says
+   `push: FCM enabled`.
+
+Messages are data-only (`title`, `body`, `kind` = `approval` | `task`, and the
+id), so the app builds every notification and a tap behaves the same whether
+it was open or not. Android 13+ asks for notification permission once, after
+sign-in. A token FCM reports as unregistered is cleared from its device.
 
 ## Not doing
 

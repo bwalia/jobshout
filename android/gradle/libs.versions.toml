@@ -12,6 +12,7 @@ biometric = "1.4.0"
 browser = "1.10.0"
 snakeyaml = "2.7"
 junit = "4.13.2"
+firebaseBom = "35.3.0"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -35,6 +36,8 @@ lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.r
 navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

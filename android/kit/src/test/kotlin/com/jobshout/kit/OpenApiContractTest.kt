@@ -44,4 +44,14 @@ class OpenApiContractTest {
         val spec = File(System.getProperty("openapi.spec") ?: "../../server/api/openapi.yaml").readText()
         assertTrue(spec.contains("enum: [ios, android, macos, watchos]"))
     }
+
+    @Test
+    fun pushRequestMatchesTheSpec() {
+        val body = com.jobshout.kit.api.JobShoutJson.encodeToString(
+            com.jobshout.kit.api.DevicePushRequest.serializer(), com.jobshout.kit.api.DevicePushRequest("t"))
+        // encodeDefaults matters: without it the provider is dropped and the server assumes APNs.
+        assertTrue("provider missing from $body", body.contains("\"provider\":\"fcm\""))
+        val spec = File(System.getProperty("openapi.spec") ?: "../../server/api/openapi.yaml").readText()
+        assertTrue(spec.contains("enum: [apns, fcm]"))
+    }
 }

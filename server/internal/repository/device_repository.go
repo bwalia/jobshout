@@ -27,7 +27,7 @@ type DeviceRepository interface {
 	// SetPush stores (or clears, with an empty token) the device's push
 	// token. A token moves with the install: it is cleared from any other
 	// row first, so a phone that switches account stops notifying the old one.
-	SetPush(ctx context.Context, id, userID uuid.UUID, token, environment string) (bool, error)
+	SetPush(ctx context.Context, id, userID uuid.UUID, token, provider, environment string) (bool, error)
 }
 
 type deviceRepository struct {
@@ -39,12 +39,12 @@ func NewDeviceRepository(pool *pgxpool.Pool) DeviceRepository {
 	return &deviceRepository{pool: pool}
 }
 
-const deviceColumns = `id, user_id, platform, name, app_version, push_token, push_environment, created_at, last_seen_at`
+const deviceColumns = `id, user_id, platform, name, app_version, push_token, push_environment, push_provider, created_at, last_seen_at`
 
 func scanDevice(row pgx.Row) (*model.Device, error) {
 	d := &model.Device{}
 	if err := row.Scan(&d.ID, &d.UserID, &d.Platform, &d.Name, &d.AppVersion,
-		&d.PushToken, &d.PushEnvironment, &d.CreatedAt, &d.LastSeenAt); err != nil {
+		&d.PushToken, &d.PushEnvironment, &d.PushProvider, &d.CreatedAt, &d.LastSeenAt); err != nil {
 		return nil, err
 	}
 	d.HasPush = d.PushToken != nil && *d.PushToken != ""
@@ -120,7 +120,7 @@ func (r *deviceRepository) DeleteAllForUser(ctx context.Context, userID uuid.UUI
 	return nil
 }
 
-func (r *deviceRepository) SetPush(ctx context.Context, id, userID uuid.UUID, token, environment string) (bool, error) {
+func (r *deviceRepository) SetPush(ctx context.Context, id, userID uuid.UUID, token, provider, environment string) (bool, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("begin: %w", err)
@@ -137,8 +137,8 @@ func (r *deviceRepository) SetPush(ctx context.Context, id, userID uuid.UUID, to
 		}
 	}
 	tag, err := tx.Exec(ctx, `
-		UPDATE devices SET push_token = $1, push_environment = $2, last_seen_at = NOW()
-		WHERE id = $3 AND user_id = $4`, tokenArg, envArg, id, userID)
+		UPDATE devices SET push_token = $1, push_environment = $2, push_provider = $3, last_seen_at = NOW()
+		WHERE id = $4 AND user_id = $5`, tokenArg, envArg, provider, id, userID)
 	if err != nil {
 		return false, fmt.Errorf("setting push token: %w", err)
 	}
