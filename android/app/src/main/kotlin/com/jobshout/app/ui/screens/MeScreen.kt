@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MeScreen(model: AppModel, onBack: () -> Unit) {
+fun MeScreen(model: AppModel, onBack: (() -> Unit)?) {
     val me = remember { Resource<User>() }
     val devices = remember { Resource<List<Device>>() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -68,7 +68,7 @@ fun MeScreen(model: AppModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Me") },
-            navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            navigationIcon = { onBack?.let { IconButton(it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } } },
         )
         LazyColumn(Modifier.fillMaxSize()) {
             item {

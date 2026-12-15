@@ -46,7 +46,10 @@ the two disagree, fix whichever is wrong in both places, not just one.
    Agents, Chat, Work and More, in iPhone order (where Approvals and Me also sit
    under More). More carries the approvals badge, and a notification tap opens
    More → Approvals. The task board opens from Work; Schedules and Freelance sit
-   under More; tablets get a navigation rail.
+   under More. On a tablet (600dp wide and 520dp tall or more) a navigation
+   rail shows every section directly, as the iPad tab bar does: Home, Agents,
+   Chat, Work, Schedules, Freelance, Approvals (badged) and Me, with no More.
+   Content is centred at 840dp at most. A phone on its side keeps the bar.
 
 ## Parity matrix (iPhone → Android)
 
@@ -100,7 +103,7 @@ staging builds, lint).
 **B: the rest of the iPhone app.** ✅ Chat (OkHttp SSE over POST, the same events
 as `ChatStreamClient.swift`: deltas, `tool_call`, `tool_result`,
 `confirmation`, `clarify`), "More" navigation, ✅ New task and ✅ the task
-board, ✅ Schedules and ✅ Freelance. Still to do: tablet layout.
+board, ✅ Schedules, ✅ Freelance and ✅ the tablet layout. Phase B is complete.
 
 Freelance is a fixed catalog with a simulated bid, as on iOS: the jobshout.com
 freelance API trusts identity headers plus an internal token only its web tier
