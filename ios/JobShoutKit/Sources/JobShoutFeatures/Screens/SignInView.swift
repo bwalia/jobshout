@@ -27,6 +27,12 @@ struct SignInView: View {
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
+                        Image("BrandMark", bundle: .module)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 56, height: 56)
+                            .padding(.bottom, 4)
+                            .accessibilityHidden(true)
                         Text("JobShout")
                             .font(.largeTitle.bold())
                         Text("Call agents, watch the work, approve what matters.")
