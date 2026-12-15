@@ -2,6 +2,10 @@
 
 The brand lives in [`docs/brand/`](../../docs/brand/BRAND.md): the Shout wheel,
 palette, type and voice. This folder holds the Apple masters it generates.
+The Apple apps wear the web panel's navy and gold (a navy wheel on warm
+paper, gold live agent), not the jobshout.com gradient; the sources are in
+`docs/brand/panel/`. The sign-in screen's wheel is `BrandMark` in
+JobShoutKit's `Brand.xcassets` (navy, pale blue in dark mode).
 
 | File | Purpose |
 |---|---|
@@ -21,4 +25,4 @@ python3 docs/brand/tools/build-brand.py
 ```
 
 For Liquid Glass (macOS 26 / iOS 26), build an `AppIcon.icon` in Icon Composer
-from `docs/brand/icon-layers/`.
+from `docs/brand/panel/icon-layers/`.

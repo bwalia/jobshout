@@ -35,7 +35,12 @@ let package = Package(
         ),
         .target(name: "JobShoutAuth", dependencies: ["JobShoutCore", "JobShoutAPI"]),
         .target(name: "JobShoutLive", dependencies: ["JobShoutCore", "JobShoutAPI"]),
-        .target(name: "JobShoutFeatures", dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive"]),
+        .target(
+            name: "JobShoutFeatures",
+            dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive"],
+            // Brand.xcassets: the Shout wheel, built by docs/brand/tools/build-brand.py.
+            resources: [.process("Resources")]
+        ),
         .testTarget(
             name: "JobShoutKitTests",
             dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive", "JobShoutFeatures"]

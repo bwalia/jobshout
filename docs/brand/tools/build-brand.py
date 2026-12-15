@@ -44,8 +44,8 @@ MARK_STOPS = (FUCHSIA, ROSE, AMBER)
 TEXT_STOPS = (FUCHSIA, ROSE, AMBER)
 
 # The panel uses Daybook's palette (navy ink, muted gold, warm paper), so
-# its copy of the mark is navy with a gold live agent and a gold "Shout". Only
-# web/nextjs gets these; jobshout.com and the Apple icons keep the brand.
+# its copy of the mark is navy with a gold live agent and a gold "Shout".
+# web/nextjs and the Apple apps get these; jobshout.com keeps the brand.
 PANEL = {
     "MARK_STOPS": ("#1D3A5F", "#274B78", "#3F6699"),
     "TEXT_STOPS": ("#8A6A22", "#9C7A2E", "#B08C3A"),
@@ -197,6 +197,35 @@ FIELD = f"""
     <filter id="iconShadow" x="-10%" y="-10%" width="120%" height="125%">
       <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.38"/>
     </filter>"""
+
+
+# The Apple icons wear the panel's colours: a navy wheel on warm paper, a soft
+# navy glow from the top left and gold from the bottom right. Same ids as
+# FIELD, so the icon builders take either; swap it in with palette(APPLE).
+FIELD_PANEL = """
+    <radialGradient id="field" cx="0.5" cy="0.35" r="0.85">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#FBFAF6"/><stop offset="0.8" stop-color="#F3F0E8"/><stop offset="1" stop-color="#E9E4D8"/>
+    </radialGradient>
+    <radialGradient id="glowA" cx="0.22" cy="0.15" r="0.75">
+      <stop offset="0" stop-color="#3F6699" stop-opacity="0.16"/><stop offset="0.6" stop-color="#3F6699" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.88" cy="0.92" r="0.6">
+      <stop offset="0" stop-color="#D4B26A" stop-opacity="0.30"/><stop offset="1" stop-color="#D4B26A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hubGlow" cx="0.5" cy="0.5" r="0.42">
+      <stop offset="0" stop-color="#3F6699" stop-opacity="0.18"/><stop offset="0.4" stop-color="#3F6699" stop-opacity="0.06"/><stop offset="1" stop-color="#3F6699" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.60"/><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0.10"/><stop offset="1" stop-color="#14213D" stop-opacity="0.10"/>
+    </linearGradient>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#14213D" flood-opacity="0.28"/>
+    </filter>
+    <filter id="iconShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.30"/>
+    </filter>"""
+
+APPLE = {**PANEL, "FIELD": FIELD_PANEL, "PLUM": "#E9E4D8"}
 
 
 def scaled(inner: str, s: float) -> str:
@@ -393,19 +422,47 @@ def main() -> None:
         w = int(src.read_text().split('width="', 2)[1].split('"')[0])
         render(src, png / f"{name}@2x.png", w * 2)
 
-    # Apple asset catalogs.
-    ios = ROOT / "ios"
-    for cat in ("App", "Watch/App"):
-        shutil.copy(png / "icon-ios-1024.png", ios / cat / "Assets.xcassets/AppIcon.appiconset/AppIcon.png")
-    mac_set = ios / "Mac/App/Assets.xcassets/AppIcon.appiconset"
-    shutil.copy(png / "icon-mac-1024.png", mac_set / "AppIcon.png")
-    render(paths["logo-icon-small.svg"], mac_set / "AppIcon-small.png", 64)
-    shutil.copy(png / "icon-ios-1024.png", ios / "Brand/AppIcon-1024.png")
-    shutil.copy(png / "icon-mac-1024.png", ios / "Brand/AppIcon-mac-1024.png")
-
     # The panel's navy-and-gold copies, written beside the brand ones.
     panel_dir = BRAND / "panel"
     panel_dir.mkdir(exist_ok=True)
+
+    # Apple asset catalogs: the apps match the panel, so their icons are navy
+    # and gold on warm paper, written to docs/brand/panel and copied over.
+    with palette(APPLE):
+        apple = {
+            "logo-icon.svg": icon_mac(),
+            "logo-icon-small.svg": icon_mac(small=True),
+            "logo-icon-ios.svg": icon_full_bleed(),
+        }
+        apple_layers = {
+            "1-field.svg": svg(
+                1024, 1024, "JobShout icon layer 1: field", FIELD_PANEL,
+                '<rect width="1024" height="1024" fill="url(#field)"/><rect width="1024" height="1024" fill="url(#glowA)"/>'
+                '<rect width="1024" height="1024" fill="url(#glowB)"/>'),
+            "2-wheel.svg": svg(
+                1024, 1024, "JobShout icon layer 2: the wheel", shout_gradient() + SHEEN,
+                scaled(glyph("url(#shout)", live=PANEL["LIVE"], core=PANEL["CREAM"], depth=True), 0.9)),
+        }
+    apple_paths = {}
+    for k, v in apple.items():
+        (panel_dir / k).write_text(v)
+        apple_paths[k] = panel_dir / k
+    (panel_dir / "icon-layers").mkdir(exist_ok=True)
+    for k, v in apple_layers.items():
+        (panel_dir / "icon-layers" / k).write_text(v)
+    apple_png = panel_dir / "png"
+    render(apple_paths["logo-icon.svg"], apple_png / "icon-mac-1024.png", 1024)
+    render(apple_paths["logo-icon-ios.svg"], apple_png / "icon-ios-1024.png", 1024)
+    flatten(apple_png / "icon-ios-1024.png")
+
+    ios = ROOT / "ios"
+    for cat in ("App", "Watch/App"):
+        shutil.copy(apple_png / "icon-ios-1024.png", ios / cat / "Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+    mac_set = ios / "Mac/App/Assets.xcassets/AppIcon.appiconset"
+    shutil.copy(apple_png / "icon-mac-1024.png", mac_set / "AppIcon.png")
+    render(apple_paths["logo-icon-small.svg"], mac_set / "AppIcon-small.png", 64)
+    shutil.copy(apple_png / "icon-ios-1024.png", ios / "Brand/AppIcon-1024.png")
+    shutil.copy(apple_png / "icon-mac-1024.png", ios / "Brand/AppIcon-mac-1024.png")
     with palette(PANEL):
         panel = {
             "logo-glyph.svg": glyph_svg(),
@@ -423,6 +480,25 @@ def main() -> None:
     for k, v in panel.items():
         (panel_dir / k).write_text(v)
         panel_paths[k] = panel_dir / k
+
+    # The wheel inside the Apple apps (sign-in): navy by day, pale blue by
+    # night, as a JobShoutKit resource so every Apple target shares it.
+    mark_set = ios / "JobShoutKit/Sources/JobShoutFeatures/Resources/Brand.xcassets/BrandMark.imageset"
+    mark_set.mkdir(parents=True, exist_ok=True)
+    (mark_set.parent / "Contents.json").write_text(
+        '{\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n')
+    images = []
+    for scale in (1, 2, 3):
+        for look, src in (("", "logo-glyph.svg"), ("-dark", "logo-glyph-on-dark.svg")):
+            name = f"BrandMark{look}@{scale}x.png"
+            render(panel_paths[src], mark_set / name, 72 * scale)
+            entry = f'    {{ "filename" : "{name}", "idiom" : "universal", "scale" : "{scale}x"'
+            if look:
+                entry += ', "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ]'
+            images.append(entry + " }")
+    (mark_set / "Contents.json").write_text(
+        '{\n  "images" : [\n' + ",\n".join(images) + '\n  ],\n'
+        '  "info" : { "author" : "xcode", "version" : 1 }\n}\n')
 
     # Web: SVG icon, Apple touch icon and a real favicon.ico, for both apps.
     for app in (ROOT / "web/nextjs", ROOT / "jobshout-com/web/nextjs"):

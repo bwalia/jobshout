@@ -35,6 +35,7 @@ identical sticks. The top-right agent is **live**: amber, with a halo.
 | `wordmark.svg` / `wordmark-on-dark.svg` | Wordmark alone, where the wheel is already shown nearby. |
 | `icon-layers/` | Field and wheel as separate layers, for Icon Composer (Liquid Glass). |
 | `png/` | PNG renders (`@2x`, and the 1024 icon masters). |
+| `panel/` | The web panel's and Apple apps' navy-and-gold copies: glyphs, lockups, the three app icons, their `icon-layers/` and 1024 `png/` masters. |
 
 - **Clear space:** keep free space around the logo equal to the diameter of a
   long-spoke agent node.
@@ -110,5 +111,7 @@ python3 docs/brand/tools/build-brand.py
 ```
 
 It rewrites the SVGs and PNGs here, the Apple asset catalogs
-(`ios/{App,Mac/App,Watch/App}/Assets.xcassets/AppIcon.appiconset`) and the
+(`ios/{App,Mac/App,Watch/App}/Assets.xcassets/AppIcon.appiconset`, from the
+navy-and-gold icons in `panel/`), the in-app wheel
+(`ios/JobShoutKit/Sources/JobShoutFeatures/Resources/Brand.xcassets`) and the
 icons, favicons and `public/brand/` files of both web apps.
