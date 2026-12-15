@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Source for public/og-image.png (1200x630 social preview). Regenerate with
+     `node scripts/og-image/render.mjs` — see the header of render.mjs. It reuses
+     the landing page's own tokens and fonts so the card matches the page. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600&family=Poppins:wght@400;500;600&family=JetBrains+Mono:wght@500&display=block">
+<link rel="stylesheet" href="/landing/scrollcraft.css">
+<link rel="stylesheet" href="/landing/app.css">
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { background: var(--sc-canvas); color: var(--sc-ink); font-family: "Poppins", sans-serif; }
+  .og { position: relative; box-sizing: border-box; width: 1200px; height: 630px; padding: 56px 72px 66px;
+        display: grid; grid-template-columns: 1fr 380px; grid-template-rows: auto 1fr; column-gap: 56px; align-items: center; }
+  .brand { grid-column: 1 / -1; align-self: start; display: flex; align-items: center; gap: 14px;
+           font-weight: 600; font-size: 26px; letter-spacing: -0.01em; }
+  .eyebrow { font-family: "JetBrains Mono", monospace; font-size: 16px; letter-spacing: 0.16em;
+             text-transform: uppercase; color: var(--sc-ink-soft); margin: 0 0 18px; }
+  h1 { font-family: "Unbounded", sans-serif; font-weight: 600; font-size: 64px; line-height: 1.02;
+       letter-spacing: -0.03em; margin: 0; }
+  p.lede { font-size: 24px; line-height: 1.4; color: var(--sc-ink-soft); margin: 22px 0 0; max-width: 34rem; }
+  .gate { background: #fff; border: 1px solid var(--sc-hairline); border-radius: 18px;
+          box-shadow: 0 24px 60px -24px rgb(20 30 50 / 0.35); padding: 22px 24px; font-size: 17px; }
+  .gate__head { display: flex; justify-content: space-between; align-items: center;
+                font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--sc-ink-soft);
+                padding-bottom: 14px; border-bottom: 1px solid var(--sc-hairline); }
+  .pill { border-radius: 999px; padding: 4px 10px; background: color-mix(in oklab, var(--sc-accent) 22%, white);
+          color: var(--sc-ink); letter-spacing: 0.08em; text-transform: uppercase; font-size: 11px; }
+  .gate__who { margin: 16px 0 10px; }
+  .tool { display: inline-block; font-family: "JetBrains Mono", monospace; font-size: 15px;
+          background: color-mix(in oklab, var(--sc-ink) 8%, white); border-radius: 8px; padding: 6px 10px; }
+  .gate__meta { margin: 14px 0 18px; color: var(--sc-ink-soft); font-size: 14px; }
+  .btns { display: flex; gap: 10px; }
+  .b { border-radius: 999px; padding: 9px 20px; font-weight: 500; font-size: 15px; border: 1px solid var(--sc-hairline); }
+  .b--go { background: var(--sc-ink); color: #fff; border-color: var(--sc-ink); }
+  .rule { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: var(--sc-accent); }
+</style>
+</head>
+<body>
+  <div class="og">
+    <div class="brand"><img src="/brand/logo-glyph.svg" width="40" height="40" alt="">JobShout</div>
+    <div>
+      <p class="eyebrow">Open-source AI agents</p>
+      <h1>Agents that do the job.</h1>
+      <p class="lede">Describe it in plain English. A specialist agent runs it in your real tools, and stops for your approval before anything is sent, spent or deleted.</p>
+    </div>
+    <div class="gate" aria-hidden="true">
+      <div class="gate__head"><span>approval · pending</span><span class="pill">waiting on you</span></div>
+      <div class="gate__who">Mail Agent wants to run</div>
+      <span class="tool">gmail_send_message</span>
+      <div class="gate__meta">Run paused at step 7 of 9.</div>
+      <div class="btns"><span class="b b--go">Approve</span><span class="b">Reject</span></div>
+    </div>
+    <div class="rule"></div>
+  </div>
+</body>
+</html>

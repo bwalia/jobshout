@@ -3,13 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>JobShout — specialist AI agents that do the job, and stop for your approval</title>
-<meta name="description" content="JobShout is a chat-first workspace for specialist AI agents. Describe a job in plain English; the agent plans it, signs into your real tools, runs every step in the open, and pauses for your approval before anything is sent, spent, or deleted.">
-<link rel="canonical" href="/">
+<title>JobShout — open-source AI agents that do the job, and stop for your approval</title>
+<meta name="description" content="JobShout is an open-source platform for specialist AI agents. Describe a job in plain English; an agent plans it, runs it in your real tools, and stops for your approval before anything is sent, spent or deleted. Self-host it or use it managed.">
+<link rel="canonical" href="https://jobshout.co.uk/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="JobShout — specialist AI agents that do the job">
-<meta property="og:description" content="Describe a job in plain English. A specialist agent plans it, runs it in your real tools, and pauses for your approval before anything irreversible.">
+<meta property="og:site_name" content="JobShout">
+<meta property="og:locale" content="en_GB">
+<meta property="og:url" content="https://jobshout.co.uk/">
+<meta property="og:title" content="JobShout — open-source AI agents that do the job">
+<meta property="og:description" content="Describe a job in plain English. A specialist agent plans it, runs it in your real tools, and stops for your approval before anything irreversible.">
+<meta property="og:image" content="https://jobshout.co.uk/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="JobShout — open-source AI agents that do the job, and stop for your approval.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="JobShout — open-source AI agents that do the job">
+<meta name="twitter:description" content="Describe a job in plain English. A specialist agent plans it, runs it in your real tools, and stops for your approval before anything irreversible.">
+<meta name="twitter:image" content="https://jobshout.co.uk/og-image.png">
+<meta name="twitter:image:alt" content="JobShout — open-source AI agents that do the job, and stop for your approval.">
 <meta name="theme-color" content="#f6f4ee">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-icon.png">
@@ -34,7 +46,8 @@
 
 <aside class="beta-bar" aria-label="Beta notice">
   <span class="beta-bar__pill">Beta</span>
-  <span><span aria-hidden="true">🏗️</span> Mind the scaffolding — <a class="beta-bar__link" href="https://www.jobshout.com">JobShout.com</a> is still being tested. Launching soon, please visit again.</span>
+  <span class="beta-bar__long"><span aria-hidden="true">🏗️</span> Mind the scaffolding — JobShout is still being tested and launches soon. Follow along at <a class="beta-bar__link" href="https://www.jobshout.com">JobShout.com</a>.</span>
+  <span class="beta-bar__short">Still being tested — launching soon.</span>
 </aside>
 
 <header class="bar">
@@ -63,13 +76,13 @@
     <div class="sc-wrap hero__in" data-sc-in data-sc-stagger="80">
       <p class="eyebrow">AI teammates that finish the work</p>
       <h1 class="hero__title">Meet JobShout</h1>
-      <p class="hero__lede">JobShout is an open-source agent orchestration platform. Schedule specialist agents and tasks in a few clicks, then watch them work. Describe a job in plain English — the agent plans it, signs into your real tools, and runs every step in the open, stopping for your approval before anything is sent, spent, or deleted. Self-host it, or run it as a managed service.</p>
+      <p class="hero__lede">Open-source AI agents that do real work in your real tools. Describe a job in plain English — the agent plans it, runs every step in the open, and stops for your approval before anything is sent, spent or deleted.</p>
       <p class="hero__cta">
         <a class="btn btn--pill btn--lg" href="/signup">Shout a job</a>
         <a class="btn btn--ghost btn--lg" href="#how">See how it works</a>
       </p>
       <ul class="proof" aria-label="At a glance">
-        <li><strong>7</strong><span>specialists built in</span></li>
+        <li><strong>Open source</strong><span>self-host it or use it managed</span></li>
         <li><strong>Every step</strong><span>streamed and logged</span></li>
         <li><strong>Approval gates</strong><span>on irreversible steps</span></li>
         <li><strong>Your models</strong><span>hosted or fully local</span></li>
@@ -104,7 +117,7 @@
             <li><strong>Not a workflow builder.</strong> There is no canvas of boxes and arrows to draw before you get value. Message an agent and go.</li>
             <li><strong>Not unattended automation.</strong> Nothing is sent, spent or deleted on an agent's own authority.</li>
             <li><strong>Not a black box.</strong> You can read every tool call, every input, every decision after the fact.</li>
-            <li><strong>Not locked to one vendor.</strong> Point it at OpenAI, Anthropic, or a local model on your own hardware.</li>
+            <li><strong>Not locked to one vendor.</strong> Point it at OpenAI, Anthropic, Google Gemini, or a local model on your own hardware.</li>
           </ul>
         </div>
       </div>
@@ -519,7 +532,7 @@
         <article class="card">
           <p class="card__kicker mono">models</p>
           <h3>Bring your own model</h3>
-          <p class="p-soft">OpenAI, Anthropic Claude, or a model running locally through Ollama — no API key leaving the building. Set a default, then override it per agent when one job needs a bigger brain.</p>
+          <p class="p-soft">OpenAI, Anthropic Claude, Google Gemini, or a model running locally through Ollama — no API key leaving the building. Set a default, then override it per agent when one job needs a bigger brain.</p>
         </article>
         <article class="card">
           <p class="card__kicker mono">metrics</p>
@@ -561,7 +574,7 @@
         </details>
         <details>
           <summary>Which AI models does it run on?</summary>
-          <p>OpenAI, Anthropic Claude, or local models served by Ollama. You set a default provider for the workspace and override it on any individual agent, so an expensive model handles the hard lane and a cheap or local one handles the rest.</p>
+          <p>OpenAI, Anthropic Claude, Google Gemini, or local models served by Ollama. You set a default provider for the workspace and override it on any individual agent, so an expensive model handles the hard lane and a cheap or local one handles the rest.</p>
         </details>
         <details>
           <summary>Can I self-host it?</summary>
