@@ -263,6 +263,11 @@ ai:
   # Claude-directed images (provider claude-art, needs CLAUDE_API_KEY): Claude
   # writes the prompt, the first of these that is configured paints it.
   imageClaudeArtRenderers: "gemini,openai,flux"
+  # The model an image task uses when the org has not picked one on Models &
+  # providers ("source=provider:model,…"; sources are model.ImageTasks).
+  # Listed tasks start on Claude Fable art-directing; unlisted ones, or any
+  # whose provider is not configured, use the platform default.
+  imageTaskDefaults: "course=claude-art:claude-fable-5-2,task_manager=claude-art:claude-fable-5-2,agent_tool=claude-art:claude-fable-5-2,manual=claude-art:claude-fable-5-2"
 
   # Picture-cover art style (replaces the built-in one) and the Ollama vision
   # model that writes cover alt text. Both optional.

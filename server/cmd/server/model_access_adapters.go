@@ -333,3 +333,12 @@ func (c *gatedClient) SupportsTools() bool {
 	tc, ok := c.Client.(llm.ToolCapableClient)
 	return ok && tc.SupportsTools()
 }
+
+// imageTaskDefaults turns IMAGE_TASK_DEFAULTS into image routes.
+func imageTaskDefaults(in map[string][2]string) map[string]model.ImageRoute {
+	out := make(map[string]model.ImageRoute, len(in))
+	for source, pm := range in {
+		out[source] = model.ImageRoute{Provider: pm[0], Model: pm[1]}
+	}
+	return out
+}

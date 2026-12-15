@@ -135,6 +135,9 @@ func (h *ImageHandler) Generate(w http.ResponseWriter, r *http.Request) {
 type imageRoutingResponse struct {
 	Tasks  []model.ImageTask           `json:"tasks"`
 	Routes map[string]model.ImageRoute `json:"routes"`
+	// Defaults is what a task without a route uses, for tasks that have a
+	// default of their own; the rest use the platform default.
+	Defaults map[string]model.ImageRoute `json:"defaults"`
 }
 
 func (h *ImageHandler) respondRouting(w http.ResponseWriter, r *http.Request, orgID uuid.UUID) {
@@ -143,7 +146,9 @@ func (h *ImageHandler) respondRouting(w http.ResponseWriter, r *http.Request, or
 		RespondError(w, http.StatusInternalServerError, "failed to load image routing")
 		return
 	}
-	RespondJSON(w, http.StatusOK, imageRoutingResponse{Tasks: model.ImageTasks, Routes: routes})
+	RespondJSON(w, http.StatusOK, imageRoutingResponse{
+		Tasks: model.ImageTasks, Routes: routes, Defaults: h.images.TaskDefaults(),
+	})
 }
 
 // Routing handles GET /api/v1/images/routing.

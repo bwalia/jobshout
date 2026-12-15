@@ -235,6 +235,8 @@ only; keys and models are server settings.
 | Claude AI images (`claude-art`) | `CLAUDE_API_KEY`, plus one renderer from `IMAGE_CLAUDE_ART_RENDERERS` (default `gemini,openai,flux`) | Claude writes a detailed image prompt from the brief; the first configured renderer that letters the picture's text paints it. A generated picture, unlike `claude`'s vector drawings. The model picked is the Claude model; renderers use their own defaults. |
 | Midjourney (`midjourney`) | `MIDJOURNEY_ENABLED=true`, `MIDJOURNEY_API_URL` (+ `MIDJOURNEY_API_KEY`) | **Unofficial.** No public API exists; the adapter calls a bridge you choose and may breach Midjourney's terms. Contract below. |
 
+**Per-task defaults.** `IMAGE_TASK_DEFAULTS` (chart `ai.imageTaskDefaults`, `source=provider:model,…`) is the model a task on *Models & providers → Image model per task* uses when the org has not picked one. The chart starts Course images, Image Generator agent, Agents (`generate_image`) and the Images page (no model picked) on `claude-art:claude-fable-5-2`. Order: an explicit pick, then the org's route, then the task default, then the platform default. A default whose provider is not configured, or that the org's plan does not allow, falls back to the platform default.
+
 **Fallback.** `IMAGE_FALLBACK_ORDER` (default `gemini,flux`) is tried in order
 after the chosen provider fails or is rate limited (429, 402 out of credits).
 The default provider is `IMAGE_PROVIDER`. Providers that cannot letter the

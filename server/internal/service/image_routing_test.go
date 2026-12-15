@@ -77,3 +77,47 @@ func TestGenerate_UsesTheOrgsModelForTheTask(t *testing.T) {
 		t.Errorf("explicit choice: got %s/%s, want mflux/z-image-turbo", res.Provider, res.Model)
 	}
 }
+
+func TestGenerate_TaskDefaultAppliesWhenTheOrgPickedNone(t *testing.T) {
+	mflux := &routedClient{name: imagegen.ProviderMFlux}
+	art := &routedClient{name: imagegen.ProviderClaudeArt}
+	router := imagegen.NewTestRouter(imagegen.ProviderMFlux, map[string]imagegen.Client{
+		imagegen.ProviderMFlux: mflux, imagegen.ProviderClaudeArt: art,
+	})
+	repo := &routesRepo{routes: map[string]model.ImageRoute{
+		"course": {Provider: imagegen.ProviderMFlux, Model: "z-image-turbo"},
+	}}
+	svc := NewImageService(router, nil, repo, zap.NewNop()).WithTaskDefaults(map[string]model.ImageRoute{
+		"course":                   {Provider: imagegen.ProviderClaudeArt, Model: "claude-x"},
+		model.ImageSourceManual:    {Provider: imagegen.ProviderClaudeArt, Model: "claude-x"},
+		model.ImageSourceAgentTool: {Provider: imagegen.ProviderGemini}, // not configured
+	})
+	gen := func(req GenerateImageRequest) *GenerateImageResult {
+		t.Helper()
+		req.Prompt = "a lighthouse"
+		res, err := svc.Generate(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	if res := gen(GenerateImageRequest{}); res.Provider != imagegen.ProviderClaudeArt || res.Model != "claude-x" {
+		t.Errorf("manual, no pick: got %s/%s, want the task default claude-art/claude-x", res.Provider, res.Model)
+	}
+	if res := gen(GenerateImageRequest{Source: "course"}); res.Provider != imagegen.ProviderMFlux {
+		t.Errorf("org route beats the task default: got %s", res.Provider)
+	}
+	if res := gen(GenerateImageRequest{Source: model.ImageSourceAgentTool}); res.Provider != imagegen.ProviderMFlux {
+		t.Errorf("default on an unconfigured provider: got %s, want the platform default", res.Provider)
+	}
+	if res := gen(GenerateImageRequest{Source: model.ImageSourceManual, Provider: "mflux"}); res.Provider != imagegen.ProviderMFlux {
+		t.Errorf("explicit pick beats the task default: got %s", res.Provider)
+	}
+	if got := svc.TaskDefaults(); len(got) != 2 {
+		t.Errorf("TaskDefaults lists only configured providers: got %v", got)
+	}
+	if p, m := svc.ModelFor(context.Background(), uuid.Nil, model.ImageSourceManual); p != imagegen.ProviderClaudeArt || m != "claude-x" {
+		t.Errorf("ModelFor: got %s/%s", p, m)
+	}
+}

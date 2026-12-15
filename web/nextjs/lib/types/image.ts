@@ -91,6 +91,8 @@ export interface ImageRoute {
 export interface ImageRoutingResponse {
   tasks: ImageTask[];
   routes: Record<string, ImageRoute>;
+  /** What a task without a route uses, for tasks with a default of their own. */
+  defaults?: Record<string, ImageRoute>;
 }
 
 /** One image provider card. Mirrors imagegen.ProviderStatus. */

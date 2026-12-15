@@ -40,6 +40,45 @@ type ImageService struct {
 	access ImageAccess
 	// queue is this process's line for providers that draw one at a time.
 	queue gpuQueue
+	// taskDefaults is the model a task uses when the org picked none
+	// (IMAGE_TASK_DEFAULTS). Tasks not in it use the platform default.
+	taskDefaults map[string]model.ImageRoute
+}
+
+// WithTaskDefaults installs the per-task defaults (source → route).
+func (s *ImageService) WithTaskDefaults(d map[string]model.ImageRoute) *ImageService {
+	s.taskDefaults = d
+	return s
+}
+
+// TaskDefaults is the default route of each task whose provider is
+// configured on this server: what a task with no route of its own uses.
+func (s *ImageService) TaskDefaults() map[string]model.ImageRoute {
+	out := map[string]model.ImageRoute{}
+	for source, rt := range s.taskDefaults {
+		if s.HasProvider(rt.Provider) {
+			out[source] = rt
+		}
+	}
+	return out
+}
+
+// routeFor is the route an image for source uses when the request names no
+// model: the org's choice while its provider is configured, else the task's
+// default while that provider is configured. fromDefault reports the latter;
+// ok is false when the platform default applies.
+func (s *ImageService) routeFor(ctx context.Context, orgID uuid.UUID, source string) (rt model.ImageRoute, fromDefault, ok bool) {
+	if s.repo != nil && source != "" {
+		if routes, err := s.repo.Routes(ctx, orgID); err != nil {
+			s.logger.Warn("image routes unavailable; using the task default", zap.Error(err))
+		} else if r, found := routes[source]; found && s.HasProvider(r.Provider) {
+			return r, false, true
+		}
+	}
+	if r, found := s.taskDefaults[source]; found && s.HasProvider(r.Provider) {
+		return r, true, true
+	}
+	return model.ImageRoute{}, false, false
 }
 
 // ImageAccess is the model-access check for image calls (entitlement).
@@ -141,12 +180,11 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 	if source == "" {
 		source = model.ImageSourceManual
 	}
-	if req.Provider == "" && req.Model == "" && s.repo != nil {
-		// The org's model for this task, while its provider is configured.
-		if routes, err := s.repo.Routes(ctx, req.OrgID); err != nil {
-			s.logger.Warn("image routes unavailable; using the platform default", zap.Error(err))
-		} else if rt, ok := routes[source]; ok && s.HasProvider(rt.Provider) {
-			req.Provider, req.Model = rt.Provider, rt.Model
+	taskDefault := false
+	if req.Provider == "" && req.Model == "" {
+		// The org's model for this task, else the task's default.
+		if rt, fromDefault, ok := s.routeFor(ctx, req.OrgID, source); ok {
+			req.Provider, req.Model, taskDefault = rt.Provider, rt.Model, fromDefault
 		}
 	}
 
@@ -179,6 +217,15 @@ func (s *ImageService) Generate(ctx context.Context, req GenerateImageRequest) (
 	}
 	if s.access != nil && req.OrgID != uuid.Nil {
 		own, keySource, err = s.access.Gate(ctx, req.OrgID, provider, req.Model)
+		if err != nil && taskDefault {
+			// A built-in default the org's plan does not cover falls back to
+			// the platform default rather than failing; the org chose nothing.
+			s.logger.Info("image task default not allowed for org; using the platform default",
+				zap.String("source", source), zap.String("provider", provider), zap.Error(err))
+			req.Provider, req.Model = "", ""
+			provider = s.router.DefaultProvider()
+			own, keySource, err = s.access.Gate(ctx, req.OrgID, provider, req.Model)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -445,18 +492,14 @@ func firstNonEmptyString(vals ...string) string {
 
 // ModelFor names the provider and model an image for source would be made
 // with now: the org's route for source while its provider is configured,
-// else the platform default.
+// else the task's default (IMAGE_TASK_DEFAULTS), else the platform default.
 func (s *ImageService) ModelFor(ctx context.Context, orgID uuid.UUID, source string) (string, string) {
 	if !s.Enabled() {
 		return "", ""
 	}
 	provider, model := "", ""
-	if s.repo != nil && source != "" {
-		if routes, err := s.repo.Routes(ctx, orgID); err == nil {
-			if rt, ok := routes[source]; ok && s.HasProvider(rt.Provider) {
-				provider, model = rt.Provider, rt.Model
-			}
-		}
+	if rt, _, ok := s.routeFor(ctx, orgID, source); ok {
+		provider, model = rt.Provider, rt.Model
 	}
 	return s.router.Planned(provider, model)
 }

@@ -22,6 +22,8 @@ interface ImageModelPickerProps {
   id?: string;
   disabled?: boolean;
   className?: string;
+  /** What "no pick" means here when it is not the platform default. */
+  taskDefault?: ImageModelSelection;
 }
 
 /** How a provider key is titled in the dropdown. */
@@ -79,6 +81,7 @@ export function ImageModelPicker({
   id = "image-model",
   disabled = false,
   className = "",
+  taskDefault,
 }: ImageModelPickerProps) {
   const { data, isLoading } = useImageModels();
   const [open, setOpen] = useState(false);
@@ -129,7 +132,9 @@ export function ImageModelPicker({
 
   const q = query.trim().toLowerCase();
 
-  const defaultLabel = `Platform default${data?.default_provider ? ` (${providerLabel(data.default_provider)})` : ""}`;
+  const defaultLabel = taskDefault?.provider
+    ? `Default: ${taskDefault.model || "default model"} · ${providerLabel(taskDefault.provider)}`
+    : `Platform default${data?.default_provider ? ` (${providerLabel(data.default_provider)})` : ""}`;
 
   /** What is shown, in order: rows to pick from, grouped for display. */
   const visible = useMemo(() => {
