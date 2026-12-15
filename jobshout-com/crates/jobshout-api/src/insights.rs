@@ -15,7 +15,8 @@ use axum::{Json, Router};
 use jobshout_content::feed::{self, FeedSite};
 use jobshout_content::{Actor, ListQuery, Moderation};
 use jobshout_domain::{
-    DomainError, Insight, InsightInput, InsightKind, InsightTopic, NewsletterDigest,
+    DomainError, Insight, InsightArchiveEntry, InsightInput, InsightKind, InsightTopic,
+    NewsletterDigest,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -27,6 +28,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/insights", get(list).post(create))
         .route("/api/v1/insights/topics", get(topics))
+        .route("/api/v1/insights/archive", get(archive))
         .route("/api/v1/insights/mine", get(mine))
         .route("/api/v1/insights/whoami", get(whoami))
         .route("/api/v1/insights/review-queue", get(review_queue))
@@ -177,6 +179,16 @@ async fn topics(
 ) -> Result<Json<DataResponse<Vec<InsightTopic>>>, ApiError> {
     Ok(Json(DataResponse {
         data: state.insights.topics().await.map_err(err)?,
+    }))
+}
+
+/// Every published item with its dates and topics (no bodies), newest
+/// first: the web tier builds the archive, its counts and related links from it.
+async fn archive(
+    State(state): State<AppState>,
+) -> Result<Json<DataResponse<Vec<InsightArchiveEntry>>>, ApiError> {
+    Ok(Json(DataResponse {
+        data: state.insights.archive().await.map_err(err)?,
     }))
 }
 

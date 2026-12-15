@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use jobshout_domain::{
-    DomainError, Insight, InsightId, InsightKind, InsightSource, InsightStatus, InsightTopic,
-    NewsletterStatus,
+    DomainError, Insight, InsightArchiveEntry, InsightId, InsightKind, InsightSource,
+    InsightStatus, InsightTopic, NewsletterStatus,
 };
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -152,10 +152,22 @@ impl InsightRepository {
     }
 
     async fn attach_topics(&self, items: &mut [Insight]) -> Result<(), DomainError> {
-        if items.is_empty() {
-            return Ok(());
-        }
         let ids: Vec<Uuid> = items.iter().map(|i| i.id).collect();
+        let mut by_item = self.topics_for(&ids).await?;
+        for item in items {
+            item.topics = by_item.remove(&item.id).unwrap_or_default();
+        }
+        Ok(())
+    }
+
+    async fn topics_for(
+        &self,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<InsightTopic>>, DomainError> {
+        let mut by_item: HashMap<Uuid, Vec<InsightTopic>> = HashMap::new();
+        if ids.is_empty() {
+            return Ok(by_item);
+        }
         let rows = sqlx::query(
             r#"
             SELECT it.item_id, t.slug, t.name, t.description
@@ -165,11 +177,10 @@ impl InsightRepository {
             ORDER BY t.position
             "#,
         )
-        .bind(&ids)
+        .bind(ids)
         .fetch_all(&self.pool)
         .await
         .map_err(db)?;
-        let mut by_item: HashMap<Uuid, Vec<InsightTopic>> = HashMap::new();
         for r in &rows {
             by_item
                 .entry(r.get("item_id"))
@@ -180,10 +191,41 @@ impl InsightRepository {
                     description: r.get("description"),
                 });
         }
-        for item in items {
-            item.topics = by_item.remove(&item.id).unwrap_or_default();
-        }
-        Ok(())
+        Ok(by_item)
+    }
+
+    /// Every published item, newest first, without bodies — the archive index.
+    pub async fn archive(&self) -> Result<Vec<InsightArchiveEntry>, DomainError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT i.id, i.kind, i.slug, i.title, i.summary, i.published_at, i.updated_at
+            FROM insights_items i
+            WHERE i.status = $1 AND i.published_at IS NOT NULL
+            ORDER BY i.published_at DESC, i.created_at DESC
+            "#,
+        )
+        .bind(InsightStatus::Published.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.get("id")).collect();
+        let mut by_item = self.topics_for(&ids).await?;
+        rows.iter()
+            .map(|r| {
+                let id: Uuid = r.get("id");
+                Ok(InsightArchiveEntry {
+                    kind: InsightKind::parse(r.get::<&str, _>("kind")).ok_or_else(|| {
+                        DomainError::Other(anyhow::anyhow!("invalid kind in insights_items"))
+                    })?,
+                    slug: r.get("slug"),
+                    title: r.get("title"),
+                    summary: r.get("summary"),
+                    topics: by_item.remove(&id).unwrap_or_default(),
+                    published_at: r.get("published_at"),
+                    updated_at: r.get("updated_at"),
+                })
+            })
+            .collect()
     }
 
     /// Slugs already taken that start with `base`, for picking a free one.

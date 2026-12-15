@@ -68,6 +68,12 @@ export const ArrowRightIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const ChevronDownIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
 export const ArrowUpRightIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M7 17 17 7" />

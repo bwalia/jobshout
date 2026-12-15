@@ -87,6 +87,19 @@ pub struct Insight {
     pub updated_at: DateTime<Utc>,
 }
 
+/// One published item in the archive index: just what an archive listing,
+/// date grouping and related-post scoring need — no body, no media.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InsightArchiveEntry {
+    pub kind: InsightKind,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub topics: Vec<InsightTopic>,
+    pub published_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 /// Create and update share one body: an edit sends the whole item again.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct InsightInput {
