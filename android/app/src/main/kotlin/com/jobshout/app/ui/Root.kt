@@ -48,6 +48,11 @@ import com.jobshout.app.ui.screens.ChatSessionScreen
 import com.jobshout.app.ui.screens.HomeScreen
 import com.jobshout.app.ui.screens.MeScreen
 import com.jobshout.app.ui.screens.MoreScreen
+import com.jobshout.app.ui.screens.FreelanceProjectScreen
+import com.jobshout.app.ui.screens.FreelanceScreen
+import com.jobshout.app.ui.screens.SubmitBidScreen
+import com.jobshout.app.ui.screens.NewScheduleScreen
+import com.jobshout.app.ui.screens.SchedulesScreen
 import com.jobshout.app.ui.screens.TaskBoardScreen
 import com.jobshout.app.ui.screens.NewTaskScreen
 import com.jobshout.app.ui.screens.SignInScreen
@@ -75,6 +80,11 @@ object Routes {
     const val CHAT = "chat"
     const val MORE = "more"
     const val BOARD = "board"
+    const val SCHEDULES = "schedules"
+    const val NEW_SCHEDULE = "schedules/new"
+    const val FREELANCE = "freelance"
+    fun freelance(id: String) = "freelance/$id"
+    fun freelanceBid(id: String) = "freelance/$id/bid"
     fun agent(id: String) = "agent/$id"
     fun runAgent(id: String) = "agent/$id/run"
     fun newTask(agentId: String) = "agent/$agentId/new-task"
@@ -152,6 +162,11 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
             composable("agent/{id}/run") { CallAgentScreen(model, nav, it.arguments?.getString("id")!!) }
             composable("agent/{id}/new-task") { NewTaskScreen(model, nav, it.arguments?.getString("id")!!) }
             composable(Routes.BOARD) { TaskBoardScreen(model, nav) }
+            composable(Routes.SCHEDULES) { SchedulesScreen(model, nav) }
+            composable(Routes.NEW_SCHEDULE) { NewScheduleScreen(model, nav) }
+            composable(Routes.FREELANCE) { FreelanceScreen(nav) }
+            composable("freelance/{id}") { FreelanceProjectScreen(nav, it.arguments?.getString("id")!!) }
+            composable("freelance/{id}/bid") { SubmitBidScreen(nav, it.arguments?.getString("id")!!) }
             composable("task/{id}") { TaskDetailScreen(model, nav, it.arguments?.getString("id")!!) }
             composable("approval/{id}") { ApprovalDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
         }

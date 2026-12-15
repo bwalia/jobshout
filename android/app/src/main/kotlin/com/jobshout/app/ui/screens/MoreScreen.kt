@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,7 +30,7 @@ import com.jobshout.app.ui.Routes
 
 /**
  * Everything past the four main tabs, as on iPhone (where Approvals and Me sit
- * under More). Schedules and Freelance join this list later in phase B.
+ * under More).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,6 +42,8 @@ fun MoreScreen(model: AppModel, nav: NavController) {
         TopAppBar(title = { Text("More") })
         MoreRow("Approvals", Icons.Outlined.VerifiedUser, "more-approvals",
             if (pending > 0) "$pending waiting for you" else "Nothing waiting", pending) { nav.navigate(Routes.APPROVALS) }
+        MoreRow("Schedules", Icons.Outlined.Schedule, "more-schedules", "Agent runs on a timetable") { nav.navigate(Routes.SCHEDULES) }
+        MoreRow("Freelance", Icons.Outlined.WorkOutline, "more-freelance", "Gigs on jobshout.com") { nav.navigate(Routes.FREELANCE) }
         MoreRow("Me", Icons.Outlined.AccountCircle, "more-me", "Account, signed-in devices, sign out") { nav.navigate(Routes.ME) }
     }
 }

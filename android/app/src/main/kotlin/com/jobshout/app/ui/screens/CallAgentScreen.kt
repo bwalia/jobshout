@@ -40,6 +40,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -226,8 +230,13 @@ internal fun Dropdown(
             trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null) },
             modifier = Modifier.fillMaxWidth(),
         )
-        // Covers the field so a tap anywhere opens the menu.
-        Box(Modifier.matchParentSize().clickable { open = true })
+        // Covers the field so a tap anywhere opens the menu. It also hides the field
+        // from TalkBack, so it says what the field is and holds.
+        val shown = options.firstOrNull { it.second == selected }?.first.orEmpty()
+        Box(Modifier.matchParentSize().clickable { open = true }.semantics {
+            contentDescription = if (shown.isEmpty()) label else "$label: $shown"
+            role = Role.DropdownList
+        })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (text, v) ->
                 DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(v); open = false })

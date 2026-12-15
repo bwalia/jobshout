@@ -45,6 +45,9 @@ object Endpoints {
 
     val projects = Endpoint("GET", "/projects")
     val createProject = Endpoint("POST", "/projects")
+    val schedules = Endpoint("GET", "/scheduled-tasks")
+    val createSchedule = Endpoint("POST", "/scheduled-tasks")
+    val updateSchedule = Endpoint("PUT", "/scheduled-tasks/{taskID}")
     val tasks = Endpoint("GET", "/tasks")
     val createTask = Endpoint("POST", "/tasks")
     val transitionTask = Endpoint("PATCH", "/tasks/{taskID}/transition")
@@ -68,7 +71,7 @@ object Endpoints {
         login, register, refresh, logout, googleStatus, googleComplete, logoutAll, me,
         devices, revokeDevice, setDevicePush,
         agents, agent, agentKnowledge, agentSkills, agentSchemas, genericAgentSchema,
-        projects, createProject, tasks, createTask, transitionTask, launchTask, task, taskRuns,
+        projects, createProject, schedules, createSchedule, updateSchedule, tasks, createTask, transitionTask, launchTask, task, taskRuns,
         approvals, approval, decideApproval,
         chatSessions, startChatSession, deleteChatSession, chatMessages, streamChatMessage,
         liveEvents,

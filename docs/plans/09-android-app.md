@@ -45,8 +45,8 @@ the two disagree, fix whichever is wrong in both places, not just one.
    Home, Agents, Work, Approvals and Me. From the chat PR the tabs are Home,
    Agents, Chat, Work and More, in iPhone order (where Approvals and Me also sit
    under More). More carries the approvals badge, and a notification tap opens
-   More → Approvals. The task board opens from Work; Schedules and Freelance join
-   More later in phase B; tablets get a navigation rail.
+   More → Approvals. The task board opens from Work; Schedules and Freelance sit
+   under More; tablets get a navigation rail.
 
 ## Parity matrix (iPhone → Android)
 
@@ -69,8 +69,8 @@ the two disagree, fix whichever is wrong in both places, not just one.
 | Work: filters, task detail, runs, output, cost, polling | ✅ (+ link to the approval a run waits on) |
 | Task board view | ✅ phase B (board PR): Work → Board; one column per tab, "Move to…" instead of drag (iPhone has no board; this follows Mac) |
 | Approvals inbox + badge, detail, approve (biometric) / reject with reason | ✅ |
-| Schedules: list, pause/resume, create from preset | 🅱 |
-| Freelance: projects, detail, submit bid | 🅱 |
+| Schedules: list, pause/resume, create from preset | ✅ phase B (schedules PR): More → Schedules; plain-words timing, presets checked against the spec and server |
+| Freelance: projects, detail, submit bid | ✅ phase B (schedules PR): same fixed catalog and simulated bid as iOS (`FreelanceTest` keeps them in step) |
 | Me: profile, signed-in devices, revoke, sign out, sign out everywhere | ✅ |
 | Live WebSocket with backoff + foreground resync | ✅ (socket closes in background) |
 | Push: token registration + tap → Approvals | 🖥 then 🅲. See below |
@@ -100,7 +100,12 @@ staging builds, lint).
 **B: the rest of the iPhone app.** ✅ Chat (OkHttp SSE over POST, the same events
 as `ChatStreamClient.swift`: deltas, `tool_call`, `tool_result`,
 `confirmation`, `clarify`), "More" navigation, ✅ New task and ✅ the task
-board. Still to do: Schedules, Freelance, tablet layout.
+board, ✅ Schedules and ✅ Freelance. Still to do: tablet layout.
+
+Freelance is a fixed catalog with a simulated bid, as on iOS: the jobshout.com
+freelance API trusts identity headers plus an internal token only its web tier
+holds, so the apps can't call it. Real gigs and bids need a platform endpoint
+that proxies it.
 
 Chat needed one server fix: `chat_sessions` and `chat_messages` only allowed
 sources `web`, `telegram` and `api` (migration 000009), so every native
