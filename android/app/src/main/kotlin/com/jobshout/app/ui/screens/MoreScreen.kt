@@ -28,7 +28,7 @@ import com.jobshout.app.ui.Routes
 
 /**
  * Everything past the four main tabs, as on iPhone (where Approvals and Me sit
- * under More). Schedules, Freelance and the task board join this list later in phase B.
+ * under More). Schedules and Freelance join this list later in phase B.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

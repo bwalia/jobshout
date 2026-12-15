@@ -210,7 +210,7 @@ private fun SchemaField(field: AgentSchemaField, value: String, error: String?, 
 
 /** A read-only field that opens a menu: selects and the project picker. */
 @Composable
-private fun Dropdown(
+internal fun Dropdown(
     label: String,
     options: List<Pair<String, String>>,
     selected: String,

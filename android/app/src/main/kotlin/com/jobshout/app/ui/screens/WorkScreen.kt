@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,7 +80,14 @@ fun WorkScreen(model: AppModel, nav: NavController) {
     LaunchedEffect(filter, revision(model, LiveEvent.Topic.WORK)) { load() }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Work") })
+        TopAppBar(
+            title = { Text("Work") },
+            actions = {
+                IconButton({ nav.navigate(Routes.BOARD) }, Modifier.testTag("open-board")) {
+                    Icon(Icons.Outlined.ViewKanban, "Board")
+                }
+            },
+        )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             WorkFilter.entries.forEachIndexed { i, f ->
                 SegmentedButton(filter == f, { filter = f }, SegmentedButtonDefaults.itemShape(i, WorkFilter.entries.size)) { Text(f.label) }

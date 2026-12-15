@@ -48,6 +48,8 @@ import com.jobshout.app.ui.screens.ChatSessionScreen
 import com.jobshout.app.ui.screens.HomeScreen
 import com.jobshout.app.ui.screens.MeScreen
 import com.jobshout.app.ui.screens.MoreScreen
+import com.jobshout.app.ui.screens.TaskBoardScreen
+import com.jobshout.app.ui.screens.NewTaskScreen
 import com.jobshout.app.ui.screens.SignInScreen
 import com.jobshout.app.ui.screens.TaskDetailScreen
 import com.jobshout.app.ui.screens.WorkScreen
@@ -72,8 +74,10 @@ object Routes {
     const val ME = "me"
     const val CHAT = "chat"
     const val MORE = "more"
+    const val BOARD = "board"
     fun agent(id: String) = "agent/$id"
     fun runAgent(id: String) = "agent/$id/run"
+    fun newTask(agentId: String) = "agent/$agentId/new-task"
     fun task(id: String) = "task/$id"
     fun approval(id: String) = "approval/$id"
     fun chat(id: String, title: String?) = "chat/$id" + (title?.let { "?title=" + Uri.encode(it) } ?: "")
@@ -146,6 +150,8 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
             ) { ChatSessionScreen(model, nav, it.arguments?.getString("id")!!, it.arguments?.getString("title")) }
             composable("agent/{id}") { AgentDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
             composable("agent/{id}/run") { CallAgentScreen(model, nav, it.arguments?.getString("id")!!) }
+            composable("agent/{id}/new-task") { NewTaskScreen(model, nav, it.arguments?.getString("id")!!) }
+            composable(Routes.BOARD) { TaskBoardScreen(model, nav) }
             composable("task/{id}") { TaskDetailScreen(model, nav, it.arguments?.getString("id")!!) }
             composable("approval/{id}") { ApprovalDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
         }

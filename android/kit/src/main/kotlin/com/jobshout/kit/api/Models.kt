@@ -147,6 +147,18 @@ data class Project(
 data class CreateProjectRequest(val name: String)
 
 @Serializable
+data class CreateTaskRequest(
+    @SerialName("project_id") val projectId: String,
+    val title: String,
+    val description: String? = null,
+    val status: String? = null,
+    @SerialName("assigned_agent_id") val assignedAgentId: String? = null,
+)
+
+@Serializable
+data class TransitionTaskRequest(val status: String)
+
+@Serializable
 data class WorkTask(
     val id: String,
     @SerialName("project_id") val projectId: String = "",
