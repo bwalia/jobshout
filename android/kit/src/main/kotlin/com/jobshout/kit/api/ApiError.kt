@@ -1,6 +1,8 @@
 package com.jobshout.kit.api
 
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
@@ -29,7 +31,11 @@ class ApiError(val status: Int?, override val message: String) : Exception(messa
             is SocketTimeoutException -> ApiError(null, "JobShout took too long to answer.")
             is SSLException -> ApiError(null, "Couldn't establish a secure connection to JobShout.")
             is SerializationException -> ApiError(null, "JobShout sent a response this version of the app can't read.")
-            is IOException -> ApiError(null, t.message ?: "You're offline.")
+            is ConnectException -> ApiError(null, "Couldn't reach JobShout. Check your connection and try again.")
+            // Reset or aborted mid-response, e.g. the network dropped during a chat reply.
+            is SocketException -> ApiError(null, "The connection to JobShout was lost. Try again.")
+            // Raw socket text ("Software caused connection abort") means nothing to a user.
+            is IOException -> ApiError(null, "Couldn't reach JobShout. Check your connection and try again.")
             else -> ApiError(null, t.message ?: "Something went wrong.")
         }
     }

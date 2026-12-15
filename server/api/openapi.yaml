@@ -1326,7 +1326,11 @@ components:
         org_id: { type: string, format: uuid }
         user_id: { type: string, format: uuid }
         agent_id: { type: [string, 'null'], format: uuid }
-        source: { type: string }
+        source: { type: string, description: 'web, telegram, api, ios or android.' }
+        metadata:
+          type: object
+          additionalProperties: true
+          description: '`title` is set from the first message once a turn starts.'
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     ChatSessionPage:
@@ -1355,7 +1359,7 @@ components:
       type: object
       properties:
         agent_id: { type: string, format: uuid }
-        source: { type: string, description: 'web, api, telegram, ios, …' }
+        source: { type: string, description: 'web, api, telegram, ios or android.' }
     SendChatMessageRequest:
       type: object
       required: [content]

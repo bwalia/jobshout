@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -137,6 +138,23 @@ fun AgentDetailScreen(model: AppModel, nav: NavController, agentId: String, acti
     }
     LaunchedEffect(agentId) { load() }
 
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var askError by remember { mutableStateOf<String?>(null) }
+    fun askInChat(a: Agent) = scope.launch {
+        asking = true; askError = null
+        try {
+            val s = model.api.startChatSession(a.id)
+            nav.navigate(Routes.chat(s.id, a.name))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            askError = ApiError.from(e).message
+        } finally {
+            asking = false
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Agent") },
@@ -162,6 +180,14 @@ fun AgentDetailScreen(model: AppModel, nav: NavController, agentId: String, acti
                         ) {
                             Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Run", fontWeight = FontWeight.SemiBold)
                         }
+                        OutlinedButton(
+                            { askInChat(a) },
+                            Modifier.fillMaxWidth().testTag("ask-in-chat"),
+                            enabled = !asking,
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Chat, null); Spacer(Modifier.width(6.dp)); Text(if (asking) "Opening chat…" else "Ask in chat")
+                        }
+                        askError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                         if (AgentWebWorkspace.hasWebClient(a.builtin)) {
                             OutlinedButton(
                                 {

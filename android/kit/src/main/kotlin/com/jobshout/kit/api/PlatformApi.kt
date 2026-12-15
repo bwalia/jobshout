@@ -67,6 +67,20 @@ class PlatformApi(private val http: HttpCore) {
         send(Endpoints.startChatSession, ChatSession.serializer(),
             JobShoutJson.encodeToString(StartChatSessionRequest.serializer(), StartChatSessionRequest(agentId)))
 
+    /** Newest first. */
+    suspend fun chatSessions(perPage: Int = 50): List<ChatSession> =
+        get(Endpoints.chatSessions, Page.serializer(ChatSession.serializer()), query = page(perPage)).data
+            .sortedByDescending { Dates.parse(it.updatedAt) }
+
+    /** History, oldest first. */
+    suspend fun chatMessages(sessionId: String, limit: Int = 100): List<ChatMessage> =
+        get(Endpoints.chatMessages, ListSerializer(ChatMessage.serializer()), listOf(sessionId),
+            mapOf("limit" to limit.toString()))
+
+    suspend fun deleteChatSession(id: String) {
+        wrap { http.call<Unit>(Endpoints.deleteChatSession, null, listOf(id)) }
+    }
+
     suspend fun devices(): List<Device> = get(Endpoints.devices, DeviceList.serializer()).devices
 
     suspend fun revokeDevice(id: String) {

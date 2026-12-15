@@ -236,5 +236,30 @@ data class ChatSession(
     val id: String,
     @SerialName("agent_id") val agentId: String? = null,
     val source: String = "",
+    val metadata: JsonObject? = null,
+    @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    /** The server names a chat after its first message (`metadata.title`); null until then. */
+    val title: String?
+        get() = (metadata?.get("title") as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+}
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    @SerialName("session_id") val sessionId: String = "",
+    /** user, agent, system or tool. */
+    val role: String = "",
+    val source: String = "",
+    val content: String = "",
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class SendChatMessageRequest(
+    val content: String,
+    val source: String = "android",
+    @SerialName("confirmation_token") val confirmationToken: String? = null,
+    @SerialName("display_content") val displayContent: String? = null,
 )

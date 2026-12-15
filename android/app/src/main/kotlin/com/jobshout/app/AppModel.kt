@@ -3,6 +3,7 @@ package com.jobshout.app
 import com.jobshout.kit.AppEnvironment
 import com.jobshout.kit.api.HttpCore
 import com.jobshout.kit.api.PlatformApi
+import com.jobshout.kit.chat.ChatStreamClient
 import com.jobshout.kit.auth.AuthService
 import com.jobshout.kit.auth.DeviceDescriptor
 import com.jobshout.kit.auth.SessionManager
@@ -37,6 +38,7 @@ class AppModel(
     private val auth = AuthService(HttpCore(environment, null, http), device)
     private val session = SessionManager(store) { auth.refresh(it) }
     val api = PlatformApi(HttpCore(environment, session, http))
+    val chatStream = ChatStreamClient(environment, session, http)
     private val live = LiveEventsClient(environment.liveEventsUrl, session, http)
     private var liveJob: Job? = null
 
