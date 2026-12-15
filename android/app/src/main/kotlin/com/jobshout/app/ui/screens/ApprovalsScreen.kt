@@ -51,6 +51,7 @@ import com.jobshout.app.ui.LabeledValue
 import com.jobshout.app.ui.Resource
 import com.jobshout.app.ui.ResourceView
 import com.jobshout.app.ui.Routes
+import com.jobshout.app.ui.isTab
 import com.jobshout.app.ui.SectionHeader
 import com.jobshout.app.ui.StatusPill
 import com.jobshout.app.ui.SyncFooter
@@ -83,7 +84,7 @@ fun ApprovalsScreen(model: AppModel, nav: NavController) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Approvals") },
-            navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            navigationIcon = { if (!isTab(Routes.APPROVALS)) IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
         )
         ResourceView(approvals, ::load) { list ->
             PullToRefreshBox(approvals.isLoading, { scope.launch { load() } }) {

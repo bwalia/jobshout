@@ -14,6 +14,20 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -95,15 +109,39 @@ object Routes {
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
-// iPhone order: Home, Agents, Chat, then the rest. Approvals and Me sit under
-// More, as they do on iPhone; More carries the approvals badge.
-private val tabs = listOf(
-    Tab(Routes.HOME, "Home", Icons.Outlined.Home),
-    Tab(Routes.AGENTS, "Agents", Icons.Outlined.AutoAwesome),
-    Tab(Routes.CHAT, "Chat", Icons.AutoMirrored.Outlined.Chat),
-    Tab(Routes.WORK, "Work", Icons.Outlined.Layers),
-    Tab(Routes.MORE, "More", Icons.Outlined.MoreHoriz),
+private val home = Tab(Routes.HOME, "Home", Icons.Outlined.Home)
+private val agents = Tab(Routes.AGENTS, "Agents", Icons.Outlined.AutoAwesome)
+private val chat = Tab(Routes.CHAT, "Chat", Icons.AutoMirrored.Outlined.Chat)
+private val work = Tab(Routes.WORK, "Work", Icons.Outlined.Layers)
+
+// Phone: iPhone order, Home, Agents, Chat, then the rest. Approvals, Me,
+// Schedules and Freelance sit under More, which carries the approvals badge.
+private val barTabs = listOf(home, agents, chat, work, Tab(Routes.MORE, "More", Icons.Outlined.MoreHoriz))
+
+// Tablet: a rail has room for every section, as the iPad tab bar shows them all.
+private val railTabs = listOf(
+    home, agents, chat, work,
+    Tab(Routes.SCHEDULES, "Schedules", Icons.Outlined.Schedule),
+    Tab(Routes.FREELANCE, "Freelance", Icons.Outlined.WorkOutline),
+    Tab(Routes.APPROVALS, "Approvals", Icons.Outlined.VerifiedUser),
+    Tab(Routes.ME, "Me", Icons.Outlined.AccountCircle),
 )
+
+/** Sections under More on a phone; each is a tab of its own on the rail. */
+private val moreRoutes = setOf(Routes.SCHEDULES, Routes.FREELANCE, Routes.APPROVALS, Routes.ME)
+
+/**
+ * The routes that are tabs in the current layout. A screen that is a tab has no
+ * back arrow (on a tablet, Approvals, Me, Schedules and Freelance are tabs).
+ */
+val LocalTabRoutes = staticCompositionLocalOf { barTabs.map { it.route }.toSet() }
+
+/** Whether [route] is a tab here, so its screen shows no back arrow. */
+@Composable
+fun isTab(route: String) = route in LocalTabRoutes.current
+
+/** Content wider than this reads badly; on a tablet it is centred. */
+private val MaxContentWidth = 840.dp
 
 @Composable
 private fun MainScaffold(model: AppModel, activity: MainActivity) {
@@ -113,63 +151,101 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
 
-    // The lit tab is the stack you're in, so "Ask in chat" from an agent stays
-    // under Agents. It changes on a tab tap, or when a tab's root is showing
-    // (which covers Back to Home).
-    var activeTab by rememberSaveable { mutableStateOf(Routes.HOME) }
-    LaunchedEffect(current) { tabs.firstOrNull { it.route == current }?.let { activeTab = it.route } }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A rail needs ~520dp for eight items, so a phone on its side keeps the bar.
+        val rail = maxWidth >= 600.dp && maxHeight >= 520.dp
+        val tabs = if (rail) railTabs else barTabs
 
-    // A notification tap: More, then Approvals on top of it.
-    LaunchedEffect(focus) {
-        if (focus > 0) {
-            activeTab = Routes.MORE
-            nav.selectTab(Routes.MORE)
-            if (current != Routes.APPROVALS) nav.navigate(Routes.APPROVALS) { launchSingleTop = true }
+        // The lit tab is the stack you're in, so "Ask in chat" from an agent stays
+        // under Agents. It changes on a tab tap, or when a tab's root is showing
+        // (which covers Back to Home).
+        var activeTab by rememberSaveable { mutableStateOf(Routes.HOME) }
+        LaunchedEffect(current, rail) { tabs.firstOrNull { it.route == current }?.let { activeTab = it.route } }
+        // After a rotation or a window resize the active section may not be a tab here.
+        val lit = when {
+            tabs.any { it.route == activeTab } -> activeTab
+            !rail && activeTab in moreRoutes -> Routes.MORE
+            else -> null
         }
-    }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                tabs.forEach { tab ->
-                    NavigationBarItem(
-                        selected = activeTab == tab.route,
-                        onClick = { activeTab = tab.route; nav.selectTab(tab.route) },
-                        label = { Text(tab.label) },
-                        icon = {
-                            if (tab.route == Routes.MORE && pending > 0) {
-                                BadgedBox(badge = { Badge { Text("$pending") } }) { Icon(tab.icon, null) }
-                            } else Icon(tab.icon, null)
-                        },
-                    )
+        fun select(route: String) {
+            activeTab = route
+            nav.selectTab(route)
+        }
+
+        // A notification tap opens Approvals: a tab on the rail, under More on a phone.
+        LaunchedEffect(focus) {
+            if (focus > 0) {
+                if (rail) select(Routes.APPROVALS) else {
+                    select(Routes.MORE)
+                    if (current != Routes.APPROVALS) nav.navigate(Routes.APPROVALS) { launchSingleTop = true }
                 }
             }
-        },
-    ) { padding ->
-        NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding)) {
-            composable(Routes.HOME) { HomeScreen(model, nav) }
-            composable(Routes.AGENTS) { AgentsScreen(model, nav) }
-            composable(Routes.WORK) { WorkScreen(model, nav) }
-            composable(Routes.CHAT) { ChatListScreen(model, nav) }
-            composable(Routes.MORE) { MoreScreen(model, nav) }
-            composable(Routes.APPROVALS) { ApprovalsScreen(model, nav) }
-            composable(Routes.ME) { MeScreen(model) { nav.popBackStack() } }
-            composable(
-                "chat/{id}?title={title}",
-                arguments = listOf(navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null }),
-            ) { ChatSessionScreen(model, nav, it.arguments?.getString("id")!!, it.arguments?.getString("title")) }
-            composable("agent/{id}") { AgentDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
-            composable("agent/{id}/run") { CallAgentScreen(model, nav, it.arguments?.getString("id")!!) }
-            composable("agent/{id}/new-task") { NewTaskScreen(model, nav, it.arguments?.getString("id")!!) }
-            composable(Routes.BOARD) { TaskBoardScreen(model, nav) }
-            composable(Routes.SCHEDULES) { SchedulesScreen(model, nav) }
-            composable(Routes.NEW_SCHEDULE) { NewScheduleScreen(model, nav) }
-            composable(Routes.FREELANCE) { FreelanceScreen(nav) }
-            composable("freelance/{id}") { FreelanceProjectScreen(nav, it.arguments?.getString("id")!!) }
-            composable("freelance/{id}/bid") { SubmitBidScreen(nav, it.arguments?.getString("id")!!) }
-            composable("task/{id}") { TaskDetailScreen(model, nav, it.arguments?.getString("id")!!) }
-            composable("approval/{id}") { ApprovalDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
         }
+
+        val badgedRoute = if (rail) Routes.APPROVALS else Routes.MORE
+        val icon: @Composable (Tab) -> Unit = { tab ->
+            if (tab.route == badgedRoute && pending > 0) {
+                BadgedBox(badge = { Badge { Text("$pending") } }) { Icon(tab.icon, null) }
+            } else Icon(tab.icon, null)
+        }
+
+        Row(Modifier.fillMaxSize()) {
+            if (rail) {
+                NavigationRail(Modifier.testTag("nav-rail")) {
+                    Spacer(Modifier.weight(1f))
+                    tabs.forEach { tab ->
+                        NavigationRailItem(lit == tab.route, { select(tab.route) }, { icon(tab) }, label = { Text(tab.label) })
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                bottomBar = {
+                    if (!rail) NavigationBar {
+                        tabs.forEach { tab ->
+                            NavigationBarItem(lit == tab.route, { select(tab.route) }, { icon(tab) }, label = { Text(tab.label) })
+                        }
+                    }
+                },
+            ) { padding ->
+                CompositionLocalProvider(LocalTabRoutes provides tabs.map { it.route }.toSet()) {
+                    // Centred at a readable width on a tablet; edge to edge on a phone.
+                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                        AppNavHost(model, nav, activity, Modifier.widthIn(max = MaxContentWidth).fillMaxSize())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppNavHost(model: AppModel, nav: NavHostController, activity: MainActivity, modifier: Modifier) {
+    NavHost(nav, startDestination = Routes.HOME, modifier = modifier) {
+        composable(Routes.HOME) { HomeScreen(model, nav) }
+        composable(Routes.AGENTS) { AgentsScreen(model, nav) }
+        composable(Routes.WORK) { WorkScreen(model, nav) }
+        composable(Routes.CHAT) { ChatListScreen(model, nav) }
+        composable(Routes.MORE) { MoreScreen(model, nav) }
+        composable(Routes.APPROVALS) { ApprovalsScreen(model, nav) }
+        composable(Routes.ME) { MeScreen(model, onBack = if (isTab(Routes.ME)) null else ({ nav.popBackStack() })) }
+        composable(
+            "chat/{id}?title={title}",
+            arguments = listOf(navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { ChatSessionScreen(model, nav, it.arguments?.getString("id")!!, it.arguments?.getString("title")) }
+        composable("agent/{id}") { AgentDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
+        composable("agent/{id}/run") { CallAgentScreen(model, nav, it.arguments?.getString("id")!!) }
+        composable("agent/{id}/new-task") { NewTaskScreen(model, nav, it.arguments?.getString("id")!!) }
+        composable(Routes.BOARD) { TaskBoardScreen(model, nav) }
+        composable(Routes.SCHEDULES) { SchedulesScreen(model, nav) }
+        composable(Routes.NEW_SCHEDULE) { NewScheduleScreen(model, nav) }
+        composable(Routes.FREELANCE) { FreelanceScreen(nav) }
+        composable("freelance/{id}") { FreelanceProjectScreen(nav, it.arguments?.getString("id")!!) }
+        composable("freelance/{id}/bid") { SubmitBidScreen(nav, it.arguments?.getString("id")!!) }
+        composable("task/{id}") { TaskDetailScreen(model, nav, it.arguments?.getString("id")!!) }
+        composable("approval/{id}") { ApprovalDetailScreen(model, nav, it.arguments?.getString("id")!!, activity) }
     }
 }
 

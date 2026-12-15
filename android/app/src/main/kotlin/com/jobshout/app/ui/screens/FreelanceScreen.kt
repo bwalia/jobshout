@@ -58,6 +58,7 @@ import com.jobshout.app.ui.EmptyState
 import com.jobshout.app.ui.ErrorBanner
 import com.jobshout.app.ui.LabeledValue
 import com.jobshout.app.ui.Routes
+import com.jobshout.app.ui.isTab
 import com.jobshout.app.ui.SectionHeader
 import com.jobshout.kit.domain.BidForm
 import com.jobshout.kit.domain.FreelanceCatalog
@@ -75,7 +76,7 @@ fun FreelanceScreen(nav: NavController) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Freelance") },
-            navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            navigationIcon = { if (!isTab(Routes.FREELANCE)) IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
         )
         LazyColumn(Modifier.fillMaxSize()) {
             item {
