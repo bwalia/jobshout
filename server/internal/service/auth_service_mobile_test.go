@@ -117,7 +117,7 @@ func (m *memDevices) DeleteAllForUser(_ context.Context, userID uuid.UUID) error
 	}
 	return nil
 }
-func (m *memDevices) SetPush(_ context.Context, id, userID uuid.UUID, token, env string) (bool, error) {
+func (m *memDevices) SetPush(_ context.Context, id, userID uuid.UUID, token, provider, env string) (bool, error) {
 	d := m.byID[id]
 	if d == nil || d.UserID != userID {
 		return false, nil
@@ -132,6 +132,7 @@ func (m *memDevices) SetPush(_ context.Context, id, userID uuid.UUID, token, env
 	} else {
 		d.PushToken, d.PushEnvironment = &token, &env
 	}
+	d.PushProvider = provider
 	return true, nil
 }
 
@@ -295,6 +296,24 @@ func TestDevicePushIsScopedToOwner(t *testing.T) {
 	d := f.devices.byID[*a.DeviceID]
 	if d.PushToken == nil || *d.PushToken != "abc" || d.PushEnvironment == nil || *d.PushEnvironment != "production" {
 		t.Fatalf("push not stored with default environment: %+v", d)
+	}
+	if d.PushProvider != model.PushProviderAPNs {
+		t.Fatalf("a token without a provider is APNs (older iPhone builds): got %q", d.PushProvider)
+	}
+}
+
+func TestDevicePushFCMIgnoresEnvironment(t *testing.T) {
+	f := newMobileFixture(t)
+	ctx := context.Background()
+	a, _ := f.svc.Register(ctx, model.RegisterRequest{Email: "a@example.com", Password: "password1", FullName: "Ada", OrgName: "A", Device: iphone()})
+
+	req := model.DevicePushRequest{Token: "fcm-token", Provider: model.PushProviderFCM, Environment: "sandbox"}
+	if err := f.svc.SetDevicePush(ctx, a.User.ID, *a.DeviceID, req); err != nil {
+		t.Fatal(err)
+	}
+	d := f.devices.byID[*a.DeviceID]
+	if d.PushProvider != model.PushProviderFCM || *d.PushEnvironment != "production" {
+		t.Fatalf("FCM has one environment: got provider %q env %q", d.PushProvider, *d.PushEnvironment)
 	}
 }
 

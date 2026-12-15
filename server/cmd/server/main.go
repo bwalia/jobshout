@@ -299,9 +299,16 @@ func main() {
 	// publish live events; the decorated repos are what every service gets.
 	hub := ws.NewHub(logger)
 	go hub.Run()
-	taskRepo = liveevents.NewTasks(taskRepo, projectRepo, hub, logger)
-	execRepo = liveevents.NewExecutions(execRepo, hub, logger)
-	approvalRepo = liveevents.NewApprovals(approvalRepo, hub, logger)
+	// Push notifications to the native apps ride on the same events: an
+	// approval request notifies the org's devices, a finished task its
+	// creator's. Off unless a provider is configured.
+	var live liveevents.Broadcaster = hub
+	if notifier := newPushNotifier(pool, agentRepo, taskRepo, logger); notifier.Enabled() {
+		live = notifier.Wrap(hub)
+	}
+	taskRepo = liveevents.NewTasks(taskRepo, projectRepo, live, logger)
+	execRepo = liveevents.NewExecutions(execRepo, live, logger)
+	approvalRepo = liveevents.NewApprovals(approvalRepo, live, logger)
 	syncLogRepo := repository.NewSyncLogRepository(pool)
 	notifConfigRepo := repository.NewNotificationConfigRepository(pool)
 	mcpRepo := repository.NewMCPRepository(pool)

@@ -37,6 +37,7 @@ implement HashiCorp `auth/token/create` or `sys/policies`.
 | `jobshout-llm` | `jobshout/<ring>/llm` | Any of `OPENAI_API_KEY`, `CLAUDE_API_KEY` (or `ANTHROPIC_API_KEY`), `GEMINI_API_KEY`. Each key set adds that provider to the model picker (the Gemini and OpenAI keys also enable their image models — keep every model key here, not in hand-made Secrets); which models it offers is `ai.*Model` / `ai.*Models` in the chart values, not a secret. On **prod** `CLAUDE_API_KEY` is an **AWS Bedrock** API key: `values-prod.yaml` points Claude at Bedrock London (`ai.claudeBaseURL`); other rings use Anthropic directly |
 | `jobshout-gateways` | `jobshout/<ring>/gateways` | `OLLAMA_JWT_SECRET`, `IMAGE_JWT_SECRET` |
 | `jobshout-strix` | `jobshout/<ring>/strix` | `STRIX_JWT_SECRET` (separate from gateways on purpose) |
+| `jobshout-push` | `jobshout/<ring>/push` | `FCM_SERVICE_ACCOUNT_JSON`: the whole Firebase service account key file (JSON, one value), for Android push. Unset leaves push off. Int only so far; see `docs/plans/09-android-app.md` |
 | `jobshout-marketing` | `jobshout/<ring>/marketing` | `OPSAPI_MARKETING_API_KEY` (marketing-profile key, never the CMS key), `OPSAPI_MARKETING_NAMESPACE`, `OPSAPI_MARKETING_ORG_IDS`, `MARKETING_TEST_RECIPIENTS`. Int only so far; see `docs/marketing-manager.md` |
 
 `<ring>` is `int`, `test`, `acc`, or `prod`. Keys must match env names exactly

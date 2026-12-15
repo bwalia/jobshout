@@ -309,3 +309,7 @@ data class ScheduleRequest(
 
 @Serializable
 data class ScheduleStatusUpdate(val status: String)
+
+/** `PUT /devices/{id}/push`. Android tokens are FCM's; an empty token clears it. */
+@Serializable
+data class DevicePushRequest(val token: String, val provider: String = "fcm")

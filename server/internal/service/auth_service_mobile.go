@@ -139,11 +139,15 @@ func (s *authService) SetDevicePush(ctx context.Context, userID, deviceID uuid.U
 		return ErrDeviceNotFound
 	}
 	token := strings.TrimSpace(req.Token)
+	provider := req.Provider
+	if provider == "" {
+		provider = model.PushProviderAPNs
+	}
 	env := req.Environment
-	if env == "" {
+	if env == "" || provider == model.PushProviderFCM {
 		env = "production"
 	}
-	ok, err := s.mobile.Devices.SetPush(ctx, deviceID, userID, token, env)
+	ok, err := s.mobile.Devices.SetPush(ctx, deviceID, userID, token, provider, env)
 	if err != nil {
 		return err
 	}

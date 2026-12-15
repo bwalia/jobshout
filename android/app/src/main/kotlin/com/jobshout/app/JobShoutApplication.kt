@@ -6,6 +6,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.jobshout.app.platform.KeystoreTokenStore
+import com.jobshout.app.push.Push
 import com.jobshout.kit.AppEnvironment
 import com.jobshout.kit.auth.DeviceDescriptor
 
@@ -23,7 +24,9 @@ class JobShoutApplication : Application() {
                 .distinct().joinToString(" ").take(255),
             appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
         )
-        model = AppModel(env, KeystoreTokenStore(this), device).also { it.start() }
+        model = AppModel(env, KeystoreTokenStore(this), device)
+        if (Push.configure(this)) model.pushToken = { Push.token() }
+        model.start()
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = model.noteBecameActive()

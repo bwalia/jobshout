@@ -113,6 +113,14 @@ class PlatformApi(private val http: HttpCore) {
         wrap { http.call<Unit>(Endpoints.revokeDevice, null, listOf(id)) }
     }
 
+    /** Stores this install's FCM token so the server can notify it; "" turns notifications off. */
+    suspend fun setPushToken(deviceId: String, token: String) {
+        wrap {
+            http.call<Unit>(Endpoints.setDevicePush, null, listOf(deviceId),
+                body = JobShoutJson.encodeToString(DevicePushRequest.serializer(), DevicePushRequest(token)))
+        }
+    }
+
     suspend fun logoutEverywhere() {
         wrap { http.call<Unit>(Endpoints.logoutAll, null) }
     }

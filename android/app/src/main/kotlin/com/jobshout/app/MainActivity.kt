@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import com.jobshout.app.platform.GoogleSignIn
+import com.jobshout.app.push.Push
 import com.jobshout.app.ui.JobShoutRoot
 import com.jobshout.app.ui.theme.JobShoutTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        handle(intent)
+        if (savedInstanceState == null) handle(intent)
         val model = (application as JobShoutApplication).model
         setContent { JobShoutTheme { JobShoutRoot(model, this) } }
     }
@@ -31,5 +32,19 @@ class MainActivity : FragmentActivity() {
     private fun handle(intent: Intent?) {
         val uri = intent?.data
         if (GoogleSignIn.isCallback(uri)) googleCallback.value = GoogleSignIn.outcome(uri!!)
+        openNotification(intent)
+    }
+
+    /** A notification tap: Approvals for an approval, the task for a finished task. */
+    private fun openNotification(intent: Intent?) {
+        val kind = intent?.getStringExtra(Push.EXTRA_KIND) ?: return
+        val id = intent.getStringExtra(Push.EXTRA_ID)
+        // Handled once: a rotation re-delivers the same intent to onCreate.
+        intent.removeExtra(Push.EXTRA_KIND)
+        val model = (application as JobShoutApplication).model
+        when (kind) {
+            Push.KIND_APPROVAL -> model.openApprovals()
+            Push.KIND_TASK -> if (id != null) model.openTask(id)
+        }
     }
 }

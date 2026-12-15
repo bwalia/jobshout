@@ -59,7 +59,14 @@ class AppModel(
     private val _approvalsFocus = MutableStateFlow(0)
     val approvalsFocus: StateFlow<Int> = _approvalsFocus.asStateFlow()
 
+    /** Bumped with a task id when a notification asks to show that task. */
+    private val _taskFocus = MutableStateFlow<Pair<Int, String>?>(null)
+    val taskFocus: StateFlow<Pair<Int, String>?> = _taskFocus.asStateFlow()
+
     val deviceId: String? get() = session.current?.deviceId
+
+    /** Fetches this install's push token; null when the build has no push. Set by the Application. */
+    var pushToken: (suspend () -> String?)? = null
 
     fun start() {
         session.onSessionEnded { scope.launch { didEndSession() } }
@@ -126,6 +133,39 @@ class AppModel(
         scope.launch { refreshApprovalCount() }
     }
 
+    fun openTask(id: String) {
+        _taskFocus.update { (it?.first ?: 0) + 1 to id }
+        bump(LiveEvent.Topic.WORK)
+    }
+
+    // Push
+
+    /** Firebase rotated the token: store the new one if someone is signed in. */
+    fun pushTokenChanged(token: String) {
+        scope.launch { if (_phase.value == Phase.SIGNED_IN) uploadPushToken(token) }
+    }
+
+    /** A notification arrived (any thread): refresh what it is about. */
+    fun notified(kind: String) {
+        scope.launch {
+            if (kind == "approval") {
+                bump(LiveEvent.Topic.APPROVALS)
+                refreshApprovalCount()
+            } else bump(LiveEvent.Topic.WORK)
+        }
+    }
+
+    private suspend fun registerPush() {
+        val token = runCatching { pushToken?.invoke() }.getOrNull() ?: return
+        uploadPushToken(token)
+    }
+
+    private suspend fun uploadPushToken(token: String) {
+        val id = deviceId ?: return
+        runCatching { api.setPushToken(id, token) }
+            .onFailure { android.util.Log.w("JobShout", "push token upload failed: ${it.message}") }
+    }
+
     suspend fun refreshApprovalCount() {
         runCatching { api.approvals("pending") }.onSuccess { _pendingApprovals.value = it.size }
     }
@@ -141,6 +181,7 @@ class AppModel(
         _phase.value = Phase.SIGNED_IN
         startLive()
         scope.launch { refreshApprovalCount() }
+        scope.launch { registerPush() }
     }
 
     private fun didEndSession() {

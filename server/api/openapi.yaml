@@ -251,8 +251,9 @@ paths:
             schema:
               type: object
               properties:
-                token: { type: string, description: 'APNs device token, hex. Empty clears it.' }
-                environment: { type: string, enum: [sandbox, production] }
+                token: { type: string, description: 'Device push token: APNs (hex) or FCM registration token. Empty clears it.' }
+                provider: { type: string, enum: [apns, fcm], default: apns, description: 'Push service the token belongs to. Omitted means apns, for older iPhone builds.' }
+                environment: { type: string, enum: [sandbox, production], description: 'APNs gateway. Ignored for fcm.' }
       responses:
         '204': { description: Stored }
         '404': { $ref: '#/components/responses/Error' }
