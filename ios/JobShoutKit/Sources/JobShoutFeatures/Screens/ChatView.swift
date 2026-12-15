@@ -188,7 +188,7 @@ struct ChatSessionView: View {
     private func loadHistory() async {
         loadError = nil
         do {
-            messages = try await app.api.chatMessages(sessionID: sessionID)
+            messages = ChatTranscript.visible(try await app.api.chatMessages(sessionID: sessionID))
         } catch {
             loadError = APIError.from(error).message
         }
@@ -221,6 +221,7 @@ struct ChatSessionView: View {
                 apply(event)
             }
             await loadHistory()
+            sendError = ChatTranscript.errorToShow(sendError, after: messages)
             streaming = ""
             statusLine = nil
         } catch {
