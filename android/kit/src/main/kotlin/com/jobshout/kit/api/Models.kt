@@ -147,6 +147,18 @@ data class Project(
 data class CreateProjectRequest(val name: String)
 
 @Serializable
+data class CreateTaskRequest(
+    @SerialName("project_id") val projectId: String,
+    val title: String,
+    val description: String? = null,
+    val status: String? = null,
+    @SerialName("assigned_agent_id") val assignedAgentId: String? = null,
+)
+
+@Serializable
+data class TransitionTaskRequest(val status: String)
+
+@Serializable
 data class WorkTask(
     val id: String,
     @SerialName("project_id") val projectId: String = "",
@@ -263,3 +275,37 @@ data class SendChatMessageRequest(
     @SerialName("confirmation_token") val confirmationToken: String? = null,
     @SerialName("display_content") val displayContent: String? = null,
 )
+
+@Serializable
+data class Schedule(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    @SerialName("task_type") val taskType: String = "",
+    @SerialName("agent_id") val agentId: String? = null,
+    @SerialName("input_prompt") val inputPrompt: String = "",
+    @SerialName("schedule_type") val scheduleType: String = "",
+    @SerialName("cron_expression") val cronExpression: String? = null,
+    @SerialName("interval_seconds") val intervalSeconds: Int? = null,
+    @SerialName("run_at") val runAt: String? = null,
+    @SerialName("schedule_preset") val schedulePreset: String? = null,
+    val status: String = "",
+    @SerialName("last_run_at") val lastRunAt: String? = null,
+    @SerialName("next_run_at") val nextRunAt: String? = null,
+    @SerialName("run_count") val runCount: Int = 0,
+    @SerialName("max_runs") val maxRuns: Int? = null,
+)
+
+/** An agent run on a preset (cron) schedule: what iOS and the web create. */
+@Serializable
+data class ScheduleRequest(
+    val name: String,
+    @SerialName("task_type") val taskType: String = "agent",
+    @SerialName("agent_id") val agentId: String,
+    @SerialName("input_prompt") val inputPrompt: String,
+    @SerialName("schedule_preset") val schedulePreset: String,
+    @SerialName("schedule_type") val scheduleType: String = "cron",
+)
+
+@Serializable
+data class ScheduleStatusUpdate(val status: String)

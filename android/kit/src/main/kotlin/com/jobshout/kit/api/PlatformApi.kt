@@ -40,6 +40,32 @@ class PlatformApi(private val http: HttpCore) {
     suspend fun tasks(status: String? = null, perPage: Int = 50): List<WorkTask> =
         get(Endpoints.tasks, Page.serializer(WorkTask.serializer()), query = page(perPage) + ("status" to status)).data
 
+    /** Schedules, next run first; ones with no next run (paused, finished) last. */
+    suspend fun schedules(): List<Schedule> =
+        get(Endpoints.schedules, Page.serializer(Schedule.serializer()), query = page(100)).data
+            .sortedWith(compareBy<Schedule> { it.nextRunAt == null }.thenBy { Dates.parse(it.nextRunAt) })
+
+    suspend fun createSchedule(name: String, agentId: String, prompt: String, preset: String): Schedule =
+        send(Endpoints.createSchedule, Schedule.serializer(),
+            JobShoutJson.encodeToString(ScheduleRequest.serializer(),
+                ScheduleRequest(name = name.trim(), agentId = agentId, inputPrompt = prompt.trim(), schedulePreset = preset)))
+
+    /** Pause ("paused") or resume ("active"). Only the status is sent, so nothing else changes. */
+    suspend fun setScheduleStatus(id: String, status: String): Schedule =
+        send(Endpoints.updateSchedule, Schedule.serializer(),
+            JobShoutJson.encodeToString(ScheduleStatusUpdate.serializer(), ScheduleStatusUpdate(status)), listOf(id))
+
+    /** A board task, not started (New task). Lands in Backlog unless [status] says otherwise. */
+    suspend fun createTask(projectId: String, title: String, description: String?, agentId: String?, status: String = "backlog"): WorkTask =
+        send(Endpoints.createTask, WorkTask.serializer(),
+            JobShoutJson.encodeToString(CreateTaskRequest.serializer(),
+                CreateTaskRequest(projectId, title.trim(), description?.trim()?.ifEmpty { null }, status, agentId)))
+
+    /** Move a task to another board column. */
+    suspend fun transitionTask(id: String, status: String): WorkTask =
+        send(Endpoints.transitionTask, WorkTask.serializer(),
+            JobShoutJson.encodeToString(TransitionTaskRequest.serializer(), TransitionTaskRequest(status)), listOf(id))
+
     suspend fun task(id: String): WorkTask = get(Endpoints.task, WorkTask.serializer(), listOf(id))
 
     suspend fun runs(taskId: String): List<TaskRun> =

@@ -87,7 +87,12 @@ class HttpCore(
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
-            override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, _, _ -> response.close() }
+            // If the caller was cancelled as the response arrived, nobody reads it. The
+            // cancel handler runs on the caller's dispatcher (Main for screens), and
+            // closing a chunked body drains the socket, which Android forbids on Main
+            // (NetworkOnMainThreadException crashes the app). Close it off the caller.
+            override fun onResponse(call: Call, response: Response) =
+                cont.resume(response) { _, _, _ -> client.dispatcher.executorService.execute { response.close() } }
         })
     }
 
