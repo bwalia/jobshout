@@ -156,6 +156,11 @@
 }
 .skip:focus-visible { transform: none; }
 
+/* Nothing on the page may push it wider than the screen: a stray wide child
+   would drag the fixed header out past the right edge on phones. clip (not
+   hidden) makes no scroll container, so the pinned acts keep working. */
+html { overflow-x: clip; }
+
 /* ------------------------------------------------------------- top chrome -- */
 .beta-bar {
   position: fixed; inset: 0 0 auto 0; height: var(--js-beta-h);
@@ -178,6 +183,12 @@
   text-underline-offset: 2px;
 }
 .beta-bar__link:hover { color: var(--sc-accent); }
+/* The bar is a fixed 36px strip: its copy must stay on one line, or it spills
+   under the header. Phones get the short line; the long one ellipsizes. */
+.beta-bar > span:not(.beta-bar__pill) {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.beta-bar__short { display: none; }
 
 .bar {
   position: fixed; top: var(--js-beta-h); left: 0; right: 0; height: var(--js-bar-h);
@@ -767,11 +778,14 @@
   padding: 18px 0;
   font-size: var(--sc-t-lg); font-weight: 500;
   letter-spacing: var(--sc-track-snug);
+  /* Icon in its own column, top-aligned: a wrapped question keeps the +
+     beside its first line instead of dropping onto a line of its own. */
+  display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 16px;
 }
 .faq__list summary::-webkit-details-marker { display: none; }
 .faq__list summary::after {
   content: "+";
-  float: right;
+  width: 1ch; text-align: center;
   color: var(--sc-ink-soft);
   font-weight: 400;
 }
@@ -857,7 +871,7 @@
   padding-top: var(--sc-5);
   width: 100%; max-width: 52rem;
 }
-.proof li { display: grid; gap: 2px; text-align: center; }
+.proof li { display: grid; align-content: start; gap: 2px; text-align: center; }
 .proof strong {
   font-size: var(--sc-t-base); font-weight: 600; color: var(--sc-ink);
   letter-spacing: var(--sc-track-snug);
@@ -1047,6 +1061,9 @@
   .bar__sections { display: none; }
 }
 @media (max-width: 980px) {
+  /* The long notice needs ~720px; below this it would ellipsize mid-link. */
+  .beta-bar__long { display: none; }
+  .beta-bar__short { display: inline; }
   .demo { grid-template-columns: 1fr; grid-template-rows: auto 1fr; padding-top: calc(var(--js-chrome-h) + 12px); }
   .demo__copy { min-height: 5.5rem; overflow: hidden; }
   .feat h2 { font-size: var(--sc-t-lg); }
