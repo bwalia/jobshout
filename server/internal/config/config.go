@@ -153,6 +153,11 @@ type Config struct {
 	// the prompt Claude writes for the claude-art provider
 	// (IMAGE_CLAUDE_ART_RENDERERS, comma-separated).
 	ImageClaudeArtRenderers []string
+	// ImageTaskDefaults is the provider and model each image task uses when
+	// the org has not picked one (IMAGE_TASK_DEFAULTS:
+	// "source=provider:model,…"; an empty model is the provider's default).
+	// Tasks not listed use the platform default.
+	ImageTaskDefaults map[string][2]string
 
 	// ModelAccessEnforce is how built-in model access is applied
 	// (MODEL_ACCESS_ENFORCE): off (no check), log (decide and log what would be
@@ -463,6 +468,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("MIDJOURNEY_ENABLED", false)
 	viper.SetDefault("IMAGE_FALLBACK_ORDER", "gemini,flux")
 	viper.SetDefault("IMAGE_CLAUDE_ART_RENDERERS", "gemini,openai,flux")
+	viper.SetDefault("IMAGE_TASK_DEFAULTS", "")
 	viper.SetDefault("MODEL_ACCESS_ENFORCE", "off")
 	viper.SetDefault("USAGE_USD_GBP_RATE", 0.77)
 	viper.SetDefault("USAGE_FX_URL", "https://api.frankfurter.dev/v1/latest?base=USD&symbols=GBP")
@@ -604,6 +610,7 @@ func Load() (*Config, error) {
 	}
 
 	cfg.ImageClaudeArtRenderers = csv(viper.GetString("IMAGE_CLAUDE_ART_RENDERERS"))
+	cfg.ImageTaskDefaults = parseImageTaskDefaults(viper.GetString("IMAGE_TASK_DEFAULTS"))
 	cfg.ModelAccessEnforce = viper.GetString("MODEL_ACCESS_ENFORCE")
 	cfg.PlatformAdminEmails = csv(viper.GetString("PLATFORM_ADMIN_EMAILS"))
 	cfg.UsageUSDGBPRate = viper.GetFloat64("USAGE_USD_GBP_RATE")
@@ -689,3 +696,23 @@ const (
 const DefaultModelTiers = "frontier=*opus*|*fable*|gpt-6*|*-pro*|grok-4*;" +
 	"balanced=*sonnet*|gpt-5.5|gpt-5.4|gemini-*pro*|gemini-flash-latest;" +
 	"fast=*haiku*|*mini*|*nano*|*flash*|*lite*"
+
+// parseImageTaskDefaults reads IMAGE_TASK_DEFAULTS, "source=provider:model,…",
+// into source → {provider, model}. Malformed entries are skipped.
+func parseImageTaskDefaults(v string) map[string][2]string {
+	out := map[string][2]string{}
+	for _, item := range csv(v) {
+		source, route, ok := strings.Cut(item, "=")
+		source, route = strings.TrimSpace(source), strings.TrimSpace(route)
+		if !ok || source == "" || route == "" {
+			continue
+		}
+		provider, model, _ := strings.Cut(route, ":")
+		provider = strings.TrimSpace(provider)
+		if provider == "" {
+			continue
+		}
+		out[source] = [2]string{provider, strings.TrimSpace(model)}
+	}
+	return out
+}

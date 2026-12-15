@@ -497,7 +497,8 @@ func main() {
 		logger.Info("image storage using Postgres (MinIO unset)")
 	}
 	imageSvc := service.NewImageService(imageRouter, imgStore, repository.NewImageRepository(pool), logger).
-		WithAccess(imageAccess{svc: accessSvc, router: imageRouter})
+		WithAccess(imageAccess{svc: accessSvc, router: imageRouter}).
+		WithTaskDefaults(imageTaskDefaults(cfg.ImageTaskDefaults))
 	if imageSvc.Enabled() {
 		logger.Info("image generation initialised",
 			zap.Strings("providers", imageRouter.Providers()),

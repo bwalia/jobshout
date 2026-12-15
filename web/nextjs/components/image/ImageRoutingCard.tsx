@@ -11,8 +11,9 @@ import type { ImageRoute } from "@/lib/types/image";
 
 /**
  * The org's image model per task: which provider and model draw article
- * covers, figures, email heroes and so on. A task left on "Platform default"
- * uses the server's default; Gemini still falls back to the workstation.
+ * covers, figures, email heroes and so on. A task left on its default uses the
+ * task's own default (IMAGE_TASK_DEFAULTS) when it has one, else the server's;
+ * Gemini still falls back to the workstation.
  */
 export function ImageRoutingCard() {
   const queryClient = useQueryClient();
@@ -37,8 +38,8 @@ export function ImageRoutingCard() {
       <h2 className="text-base font-semibold">Image model per task</h2>
       <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
         Which model draws each kind of image. Hosted providers appear once their key is in Vault.
-        A task on its platform default — or whose provider is no longer configured — uses the
-        server&apos;s default model.
+        A task on its default uses that task&apos;s default model, or the server&apos;s when it has
+        none; a task whose provider is no longer configured falls back the same way.
       </p>
 
       {isLoading ? (
@@ -55,6 +56,11 @@ export function ImageRoutingCard() {
               <ImageModelPicker
                 id={`image-route-${t.source}`}
                 value={{ provider: routes[t.source]?.provider ?? "", model: routes[t.source]?.model ?? "" }}
+                taskDefault={
+                  data.defaults?.[t.source]
+                    ? { provider: data.defaults[t.source].provider, model: data.defaults[t.source].model ?? "" }
+                    : undefined
+                }
                 onChange={({ provider, model }) => {
                   const next = { ...routes };
                   if (provider) next[t.source] = { provider, model };
