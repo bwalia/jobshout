@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
+import { chatDraft } from "@/lib/ask-ai";
 import {
   AuthErrorBox,
   AuthSpinner,
@@ -52,9 +53,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get("error");
-    const fromGoogle = googleAuthErrorMessage(code);
+    const params = new URLSearchParams(window.location.search);
+    const fromGoogle = googleAuthErrorMessage(params.get("error"));
     if (fromGoogle) setError(fromGoogle);
+    // A brief typed on the landing page before "Sign in": Chat restores it
+    // into the composer after login (sessionStorage survives Google OAuth).
+    const brief = params.get("brief")?.trim();
+    if (brief) chatDraft.set(brief.slice(0, 280));
   }, []);
 
   function fail(message: string, field: BadField) {

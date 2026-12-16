@@ -97,9 +97,84 @@
     if (signin) { signin.remove(); }
   }
 
+  // Beta notice: dismiss once, remembered. The head script applies the class
+  // before paint on later visits.
+  function betaBar() {
+    var close = document.querySelector('[data-js-beta-close]');
+    if (!close) return;
+    close.addEventListener('click', function () {
+      document.documentElement.classList.add('beta-off');
+      try { localStorage.setItem('jobshout.landing.beta-dismissed', '1'); } catch (e) {}
+      // Chrome height changed: let the pinned acts re-measure.
+      dispatchEvent(new Event('resize'));
+      var mark = document.querySelector('.bar__mark');
+      if (mark) mark.focus();
+    });
+  }
+
+  // Sections menu (below 1180px, where the inline links are hidden).
+  function sectionsMenu() {
+    var bar = document.querySelector('.bar');
+    var btn = document.querySelector('[data-js-menu]');
+    if (!bar || !btn) return;
+    function set(open) {
+      bar.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    btn.addEventListener('click', function () { set(!bar.classList.contains('is-open')); });
+    bar.querySelectorAll('.bar__sections a').forEach(function (a) {
+      a.addEventListener('click', function () { set(false); });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && bar.classList.contains('is-open')) { set(false); btn.focus(); }
+    });
+    document.addEventListener('click', function (e) {
+      if (bar.classList.contains('is-open') && !bar.contains(e.target)) set(false);
+    });
+    addEventListener('resize', function () { if (innerWidth > 1180) set(false); }, { passive: true });
+  }
+
+  // Highlight the header link of the section in view: the last one whose top
+  // has passed a line about a third of the way down the screen.
+  function sectionSpy() {
+    var links = [].slice.call(document.querySelectorAll('.bar__sections a[href^="#"]'));
+    var pairs = links.map(function (a) { return [a, document.querySelector(a.getAttribute('href'))]; })
+      .filter(function (p) { return p[1]; });
+    var current = null;
+    return function () {
+      // Never above the header's bottom edge, or a section you just jumped to
+      // (which lands right under the header) wouldn't count on a short window.
+      var bar = document.querySelector('.bar');
+      var line = Math.max(innerHeight / 3, (bar ? bar.getBoundingClientRect().bottom : 0) + 40), on = null;
+      for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i][1].getBoundingClientRect().top <= line) on = pairs[i][0];
+      }
+      if (on === current) return;
+      if (current) { current.classList.remove('is-active'); current.removeAttribute('aria-current'); }
+      if (on) { on.classList.add('is-active'); on.setAttribute('aria-current', 'location'); }
+      current = on;
+    };
+  }
+
+  // A brief typed before "Sign in" goes along too; the login page keeps it as
+  // the chat draft, as signup does for "Shout a job".
+  function carryBrief() {
+    document.querySelectorAll('a[href="/login"]').forEach(function (a) {
+      a.addEventListener('click', function () {
+        var field = document.getElementById('brief');
+        var brief = field && field.value.trim();
+        a.setAttribute('href', brief ? '/login?brief=' + encodeURIComponent(brief) : '/login');
+      });
+    });
+  }
+
   function init() {
     var $ = function (s) { return document.querySelector(s); };
     reflectSession();
+    betaBar();
+    sectionsMenu();
+    carryBrief();
+    var spy = sectionSpy();
     var actDemo = $('#demo');
     var desk = $('#desk');
     var chatText = $('#chatcard-text');
@@ -238,7 +313,7 @@
       });
     });
 
-    function update() { demo(actP(actDemo)); }
+    function update() { demo(actP(actDemo)); spy(); }
 
     var ticking = false;
     addEventListener('scroll', function () {
@@ -248,10 +323,14 @@
     }, { passive: true });
     addEventListener('resize', function () { requestAnimationFrame(update); }, { passive: true });
 
+    // An empty brief is left out of the URL (disabled fields aren't sent).
+    // Re-enable it when the page comes back from the back/forward cache, or
+    // the box stays dead after "Back".
     $('#shout-form').addEventListener('submit', function () {
       var field = $('#brief');
       if (!field.value.trim()) field.disabled = true;
     });
+    addEventListener('pageshow', function () { $('#brief').disabled = false; });
 
     update();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(update);
