@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"strings"
 
 	"go.uber.org/zap"
@@ -46,6 +47,9 @@ type Router struct {
 	configuredModels map[string][]ModelInfo
 	// keyless are providers listed for own keys only (no JobShout key).
 	keyless map[string]bool
+	// defaultModels is each hosted provider's default model, used to retry a
+	// call whose saved model the provider no longer knows. Nil in test routers.
+	defaultModels map[string]string
 }
 
 // NewRouter builds a Router pre-populated with the configured LLM providers.
@@ -58,6 +62,13 @@ func NewRouter(cfg *config.Config) *Router {
 		embedders:                make(map[string]Embedder),
 		defaultEmbeddingProvider: cfg.EmbeddingProvider,
 		configuredModels:         make(map[string][]ModelInfo),
+		defaultModels: map[string]string{
+			"openai":  cfg.OpenAIDefaultModel,
+			"gemini":  cfg.GeminiDefaultModel,
+			"claude":  cfg.ClaudeDefaultModel,
+			"bedrock": cfg.BedrockDefaultModel,
+			"grok":    cfg.GrokDefaultModel,
+		},
 	}
 
 	// Ollama is always registered — it requires no API key. When
@@ -305,6 +316,63 @@ func (r *Router) ollamaFallbackFor(ctx context.Context, provider string, err err
 	return ol, true
 }
 
+// generateOrDefaultModel calls c and, when the provider says the model the
+// request named does not exist, retries once on the provider's default model.
+// A model saved on an agent outlives the provider setup it was picked for
+// (prod's Bedrock ids after it moved to Anthropic's API); the run should
+// still be written, with a warning, instead of failing at the draft.
+func (r *Router) generateOrDefaultModel(ctx context.Context, provider string, c Client, req GenerateRequest) (*GenerateResponse, error) {
+	resp, err := c.Generate(ctx, req)
+	if err == nil || !IsUnknownModel(err) || ctx.Err() != nil {
+		return resp, err
+	}
+	asked := strings.TrimSpace(req.Model)
+	if asked == "" {
+		return resp, err
+	}
+	name := NormalizeProvider(provider)
+	if name == "" {
+		name = r.defaultProvider
+	}
+	def := strings.TrimSpace(r.defaultModels[name])
+	if strings.EqualFold(asked, def) {
+		return resp, err // the default itself is unknown: retrying cannot help
+	}
+	if r.logger != nil {
+		r.logger.Warn("llm: provider does not know the requested model, retrying on its default model",
+			zap.String("provider", name),
+			zap.String("requested_model", asked),
+			zap.String("default_model", def),
+			zap.Error(err))
+	}
+	retry := req
+	retry.Model = "" // the client's own default
+	return c.Generate(ctx, retry)
+}
+
+// IsUnknownModel reports a provider refusing a request because it does not
+// know the model named: Anthropic's not_found_error, OpenAI's
+// model_not_found, Gemini's "models/x is not found".
+func IsUnknownModel(err error) bool {
+	var pe *ProviderError
+	if !errors.As(err, &pe) || pe.Kind != ErrProviderBadRequest {
+		return false
+	}
+	m := strings.ToLower(pe.Message)
+	if !strings.Contains(m, "model") {
+		return false
+	}
+	if pe.Status == http.StatusNotFound {
+		return true
+	}
+	for _, s := range []string{"model_not_found", "not_found_error", "does not exist", "is not found", "unknown model", "invalid model"} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // ForWithFallback is For, but the returned client falls back to Ollama on a
 // rate-limit/quota or unavailable error (when fallback is enabled). Use it for
 // execution clients; discovery and introspection should use For so optional
@@ -337,7 +405,7 @@ type fallbackClient struct {
 }
 
 func (c *fallbackClient) Generate(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
-	resp, err := c.primary.Generate(ctx, req)
+	resp, err := c.router.generateOrDefaultModel(ctx, c.provider, c.primary, req)
 	if err == nil {
 		return resp, nil
 	}
@@ -390,7 +458,7 @@ func (c *routedClient) Generate(ctx context.Context, req GenerateRequest) (*Gene
 	if err != nil {
 		return nil, err
 	}
-	resp, err := inner.Generate(ctx, req)
+	resp, err := c.router.generateOrDefaultModel(ctx, provider, inner, req)
 	if err == nil {
 		return resp, nil
 	}
