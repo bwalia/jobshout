@@ -65,6 +65,15 @@ extraSecretRefs: []
 # LinkedIn Poster — public blog base for CMS link cards (Insights wins when set).
 linkedin:
   blogSiteURL: "https://www.workstation.co.uk/en/docs/blogs"
+  # "Continue with LinkedIn" on /login and /signup. Reuses the Poster's
+  # LinkedIn app (LINKEDIN_CLIENT_ID / _SECRET from jobshout-linkedin), which
+  # needs the "Sign In with LinkedIn using OpenID Connect" product and
+  # https://<signInCallbackHost or host>/api/v1/auth/linkedin/callback as an
+  # authorized redirect URL. Turn signIn on per ring only once that URL is
+  # registered, or LinkedIn rejects every sign-in. Optional
+  # LINKEDIN_LOGIN_CLIENT_ID / _SECRET in the same Secret select another app.
+  signIn: false
+  signInCallbackHost: ""
 #       store: wslvault-backend   # ClusterSecretStore
 #       key: jobshout/int/linkedin
 #

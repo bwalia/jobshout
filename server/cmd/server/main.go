@@ -98,6 +98,7 @@ import (
 	"github.com/jobshout/server/internal/selector"
 	"github.com/jobshout/server/internal/service"
 	"github.com/jobshout/server/internal/skillgap"
+	"github.com/jobshout/server/internal/socialauth"
 	"github.com/jobshout/server/internal/strix"
 	"github.com/jobshout/server/internal/talentmatch"
 	"github.com/jobshout/server/internal/tasklaunch"
@@ -649,6 +650,13 @@ func main() {
 		logger.Info("sign in with apple configured", zap.Strings("client_ids", appleCfg.ClientIDs))
 	} else {
 		logger.Info("sign in with apple not configured (set APPLE_CLIENT_IDS)")
+	}
+	mobileAuth.Social = map[string]socialauth.Provider{}
+	if cfg := socialauth.LoadLinkedInConfig(); cfg.Configured() {
+		mobileAuth.Social[socialauth.LinkedIn] = socialauth.NewLinkedIn(cfg, nil)
+		logger.Info("linkedin sign-in configured", zap.String("redirect_url", cfg.RedirectURL))
+	} else {
+		logger.Info("linkedin sign-in off (set LINKEDIN_LOGIN_ENABLED=true and LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET)")
 	}
 	authSvc := service.NewAuthService(userRepo, tokenRepo, orgRepo, agentRepo, rbacRepo, jwtSvc, googleID, googleCfg, mobileAuth, logger)
 	agentSvc := service.NewAgentService(agentRepo, logger)
@@ -1540,6 +1548,12 @@ func main() {
 		r.Get("/auth/apple/status", authHandler.AppleStatus)
 		r.Post("/auth/apple/nonce", authHandler.AppleNonce)
 		r.Post("/auth/apple", authHandler.AppleSignIn)
+		// Other "Continue with …" providers (LinkedIn, …), web redirect flow.
+		r.Get("/auth/providers", authHandler.SignInProviders)
+		r.Get("/auth/linkedin/status", authHandler.SocialStatus(socialauth.LinkedIn))
+		r.Get("/auth/linkedin/start", authHandler.SocialStart(socialauth.LinkedIn))
+		r.Get("/auth/linkedin/callback", authHandler.SocialCallback(socialauth.LinkedIn))
+		r.Post("/auth/linkedin/complete", authHandler.SocialComplete(socialauth.LinkedIn))
 		// Google redirects the browser here with ?code=&state= — no JWT.
 		r.Get("/mail/connection/oauth/callback", mailHandler.OAuthCallback)
 		// LinkedIn redirects the browser here with ?code=&state= — no JWT.

@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   authErrorMessage,
-  googleAuthErrorMessage,
+  signInErrorMessage,
   registerUser,
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
-import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
+import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
 import {
   AuthErrorBox,
   AuthSpinner,
@@ -33,9 +33,9 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get("error");
-    const fromGoogle = googleAuthErrorMessage(code);
-    if (fromGoogle) setError(fromGoogle);
+    const params = new URLSearchParams(window.location.search);
+    const fromProvider = signInErrorMessage(params.get("error"), params.get("provider"));
+    if (fromProvider) setError(fromProvider);
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -156,7 +156,7 @@ export default function SignupPage() {
         </button>
       </form>
 
-      <GoogleContinueButton intent="signup" orgName={orgName} />
+      <SocialSignInButtons intent="signup" orgName={orgName} />
 
       <p className="text-center text-sm text-[#5b6475]">
         Already have an account?{" "}

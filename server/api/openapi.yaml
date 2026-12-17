@@ -175,6 +175,69 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Auth' }
         '401': { $ref: '#/components/responses/Error' }
+  /auth/providers:
+    get:
+      operationId: signInProviders
+      tags: [auth]
+      security: []
+      responses:
+        '200':
+          description: Which web "Continue with …" providers are configured
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  google: { type: boolean }
+                  linkedin: { type: boolean }
+  /auth/linkedin/status:
+    get:
+      operationId: linkedinStatus
+      tags: [auth]
+      security: []
+      responses:
+        '200':
+          description: Whether LinkedIn sign-in is configured
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: { type: boolean }
+  /auth/linkedin/start:
+    get:
+      operationId: linkedinStart
+      tags: [auth]
+      security: []
+      description: |
+        Redirects the browser to LinkedIn (OpenID Connect). Web only. LinkedIn
+        returns to `/auth/linkedin/callback`, which sends the browser to the
+        web's `/auth/linkedin/callback?ticket=…`, or to `/login` or `/signup`
+        with `?error=…&provider=linkedin`.
+      parameters:
+        - name: intent
+          in: query
+          schema: { type: string, enum: [login, signup], default: login }
+        - name: org_name
+          in: query
+          schema: { type: string }
+      responses:
+        '302': { description: Redirect to LinkedIn or an error page }
+  /auth/linkedin/complete:
+    post:
+      operationId: completeLinkedin
+      tags: [auth]
+      security: []
+      description: Exchange the one-time ticket from the LinkedIn redirect for JWTs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleCompleteRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Auth' }
+        '401': { $ref: '#/components/responses/Error' }
   /auth/apple/nonce:
     post:
       operationId: appleNonce

@@ -1,0 +1,235 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/jobshout/server/internal/googleauth"
+	"github.com/jobshout/server/internal/model"
+	"github.com/jobshout/server/internal/socialauth"
+)
+
+type fakeSocial struct {
+	name    string
+	profile socialauth.Profile
+	err     error
+}
+
+func (f *fakeSocial) Name() string                { return f.name }
+func (f *fakeSocial) AuthURL(state string) string { return "https://idp.example/auth?state=" + state }
+func (f *fakeSocial) ProfileFromCode(context.Context, string) (socialauth.Profile, error) {
+	return f.profile, f.err
+}
+
+type socialFixture struct {
+	svc        AuthService
+	users      *memUsers
+	orgs       *memOrgs
+	identities *memIdentities
+	li         *fakeSocial
+}
+
+func newSocialFixture(t *testing.T) *socialFixture {
+	t.Helper()
+	f := &socialFixture{
+		users:      newMemUsers(),
+		orgs:       &memOrgs{},
+		identities: &memIdentities{links: map[string]uuid.UUID{}},
+		li: &fakeSocial{name: socialauth.LinkedIn, profile: socialauth.Profile{
+			Subject: "li-1", Email: "ada@example.com", Name: "Ada Lovelace",
+			Picture: "https://media.licdn.com/ada.jpg", EmailVerified: true,
+		}},
+	}
+	f.svc = NewAuthService(f.users, &memTokens{}, f.orgs, nil, nil, testJWT(t), nil, googleauth.Config{},
+		MobileAuth{Identities: f.identities, Social: map[string]socialauth.Provider{socialauth.LinkedIn: f.li}},
+		zap.NewNop())
+	return f
+}
+
+// start begins a LinkedIn sign-in and returns the stored state.
+func (f *socialFixture) start(t *testing.T, intent, org string) string {
+	t.Helper()
+	before := map[string]bool{}
+	for s := range f.users.states {
+		before[s] = true
+	}
+	if _, err := f.svc.StartSocial(context.Background(), socialauth.LinkedIn, intent, org); err != nil {
+		t.Fatal(err)
+	}
+	for s := range f.users.states {
+		if !before[s] {
+			return s
+		}
+	}
+	t.Fatal("no state stored")
+	return ""
+}
+
+func (f *socialFixture) signIn(t *testing.T, intent, org string) *model.AuthResponse {
+	t.Helper()
+	ctx := context.Background()
+	ticket, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, f.start(t, intent, org), "code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := f.svc.ExchangeSignInTicket(ctx, ticket, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestLinkedInSignupCreatesOwnerAndLinksIdentity(t *testing.T) {
+	f := newSocialFixture(t)
+	resp := f.signIn(t, "signup", "Analytical Engines")
+
+	if resp.User.Email != "ada@example.com" || resp.User.Role != "admin" || resp.User.FullName != "Ada Lovelace" {
+		t.Fatalf("user = %+v", resp.User)
+	}
+	if resp.User.AvatarURL == nil || *resp.User.AvatarURL != "https://media.licdn.com/ada.jpg" {
+		t.Fatalf("avatar = %v", resp.User.AvatarURL)
+	}
+	if resp.AccessToken == "" {
+		t.Fatal("no access token")
+	}
+	if got := f.identities.links["linkedin|li-1"]; got != resp.User.ID {
+		t.Fatalf("identity linked to %s, want %s", got, resp.User.ID)
+	}
+	if _, ok := f.orgs.bySlug["analytical-engines"]; !ok {
+		t.Fatalf("org from signup form not used: %v", f.orgs.bySlug)
+	}
+
+	// Returning user: found by subject even after their LinkedIn email changes.
+	f.li.profile.Email = "ada@newjob.example"
+	again := f.signIn(t, "login", "")
+	if again.User.ID != resp.User.ID {
+		t.Fatal("second sign-in made a new user")
+	}
+	if len(f.orgs.bySlug) != 1 {
+		t.Fatalf("orgs = %d, want 1", len(f.orgs.bySlug))
+	}
+}
+
+func TestLinkedInLinksExistingUserByEmail(t *testing.T) {
+	f := newSocialFixture(t)
+	mine := "https://jobshout.example/me.png"
+	existing := &model.User{ID: uuid.New(), Email: "Ada@Example.com", Password: "hashed",
+		FullName: "Ada L", Role: "member", AvatarURL: &mine}
+	if err := f.users.Create(context.Background(), existing); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := f.signIn(t, "login", "")
+	if resp.User.ID != existing.ID {
+		t.Fatalf("signed in as %s, want existing %s", resp.User.ID, existing.ID)
+	}
+	if f.identities.links["linkedin|li-1"] != existing.ID {
+		t.Fatal("identity not linked to the existing user")
+	}
+	if got := f.users.byID[existing.ID].AvatarURL; got == nil || *got != mine {
+		t.Fatalf("existing avatar replaced: %v", got)
+	}
+	if f.users.byID[existing.ID].FullName != "Ada L" {
+		t.Fatal("sign-in renamed an existing user")
+	}
+	if len(f.orgs.bySlug) != 0 {
+		t.Fatal("linking created an org")
+	}
+}
+
+func TestLinkedInUnverifiedEmail(t *testing.T) {
+	f := newSocialFixture(t)
+	f.li.err = socialauth.ErrEmailNotVerified
+	_, intent, err := f.svc.CompleteSocial(context.Background(), socialauth.LinkedIn, f.start(t, "signup", ""), "code")
+	if !errors.Is(err, ErrSocialEmailNotVerified) {
+		t.Fatalf("err = %v", err)
+	}
+	if intent != "signup" {
+		t.Fatalf("intent = %q, want signup so the UI returns there", intent)
+	}
+	if len(f.users.byID) != 0 {
+		t.Fatal("user created without a verified email")
+	}
+}
+
+func TestSocialStateIsBoundToItsFlow(t *testing.T) {
+	f := newSocialFixture(t)
+	ctx := context.Background()
+
+	// A Google (or Apple nonce) row must not complete a LinkedIn sign-in.
+	for _, intent := range []string{"login", "signup", "apple", "native_login", "social:facebook:login"} {
+		f.users.states["s-"+intent] = &model.GoogleOAuthState{State: "s-" + intent, Intent: intent,
+			ExpiresAt: time.Now().Add(time.Minute)}
+		if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, "s-"+intent, "code"); !errors.Is(err, ErrInvalidSocialState) {
+			t.Fatalf("intent %q: err = %v, want ErrInvalidSocialState", intent, err)
+		}
+	}
+	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, "never-issued", "code"); !errors.Is(err, ErrInvalidSocialState) {
+		t.Fatalf("unknown state: err = %v", err)
+	}
+
+	// State is single-use.
+	state := f.start(t, "login", "")
+	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, state, "code"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, state, "code"); !errors.Is(err, ErrInvalidSocialState) {
+		t.Fatalf("replayed state: err = %v", err)
+	}
+}
+
+func TestSocialTicketIsOneTime(t *testing.T) {
+	f := newSocialFixture(t)
+	ctx := context.Background()
+	ticket, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, f.start(t, "login", ""), "code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ExchangeSignInTicket(ctx, ticket, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ExchangeSignInTicket(ctx, ticket, nil); !errors.Is(err, ErrInvalidSignInTicket) {
+		t.Fatalf("reused ticket: err = %v", err)
+	}
+}
+
+func TestAbandonSocialKeepsSignupIntent(t *testing.T) {
+	f := newSocialFixture(t)
+	state := f.start(t, "signup", "")
+	if got := f.svc.AbandonSocial(context.Background(), socialauth.LinkedIn, state); got != "signup" {
+		t.Fatalf("intent = %q", got)
+	}
+	if _, ok := f.users.states[state]; ok {
+		t.Fatal("abandoned state not consumed")
+	}
+}
+
+func TestSocialNotConfigured(t *testing.T) {
+	ctx := context.Background()
+	// No provider, and a provider without the identities table, are both off.
+	for name, m := range map[string]MobileAuth{
+		"no provider":   {Identities: &memIdentities{links: map[string]uuid.UUID{}}},
+		"no identities": {Social: map[string]socialauth.Provider{socialauth.LinkedIn: &fakeSocial{}}},
+	} {
+		svc := NewAuthService(newMemUsers(), &memTokens{}, &memOrgs{}, nil, nil, testJWT(t), nil, googleauth.Config{}, m, zap.NewNop())
+		if svc.SocialEnabled(socialauth.LinkedIn) || svc.SignInProviders()[socialauth.LinkedIn] {
+			t.Fatalf("%s: reported enabled", name)
+		}
+		if _, err := svc.StartSocial(ctx, socialauth.LinkedIn, "login", ""); !errors.Is(err, ErrSocialAuthNotConfigured) {
+			t.Fatalf("%s: start err = %v", name, err)
+		}
+	}
+
+	f := newSocialFixture(t)
+	if !f.svc.SignInProviders()[socialauth.LinkedIn] {
+		t.Fatal("configured provider reported off")
+	}
+	if _, err := f.svc.StartSocial(ctx, "myspace", "login", ""); !errors.Is(err, ErrSocialAuthNotConfigured) {
+		t.Fatalf("unknown provider: err = %v", err)
+	}
+}

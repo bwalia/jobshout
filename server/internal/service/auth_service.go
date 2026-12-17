@@ -18,6 +18,7 @@ import (
 	"github.com/jobshout/server/internal/googleauth"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/repository"
+	"github.com/jobshout/server/internal/socialauth"
 )
 
 // AuthService handles user authentication business logic.
@@ -33,6 +34,14 @@ type AuthService interface {
 	CompleteGoogle(ctx context.Context, state, code string) (ticket, intent string, native bool, err error)
 	ExchangeGoogleTicket(ctx context.Context, ticket string, device *model.DeviceInfo) (*model.AuthResponse, error)
 
+	// Other "Continue with …" providers (auth_service_social.go).
+	SignInProviders() map[string]bool
+	SocialEnabled(provider string) bool
+	StartSocial(ctx context.Context, provider, intent, orgName string) (authURL string, err error)
+	AbandonSocial(ctx context.Context, provider, state string) (intent string)
+	CompleteSocial(ctx context.Context, provider, state, code string) (ticket, intent string, err error)
+	ExchangeSignInTicket(ctx context.Context, ticket string, device *model.DeviceInfo) (*model.AuthResponse, error)
+
 	// Native clients (auth_service_mobile.go).
 	Logout(ctx context.Context, refreshToken string) error
 	LogoutAll(ctx context.Context, userID uuid.UUID) error
@@ -44,13 +53,17 @@ type AuthService interface {
 	SignInWithApple(ctx context.Context, req model.AppleSignInRequest) (*model.AuthResponse, error)
 }
 
-// MobileAuth is what native sign-in needs on top of the web flows. Any nil
-// field disables the feature that needs it: without Devices, sign-ins are not
-// device-bound; without Identities or Apple, Sign in with Apple is off.
+// MobileAuth is what native and external-identity sign-in need on top of the
+// email and Google flows. Any nil field disables the feature that needs it:
+// without Devices, sign-ins are not device-bound; without Identities, Sign in
+// with Apple and every Social provider are off; without Apple, Apple is off.
 type MobileAuth struct {
 	Devices    repository.DeviceRepository
 	Identities repository.IdentityRepository
 	Apple      appleauth.Verifier
+	// Social holds the configured socialauth providers by name. A provider
+	// that is absent is off.
+	Social map[string]socialauth.Provider
 }
 
 type authService struct {
@@ -375,6 +388,10 @@ var (
 	ErrInvalidAppleToken       = authError("invalid sign in with apple token")
 	ErrAppleEmailRequired      = authError("apple did not share a verified email")
 	ErrDeviceNotFound          = authError("device not found")
+	ErrSocialAuthNotConfigured = authError("this sign-in provider is not configured")
+	ErrInvalidSocialState      = authError("invalid or expired sign-in state")
+	ErrSocialEmailNotVerified  = authError("the provider did not share a verified email")
+	ErrInvalidSignInTicket     = authError("invalid or expired sign-in ticket")
 )
 
 type authError string

@@ -330,3 +330,109 @@ func trackSignIn(r *http.Request, action, method string, resp *model.AuthRespons
 	}
 	usage.Track(context.WithoutCancel(r.Context()), ev)
 }
+
+// SignInProviders handles GET /auth/providers — which "Continue with …"
+// buttons the web should show, in one public probe.
+func (h *AuthHandler) SignInProviders(w http.ResponseWriter, r *http.Request) {
+	RespondJSON(w, http.StatusOK, h.authSvc.SignInProviders())
+}
+
+// SocialStatus handles GET /auth/{provider}/status.
+func (h *AuthHandler) SocialStatus(provider string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		RespondJSON(w, http.StatusOK, map[string]bool{"enabled": h.authSvc.SocialEnabled(provider)})
+	}
+}
+
+// SocialStart handles GET /auth/{provider}/start — the browser is sent to the
+// provider's consent page. Web only: there is no native (jobshout://) return.
+func (h *AuthHandler) SocialStart(provider string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		intent := r.URL.Query().Get("intent")
+		authURL, err := h.authSvc.StartSocial(r.Context(), provider, intent, r.URL.Query().Get("org_name"))
+		if err != nil {
+			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
+			return
+		}
+		http.Redirect(w, r, authURL, http.StatusFound)
+	}
+}
+
+// SocialCallback handles GET /auth/{provider}/callback — the provider
+// redirects here with ?code=&state= (or ?error=).
+func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		state := q.Get("state")
+		if errParam := q.Get("error"); errParam != "" {
+			code := "failed"
+			// LinkedIn says user_cancelled_login / user_cancelled_authorize;
+			// standard OAuth says access_denied.
+			if errParam == "access_denied" || strings.HasPrefix(errParam, "user_cancelled") {
+				code = "denied"
+			}
+			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), code)
+			return
+		}
+		code := q.Get("code")
+		if state == "" || code == "" {
+			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), "missing_code")
+			return
+		}
+		ticket, intent, err := h.authSvc.CompleteSocial(r.Context(), provider, state, code)
+		if err != nil {
+			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
+			return
+		}
+		dest := h.frontendBaseURL + "/auth/" + provider + "/callback?ticket=" + url.QueryEscape(ticket)
+		http.Redirect(w, r, dest, http.StatusFound)
+	}
+}
+
+// SocialComplete handles POST /auth/{provider}/complete — the web swaps the
+// one-time ticket for JWTs.
+func (h *AuthHandler) SocialComplete(provider string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req model.GoogleCompleteRequest
+		if !DecodeJSON(w, r, &req) {
+			return
+		}
+		if err := h.validate.Struct(req); err != nil {
+			RespondError(w, http.StatusBadRequest, "validation failed: "+err.Error())
+			return
+		}
+		resp, err := h.authSvc.ExchangeSignInTicket(r.Context(), req.Ticket, req.Device)
+		trackSignIn(r, "login", provider, resp, err)
+		if err != nil {
+			if errors.Is(err, service.ErrInvalidSignInTicket) || errors.Is(err, service.ErrUserNotFound) {
+				RespondError(w, http.StatusUnauthorized, err.Error())
+				return
+			}
+			RespondError(w, http.StatusInternalServerError, "sign-in failed")
+			return
+		}
+		RespondJSON(w, http.StatusOK, resp)
+	}
+}
+
+func (h *AuthHandler) redirectSocialError(w http.ResponseWriter, r *http.Request, provider, intent, code string) {
+	path := "/login"
+	if strings.EqualFold(strings.TrimSpace(intent), "signup") {
+		path = "/signup"
+	}
+	q := url.Values{"error": {code}, "provider": {provider}}
+	http.Redirect(w, r, h.frontendBaseURL+path+"?"+q.Encode(), http.StatusFound)
+}
+
+func socialErrorCode(err error) string {
+	switch {
+	case errors.Is(err, service.ErrSocialAuthNotConfigured):
+		return "not_configured"
+	case errors.Is(err, service.ErrInvalidSocialState):
+		return "invalid_state"
+	case errors.Is(err, service.ErrSocialEmailNotVerified):
+		return "unverified_email"
+	default:
+		return "failed"
+	}
+}

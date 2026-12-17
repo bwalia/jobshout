@@ -103,32 +103,60 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
   }
 }
 
-export function googleAuthErrorMessage(code: string | null): string | null {
+/** Redirect sign-in providers the web offers ("Continue with …"). */
+export type SignInProvider = "google" | "linkedin";
+
+export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ["google", "linkedin"];
+
+const PROVIDER_LABELS: Record<SignInProvider, string> = {
+  google: "Google",
+  linkedin: "LinkedIn",
+};
+
+export function signInProviderLabel(provider: string | null | undefined): string {
+  return PROVIDER_LABELS[provider as SignInProvider] ?? "Google";
+}
+
+/**
+ * The message for a ?error= code the API put on /login or /signup after a
+ * redirect sign-in. Older redirects carry no ?provider=; those were Google.
+ */
+export function signInErrorMessage(
+  code: string | null,
+  provider?: string | null
+): string | null {
   if (!code) return null;
+  const label = signInProviderLabel(provider);
   switch (code) {
     case "denied":
-      return "Google sign-in was cancelled.";
+      return `${label} sign-in was cancelled.`;
     case "not_configured":
-      return "Google sign-in is not configured on this server.";
+      return `${label} sign-in is not configured on this server.`;
     case "invalid_state":
-      return "Google sign-in expired. Try again.";
+      return `${label} sign-in expired. Try again.`;
     case "unverified_email":
-      return "That Google account's email is not verified.";
+      return provider === "linkedin"
+        ? "LinkedIn didn't share a verified email address. Confirm your primary email on LinkedIn, or sign up with email."
+        : `That ${label} account's email is not verified.`;
     case "missing_code":
-      return "Google sign-in did not complete. Try again.";
+      return `${label} sign-in did not complete. Try again.`;
     default:
-      return "Google sign-in failed. Try again.";
+      return `${label} sign-in failed. Try again.`;
   }
 }
 
-export class GoogleAuthCompleteError extends Error {
-  constructor(readonly code: "expired" | "failed") {
-    super(code === "expired" ? "Google sign-in expired. Try again." : "Google sign-in failed. Try again.");
-    this.name = "GoogleAuthCompleteError";
+export class SignInCompleteError extends Error {
+  constructor(
+    readonly code: "expired" | "failed",
+    provider: SignInProvider = "google"
+  ) {
+    const label = signInProviderLabel(provider);
+    super(code === "expired" ? `${label} sign-in expired. Try again.` : `${label} sign-in failed. Try again.`);
+    this.name = "SignInCompleteError";
   }
 }
 
-/** API v1 root for Google OAuth browser calls (status, start, complete). */
+/** API v1 root for redirect sign-in browser calls (status, start, complete). */
 export function authApiV1Base(): string {
   const env = API_BASE_URL.replace(/\/$/, "");
   if (typeof window !== "undefined") {
@@ -147,20 +175,34 @@ export function authApiV1Base(): string {
   return env ? `${env}/api/v1` : "/api/v1";
 }
 
-export function googleAuthStartHref(opts?: {
-  intent?: "login" | "signup";
-  orgName?: string;
-}): string {
+export function signInStartHref(
+  provider: SignInProvider,
+  opts?: { intent?: "login" | "signup"; orgName?: string }
+): string {
   const params = new URLSearchParams();
   params.set("intent", opts?.intent ?? "login");
   const orgName = opts?.orgName?.trim();
   if (orgName) params.set("org_name", orgName);
-  return `${authApiV1Base()}/auth/google/start?${params.toString()}`;
+  return `${authApiV1Base()}/auth/${provider}/start?${params.toString()}`;
+}
+
+/** Which "Continue with …" buttons this server can complete. */
+export async function fetchSignInProviders(): Promise<Record<SignInProvider, boolean>> {
+  const off: Record<SignInProvider, boolean> = { google: false, linkedin: false };
+  try {
+    // Plain axios: a stale Bearer on apiClient must not 401-refresh this public probe.
+    const { data } = await axios.get<Partial<Record<SignInProvider, boolean>>>(
+      `${authApiV1Base()}/auth/providers`
+    );
+    return { google: Boolean(data.google), linkedin: Boolean(data.linkedin) };
+  } catch {
+    // An API from before /auth/providers still answers the Google probe.
+    return { ...off, google: await fetchGoogleAuthEnabled() };
+  }
 }
 
 export async function fetchGoogleAuthEnabled(): Promise<boolean> {
   try {
-    // Plain axios: a stale Bearer on apiClient must not 401-refresh this public probe.
     const { data } = await axios.get<{ enabled: boolean }>(
       `${authApiV1Base()}/auth/google/status`
     );
@@ -170,21 +212,25 @@ export async function fetchGoogleAuthEnabled(): Promise<boolean> {
   }
 }
 
-export async function completeGoogleAuth(ticket: string): Promise<AuthResponse> {
+/** Swap the one-time ticket from a redirect sign-in for JobShout tokens. */
+export async function completeSignIn(
+  provider: SignInProvider,
+  ticket: string
+): Promise<AuthResponse> {
   try {
     // Do not use apiClient: its 401 interceptor redirects to /login and
     // swallows an expired ticket before the callback page can explain it.
     const { data } = await axios.post<AuthResponse>(
-      `${authApiV1Base()}/auth/google/complete`,
+      `${authApiV1Base()}/auth/${provider}/complete`,
       { ticket }
     );
     setTokens(data.access_token, data.refresh_token);
     return data;
   } catch (err) {
     if (axios.isAxiosError(err) && err.response?.status === 401) {
-      throw new GoogleAuthCompleteError("expired");
+      throw new SignInCompleteError("expired", provider);
     }
-    throw new GoogleAuthCompleteError("failed");
+    throw new SignInCompleteError("failed", provider);
   }
 }
 
