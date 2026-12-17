@@ -324,3 +324,11 @@ insights:
 # own-key switches and key management show in Models & providers.
 modelAccess:
   enforce: "log"
+
+# "Continue with LinkedIn" on INT (platform sign-in). Uses the JobShout
+# sign-in app: LINKEDIN_LOGIN_CLIENT_ID / _SECRET in Vault jobshout/int/linkedin
+# (jobshout-linkedin, already in extraSecretRefs). That app lists
+# https://int.jobshout.co.uk/api/v1/auth/linkedin/callback as a redirect URL.
+linkedin:
+  blogSiteURL: "https://www.workstation.co.uk/en/docs/blogs"
+  signIn: true
