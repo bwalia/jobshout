@@ -67,3 +67,8 @@ web/nextjs/.next.*
 
 # image-service's OCR tool, compiled by image-service/run.sh
 image-service/ocr/ocr
+
+# OAuth client downloads (Google Cloud "Download JSON", etc.). Credentials go in
+# WSL Vault, never in the repo.
+client_secret_*.json*
+*.apps.googleusercontent.com.json*

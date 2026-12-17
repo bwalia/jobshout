@@ -212,17 +212,48 @@ export async function fetchGoogleAuthEnabled(): Promise<boolean> {
   }
 }
 
-/** Swap the one-time ticket from a redirect sign-in for JobShout tokens. */
-export async function completeSignIn(
+/**
+ * Providers whose one-time ticket arrives in an HttpOnly cookie on the
+ * callback's origin instead of ?ticket= (the API binds the sign-in to this
+ * browser). Google still uses the URL ticket.
+ */
+export const COOKIE_TICKET_PROVIDERS: readonly SignInProvider[] = ["linkedin"];
+
+const inFlightSignIns = new Map<string, Promise<AuthResponse>>();
+
+/**
+ * Swap the one-time ticket from a redirect sign-in for JobShout tokens. With
+ * no ticket, the browser's HttpOnly ticket cookie carries it. Concurrent calls
+ * for the same ticket share one request: the ticket works once, and React may
+ * run the callback effect twice.
+ */
+export function completeSignIn(
   provider: SignInProvider,
-  ticket: string
+  ticket: string | null
 ): Promise<AuthResponse> {
+  const key = `${provider}:${ticket ?? "cookie"}`;
+  const pending = inFlightSignIns.get(key);
+  if (pending) return pending;
+  const p = exchangeSignInTicket(provider, ticket).finally(() => {
+    inFlightSignIns.delete(key);
+  });
+  inFlightSignIns.set(key, p);
+  return p;
+}
+
+async function exchangeSignInTicket(
+  provider: SignInProvider,
+  ticket: string | null
+): Promise<AuthResponse> {
+  // The ticket cookie lives on the callback page's own origin, so cookie
+  // providers post there; URL tickets go to the configured API base.
+  const base = ticket ? authApiV1Base() : `${window.location.origin}/api/v1`;
   try {
     // Do not use apiClient: its 401 interceptor redirects to /login and
     // swallows an expired ticket before the callback page can explain it.
     const { data } = await axios.post<AuthResponse>(
-      `${authApiV1Base()}/auth/${provider}/complete`,
-      { ticket }
+      `${base}/auth/${provider}/complete`,
+      ticket ? { ticket } : {}
     );
     setTokens(data.access_token, data.refresh_token);
     return data;

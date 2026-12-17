@@ -60,25 +60,38 @@ func (s *authService) SocialEnabled(provider string) bool {
 	return s.socialProvider(provider) != nil
 }
 
-func (s *authService) StartSocial(ctx context.Context, provider, intent, orgName string) (string, error) {
+// SocialRedirectURL is the provider's registered callback, or "" when the
+// provider is off. The handler keeps the sign-in's cookies on its origin.
+func (s *authService) SocialRedirectURL(provider string) string {
+	if p := s.socialProvider(provider); p != nil {
+		return p.RedirectURL()
+	}
+	return ""
+}
+
+// StartSocial stores CSRF state and returns the consent URL and the state.
+// The handler also puts the state in an HttpOnly cookie and the callback
+// requires the two to match, so a callback URL minted in someone else's
+// browser cannot sign this browser in (login CSRF).
+func (s *authService) StartSocial(ctx context.Context, provider, intent, orgName string) (authURL, state string, err error) {
 	p := s.socialProvider(provider)
 	if p == nil {
-		return "", ErrSocialAuthNotConfigured
+		return "", "", ErrSocialAuthNotConfigured
 	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("%s oauth state: %w", provider, err)
+		return "", "", fmt.Errorf("%s oauth state: %w", provider, err)
 	}
-	state := hex.EncodeToString(buf)
+	state = hex.EncodeToString(buf)
 	if err := s.userRepo.PutGoogleOAuthState(ctx, &model.GoogleOAuthState{
 		State:     state,
 		Intent:    encodeSocialIntent(provider, intent),
 		OrgName:   clipString(strings.TrimSpace(orgName), 255),
 		ExpiresAt: time.Now().Add(10 * time.Minute),
 	}); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return p.AuthURL(state), nil
+	return p.AuthURL(state), state, nil
 }
 
 // AbandonSocial consumes state after the provider returned an error, so it
@@ -114,9 +127,6 @@ func (s *authService) CompleteSocial(ctx context.Context, provider, state, code 
 
 	profile, err := p.ProfileFromCode(ctx, code)
 	if err != nil {
-		if errors.Is(err, socialauth.ErrEmailNotVerified) {
-			return "", intent, ErrSocialEmailNotVerified
-		}
 		s.logger.Warn("social sign-in: profile exchange failed",
 			zap.String("provider", provider), zap.Error(err))
 		return "", intent, fmt.Errorf("%s sign-in failed", provider)
@@ -124,6 +134,12 @@ func (s *authService) CompleteSocial(ctx context.Context, provider, state, code 
 
 	user, err := s.userFromSocialProfile(ctx, provider, profile, st.OrgName)
 	if err != nil {
+		var known authError
+		if !errors.As(err, &known) {
+			// The redirect only says "failed"; this is where the cause is kept.
+			s.logger.Warn("social sign-in: account lookup failed",
+				zap.String("provider", provider), zap.Error(err))
+		}
 		return "", intent, err
 	}
 
@@ -174,6 +190,13 @@ func (s *authService) userFromSocialProfile(ctx context.Context, provider string
 		return user, nil
 	}
 
+	// Past here the email decides the account, so the provider must vouch for
+	// it. A user already linked by subject (above) is not held to this: their
+	// LinkedIn address may be mid-change.
+	if p.Email == "" || !p.EmailVerified {
+		return nil, ErrSocialEmailNotVerified
+	}
+
 	user, err := s.userRepo.FindByEmailFold(ctx, p.Email)
 	if err != nil {
 		return nil, fmt.Errorf("finding user by email: %w", err)
@@ -188,6 +211,22 @@ func (s *authService) userFromSocialProfile(ctx context.Context, provider string
 	}
 	if err := s.mobile.Identities.Link(ctx, provider, p.Subject, user.ID, p.Email); err != nil {
 		return nil, err
+	}
+	// Link leaves an existing link alone. If a concurrent sign-in linked this
+	// subject first, sign in as that user: the subject is the identity.
+	linked, err := s.mobile.Identities.FindUserID(ctx, provider, p.Subject)
+	if err != nil {
+		return nil, err
+	}
+	if linked != uuid.Nil && linked != user.ID {
+		other, err := s.userRepo.FindByID(ctx, linked)
+		if err != nil {
+			return nil, fmt.Errorf("finding user: %w", err)
+		}
+		if other == nil {
+			return nil, ErrUserNotFound
+		}
+		return other, nil
 	}
 	return user, nil
 }

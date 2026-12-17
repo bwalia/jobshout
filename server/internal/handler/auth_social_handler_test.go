@@ -12,142 +12,239 @@ import (
 	"github.com/jobshout/server/internal/service"
 )
 
+const testCallback = "https://app.example/api/v1/auth/linkedin/callback"
+
 // stubSocialAuth implements only the social methods; the embedded nil
 // interface panics if the handler reaches for anything else.
 type stubSocialAuth struct {
 	service.AuthService
+	redirectURL     string
 	completeErr     error
 	completeIntent  string
+	completed       bool
 	abandonIntent   string
-	abandonedState  string
+	abandoned       bool
 	exchangeErr     error
+	exchangedTicket string
 	startErr        error
 	gotProvider     string
 	gotStartOrgName string
 }
 
-func (s *stubSocialAuth) StartSocial(_ context.Context, provider, _, orgName string) (string, error) {
-	s.gotProvider, s.gotStartOrgName = provider, orgName
-	return "https://idp.example/auth?state=x", s.startErr
+func (s *stubSocialAuth) SocialRedirectURL(string) string {
+	if s.redirectURL == "" {
+		return testCallback
+	}
+	return s.redirectURL
 }
-func (s *stubSocialAuth) AbandonSocial(_ context.Context, provider, state string) string {
-	s.gotProvider, s.abandonedState = provider, state
+func (s *stubSocialAuth) StartSocial(_ context.Context, provider, _, orgName string) (string, string, error) {
+	s.gotProvider, s.gotStartOrgName = provider, orgName
+	return "https://idp.example/auth?state=st8", "st8", s.startErr
+}
+func (s *stubSocialAuth) AbandonSocial(_ context.Context, provider, _ string) string {
+	s.gotProvider, s.abandoned = provider, true
 	return s.abandonIntent
 }
 func (s *stubSocialAuth) CompleteSocial(_ context.Context, provider, _, _ string) (string, string, error) {
-	s.gotProvider = provider
+	s.gotProvider, s.completed = provider, true
 	if s.completeErr != nil {
 		return "", s.completeIntent, s.completeErr
 	}
-	return "tick/et", s.completeIntent, nil
+	return "tick3t", s.completeIntent, nil
 }
-func (s *stubSocialAuth) ExchangeSignInTicket(context.Context, string, *model.DeviceInfo) (*model.AuthResponse, error) {
+func (s *stubSocialAuth) ExchangeSignInTicket(_ context.Context, ticket string, _ *model.DeviceInfo) (*model.AuthResponse, error) {
+	s.exchangedTicket = ticket
 	if s.exchangeErr != nil {
 		return nil, s.exchangeErr
 	}
 	return &model.AuthResponse{AccessToken: "at", RefreshToken: "rt"}, nil
 }
 
-func redirectOf(t *testing.T, h http.HandlerFunc, target string) *url.URL {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	h(rec, httptest.NewRequest(http.MethodGet, target, nil))
-	if rec.Code != http.StatusFound {
-		t.Fatalf("%s: status %d, want 302", target, rec.Code)
+func cookieNamed(rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
 	}
-	u, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u
+	return nil
 }
 
-func TestSocialCallbackRedirects(t *testing.T) {
-	cases := []struct {
-		name      string
-		query     string
-		stub      stubSocialAuth
-		wantPath  string
-		wantError string
-		wantTick  string
-	}{
-		{name: "success", query: "?state=s&code=c", stub: stubSocialAuth{completeIntent: "login"},
-			wantPath: "/auth/linkedin/callback", wantTick: "tick/et"},
-		{name: "user cancelled on signup", query: "?state=s&error=user_cancelled_login",
-			stub: stubSocialAuth{abandonIntent: "signup"}, wantPath: "/signup", wantError: "denied"},
-		{name: "access denied", query: "?state=s&error=access_denied",
-			stub: stubSocialAuth{abandonIntent: "login"}, wantPath: "/login", wantError: "denied"},
-		{name: "provider error", query: "?state=s&error=server_error",
-			stub: stubSocialAuth{abandonIntent: "login"}, wantPath: "/login", wantError: "failed"},
-		{name: "missing code", query: "?state=s", stub: stubSocialAuth{abandonIntent: "login"},
-			wantPath: "/login", wantError: "missing_code"},
-		{name: "bad state", query: "?state=s&code=c",
-			stub:     stubSocialAuth{completeErr: service.ErrInvalidSocialState, completeIntent: "login"},
-			wantPath: "/login", wantError: "invalid_state"},
-		{name: "unverified email on signup", query: "?state=s&code=c",
-			stub:     stubSocialAuth{completeErr: service.ErrSocialEmailNotVerified, completeIntent: "signup"},
-			wantPath: "/signup", wantError: "unverified_email"},
+func serve(h http.HandlerFunc, req *http.Request) (*httptest.ResponseRecorder, *url.URL) {
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	u, _ := url.Parse(rec.Header().Get("Location"))
+	return rec, u
+}
+
+func TestSocialStartBindsStateToBrowser(t *testing.T) {
+	stub := &stubSocialAuth{}
+	h := NewAuthHandler(stub, "https://app.example")
+	req := httptest.NewRequest(http.MethodGet, "https://app.example/api/v1/auth/linkedin/start?intent=signup&org_name=Acme", nil)
+	rec, u := serve(h.SocialStart("linkedin"), req)
+	if rec.Code != http.StatusFound || u.Host != "idp.example" || stub.gotStartOrgName != "Acme" {
+		t.Fatalf("status %d, redirect %s, org %q", rec.Code, u, stub.gotStartOrgName)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			stub := tc.stub
-			h := NewAuthHandler(&stub, "https://app.example/")
-			u := redirectOf(t, h.SocialCallback("linkedin"), "/api/v1/auth/linkedin/callback"+tc.query)
-			if u.Host != "app.example" || u.Path != tc.wantPath {
-				t.Fatalf("redirect = %s, want app.example%s", u, tc.wantPath)
+	c := cookieNamed(rec, "js_signin_state_linkedin")
+	if c == nil || c.Value != "st8" {
+		t.Fatalf("state cookie = %+v", c)
+	}
+	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/api/v1/auth/linkedin/callback" || c.MaxAge <= 0 {
+		t.Fatalf("state cookie attributes = %+v", c)
+	}
+}
+
+func TestSocialStartMovesToCallbackHostOnce(t *testing.T) {
+	stub := &stubSocialAuth{}
+	h := NewAuthHandler(stub, "https://app.example")
+
+	// Started on a hostAlias: hop to the callback host so the cookie lands there.
+	req := httptest.NewRequest(http.MethodGet, "https://www.app.example/api/v1/auth/linkedin/start?intent=login", nil)
+	rec, u := serve(h.SocialStart("linkedin"), req)
+	if u.Host != "app.example" || u.Path != "/api/v1/auth/linkedin/start" || u.Query().Get("hop") != "1" || u.Query().Get("intent") != "login" {
+		t.Fatalf("hop redirect = %s", u)
+	}
+	if stub.gotProvider != "" || cookieNamed(rec, "js_signin_state_linkedin") != nil {
+		t.Fatal("state issued on the wrong host")
+	}
+
+	// A proxy that hides the browser's host cannot loop: hop=1 proceeds.
+	req = httptest.NewRequest(http.MethodGet, "http://api:8190/api/v1/auth/linkedin/start?intent=login&hop=1", nil)
+	if _, u = serve(h.SocialStart("linkedin"), req); u.Host != "idp.example" {
+		t.Fatalf("second hop = %s", u)
+	}
+
+	// X-Forwarded-Host is the browser's host.
+	stub = &stubSocialAuth{}
+	h = NewAuthHandler(stub, "https://app.example")
+	req = httptest.NewRequest(http.MethodGet, "http://api:8190/api/v1/auth/linkedin/start", nil)
+	req.Header.Set("X-Forwarded-Host", "app.example")
+	if _, u = serve(h.SocialStart("linkedin"), req); u.Host != "idp.example" {
+		t.Fatalf("forwarded host ignored: %s", u)
+	}
+}
+
+func TestSocialStartNotConfigured(t *testing.T) {
+	stub := &stubSocialAuth{redirectURL: "-", startErr: service.ErrSocialAuthNotConfigured}
+	h := NewAuthHandler(stub, "https://app.example")
+	_, u := serve(h.SocialStart("linkedin"), httptest.NewRequest(http.MethodGet, "/api/v1/auth/linkedin/start?intent=signup", nil))
+	if u.Path != "/signup" || u.Query().Get("error") != "not_configured" || u.Query().Get("provider") != "linkedin" {
+		t.Fatalf("redirect = %s", u)
+	}
+}
+
+func callbackReq(query, cookieState string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, testCallback+query, nil)
+	if cookieState != "" {
+		req.AddCookie(&http.Cookie{Name: "js_signin_state_linkedin", Value: cookieState})
+	}
+	return req
+}
+
+func TestSocialCallbackSuccessHandsTicketInCookie(t *testing.T) {
+	stub := &stubSocialAuth{completeIntent: "login"}
+	h := NewAuthHandler(stub, "https://app.example")
+	rec, u := serve(h.SocialCallback("linkedin"), callbackReq("?state=st8&code=c", "st8"))
+	if u.Host != "app.example" || u.Path != "/auth/linkedin/callback" || u.RawQuery != "" {
+		t.Fatalf("redirect = %s (the ticket must not ride the URL)", u)
+	}
+	c := cookieNamed(rec, "js_signin_ticket_linkedin")
+	if c == nil || c.Value != "tick3t" || !c.HttpOnly || !c.Secure || c.Path != "/api/v1/auth/linkedin/complete" || c.MaxAge <= 0 {
+		t.Fatalf("ticket cookie = %+v", c)
+	}
+	if st := cookieNamed(rec, "js_signin_state_linkedin"); st == nil || st.MaxAge >= 0 {
+		t.Fatalf("state cookie not cleared: %+v", st)
+	}
+}
+
+// Login CSRF: a callback URL minted in another browser must not sign this one in.
+func TestSocialCallbackRejectsUnboundState(t *testing.T) {
+	for name, cookie := range map[string]string{"no cookie": "", "other state": "mine"} {
+		t.Run(name, func(t *testing.T) {
+			stub := &stubSocialAuth{abandonIntent: "login"}
+			h := NewAuthHandler(stub, "https://app.example")
+			rec, u := serve(h.SocialCallback("linkedin"), callbackReq("?state=attackers&code=c", cookie))
+			if u.Path != "/login" || u.Query().Get("error") != "invalid_state" {
+				t.Fatalf("redirect = %s", u)
 			}
-			q := u.Query()
-			if q.Get("error") != tc.wantError || q.Get("ticket") != tc.wantTick {
-				t.Fatalf("redirect query = %s", u.RawQuery)
+			if stub.completed || !stub.abandoned {
+				t.Fatalf("completed=%v abandoned=%v; want the state burned, not used", stub.completed, stub.abandoned)
 			}
-			if tc.wantError != "" && q.Get("provider") != "linkedin" {
-				t.Fatalf("error redirect missing provider: %s", u.RawQuery)
-			}
-			if stub.gotProvider != "linkedin" {
-				t.Fatalf("service called for %q", stub.gotProvider)
-			}
-			if q.Has("access_token") || q.Has("refresh_token") {
-				t.Fatal("token in redirect URL")
+			if cookieNamed(rec, "js_signin_ticket_linkedin") != nil {
+				t.Fatal("ticket issued")
 			}
 		})
 	}
 }
 
-func TestSocialStart(t *testing.T) {
-	stub := &stubSocialAuth{}
-	h := NewAuthHandler(stub, "https://app.example")
-	u := redirectOf(t, h.SocialStart("linkedin"), "/api/v1/auth/linkedin/start?intent=signup&org_name=Acme")
-	if u.Host != "idp.example" || stub.gotStartOrgName != "Acme" {
-		t.Fatalf("redirect = %s, org = %q", u, stub.gotStartOrgName)
+func TestSocialCallbackErrorRedirects(t *testing.T) {
+	cases := []struct {
+		name, query string
+		stub        stubSocialAuth
+		wantPath    string
+		wantError   string
+	}{
+		{"user cancelled on signup", "?state=st8&error=user_cancelled_login", stubSocialAuth{abandonIntent: "signup"}, "/signup", "denied"},
+		{"access denied", "?state=st8&error=access_denied", stubSocialAuth{abandonIntent: "login"}, "/login", "denied"},
+		{"provider error", "?state=st8&error=server_error", stubSocialAuth{abandonIntent: "login"}, "/login", "failed"},
+		{"missing code", "?state=st8", stubSocialAuth{abandonIntent: "login"}, "/login", "missing_code"},
+		{"bad state", "?state=st8&code=c",
+			stubSocialAuth{completeErr: service.ErrInvalidSocialState, completeIntent: "login"}, "/login", "invalid_state"},
+		{"unverified email on signup", "?state=st8&code=c",
+			stubSocialAuth{completeErr: service.ErrSocialEmailNotVerified, completeIntent: "signup"}, "/signup", "unverified_email"},
+		{"server failure", "?state=st8&code=c",
+			stubSocialAuth{completeErr: context.DeadlineExceeded, completeIntent: "login"}, "/login", "failed"},
 	}
-
-	stub = &stubSocialAuth{startErr: service.ErrSocialAuthNotConfigured}
-	h = NewAuthHandler(stub, "https://app.example")
-	u = redirectOf(t, h.SocialStart("linkedin"), "/api/v1/auth/linkedin/start?intent=signup")
-	if u.Path != "/signup" || u.Query().Get("error") != "not_configured" {
-		t.Fatalf("redirect = %s", u)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := tc.stub
+			h := NewAuthHandler(&stub, "https://app.example/")
+			rec, u := serve(h.SocialCallback("linkedin"), callbackReq(tc.query, "st8"))
+			if u.Host != "app.example" || u.Path != tc.wantPath {
+				t.Fatalf("redirect = %s, want app.example%s", u, tc.wantPath)
+			}
+			q := u.Query()
+			if q.Get("error") != tc.wantError || q.Get("provider") != "linkedin" || q.Has("ticket") {
+				t.Fatalf("redirect query = %s", u.RawQuery)
+			}
+			if cookieNamed(rec, "js_signin_ticket_linkedin") != nil {
+				t.Fatal("ticket cookie set on an error")
+			}
+		})
 	}
 }
 
 func TestSocialComplete(t *testing.T) {
 	for name, tc := range map[string]struct {
-		body string
-		err  error
-		want int
+		cookie string
+		body   string
+		err    error
+		want   int
 	}{
-		"ok":          {body: `{"ticket":"t"}`, want: http.StatusOK},
-		"no ticket":   {body: `{}`, want: http.StatusBadRequest},
-		"expired":     {body: `{"ticket":"t"}`, err: service.ErrInvalidSignInTicket, want: http.StatusUnauthorized},
-		"server fail": {body: `{"ticket":"t"}`, err: context.DeadlineExceeded, want: http.StatusInternalServerError},
+		"ok":                  {cookie: "tick3t", want: http.StatusOK},
+		"ok with device":      {cookie: "tick3t", body: `{"device":{"platform":"web"}}`, want: http.StatusOK},
+		"no cookie":           {want: http.StatusUnauthorized},
+		"ticket in body only": {body: `{"ticket":"tick3t"}`, want: http.StatusUnauthorized},
+		"expired":             {cookie: "tick3t", err: service.ErrInvalidSignInTicket, want: http.StatusUnauthorized},
+		"server fail":         {cookie: "tick3t", err: context.DeadlineExceeded, want: http.StatusInternalServerError},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := NewAuthHandler(&stubSocialAuth{exchangeErr: tc.err}, "https://app.example")
-			rec := httptest.NewRecorder()
+			stub := &stubSocialAuth{exchangeErr: tc.err}
+			h := NewAuthHandler(stub, "https://app.example")
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/linkedin/complete", strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: "js_signin_ticket_linkedin", Value: tc.cookie})
+			}
+			rec := httptest.NewRecorder()
 			h.SocialComplete("linkedin")(rec, req)
 			if rec.Code != tc.want {
 				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body)
+			}
+			if tc.cookie == "" && stub.exchangedTicket != "" {
+				t.Fatal("a ticket from the body was exchanged")
+			}
+			if c := cookieNamed(rec, "js_signin_ticket_linkedin"); c == nil || c.MaxAge >= 0 {
+				t.Fatalf("ticket cookie not cleared: %+v", c)
 			}
 		})
 	}

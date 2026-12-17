@@ -13,7 +13,6 @@ package socialauth
 
 import (
 	"context"
-	"errors"
 )
 
 // Provider names. They key routes (/auth/<name>/…), user_identities.provider
@@ -42,14 +41,14 @@ type Profile struct {
 type Provider interface {
 	Name() string
 	AuthURL(state string) string
+	// RedirectURL is the callback registered with the provider. Its origin is
+	// where the sign-in's browser-binding cookies live.
+	RedirectURL() string
 	// ProfileFromCode exchanges the code and returns the person's profile.
-	// It returns ErrEmailNotVerified when the provider will not vouch for the
-	// email, since sign-in links accounts by email.
+	// EmailVerified reports whether the provider vouches for Email; the caller
+	// decides when that matters (linking and sign-up by email).
 	ProfileFromCode(ctx context.Context, code string) (Profile, error)
 }
-
-// ErrEmailNotVerified means the provider did not confirm the address.
-var ErrEmailNotVerified = errors.New("socialauth: email is not verified")
 
 // Config is one provider's OAuth client. Empty ClientID disables it.
 type Config struct {

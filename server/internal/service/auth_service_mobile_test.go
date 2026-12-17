@@ -136,12 +136,19 @@ func (m *memDevices) SetPush(_ context.Context, id, userID uuid.UUID, token, pro
 	return true, nil
 }
 
-type memIdentities struct{ links map[string]uuid.UUID }
+type memIdentities struct {
+	links map[string]uuid.UUID
+	// raceTo simulates another sign-in linking the key first, just before Link.
+	raceTo map[string]uuid.UUID
+}
 
 func (m *memIdentities) FindUserID(_ context.Context, provider, subject string) (uuid.UUID, error) {
 	return m.links[provider+"|"+subject], nil
 }
 func (m *memIdentities) Link(_ context.Context, provider, subject string, userID uuid.UUID, _ string) error {
+	if id, ok := m.raceTo[provider+"|"+subject]; ok {
+		m.links[provider+"|"+subject] = id
+	}
 	if _, ok := m.links[provider+"|"+subject]; !ok {
 		m.links[provider+"|"+subject] = userID
 	}

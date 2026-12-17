@@ -37,7 +37,8 @@ type AuthService interface {
 	// Other "Continue with …" providers (auth_service_social.go).
 	SignInProviders() map[string]bool
 	SocialEnabled(provider string) bool
-	StartSocial(ctx context.Context, provider, intent, orgName string) (authURL string, err error)
+	SocialRedirectURL(provider string) string
+	StartSocial(ctx context.Context, provider, intent, orgName string) (authURL, state string, err error)
 	AbandonSocial(ctx context.Context, provider, state string) (intent string)
 	CompleteSocial(ctx context.Context, provider, state, code string) (ticket, intent string, err error)
 	ExchangeSignInTicket(ctx context.Context, ticket string, device *model.DeviceInfo) (*model.AuthResponse, error)

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  COOKIE_TICKET_PROVIDERS,
   completeSignIn,
   SignInCompleteError,
   signInProviderLabel,
@@ -11,8 +12,9 @@ import {
 import { useAuthStore } from "@/lib/store/auth-store";
 
 /**
- * The page a redirect sign-in lands on: the API sent the browser here with a
- * one-time ?ticket=, which this swaps for tokens before opening chat.
+ * The page a redirect sign-in lands on. The API left a one-time ticket (in
+ * ?ticket=, or for cookie-ticket providers in an HttpOnly cookie), which this
+ * swaps for tokens before opening chat.
  */
 export function SignInCallback({ provider }: { provider: SignInProvider }) {
   const router = useRouter();
@@ -22,7 +24,7 @@ export function SignInCallback({ provider }: { provider: SignInProvider }) {
 
   useEffect(() => {
     const ticket = new URLSearchParams(window.location.search).get("ticket");
-    if (!ticket) {
+    if (!ticket && !COOKIE_TICKET_PROVIDERS.includes(provider)) {
       router.replace(`/login?error=missing_code&provider=${provider}`);
       return;
     }

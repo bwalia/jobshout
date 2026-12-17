@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"net/url"
@@ -344,16 +345,47 @@ func (h *AuthHandler) SocialStatus(provider string) http.HandlerFunc {
 	}
 }
 
+// Social sign-in binds both halves of the redirect flow to the browser that
+// started it, so a link someone else minted cannot sign this browser into
+// their account (login CSRF):
+//
+//   - start puts the OAuth state in an HttpOnly cookie; the callback must see
+//     the same value in the cookie and in ?state=.
+//   - the callback hands the one-time ticket over in an HttpOnly cookie that
+//     only /complete receives, never in the URL.
+//
+// Both cookies live on the origin of the provider's registered callback, so
+// start first moves the browser there if it began on another host (a
+// hostAlias such as www).
+
+const (
+	socialStateCookieTTL  = 10 * 60 // matches the state row's expiry
+	socialTicketCookieTTL = 2 * 60  // matches the ticket row's expiry
+)
+
+func socialStateCookie(provider string) string  { return "js_signin_state_" + provider }
+func socialTicketCookie(provider string) string { return "js_signin_ticket_" + provider }
+
 // SocialStart handles GET /auth/{provider}/start — the browser is sent to the
 // provider's consent page. Web only: there is no native (jobshout://) return.
 func (h *AuthHandler) SocialStart(provider string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		intent := r.URL.Query().Get("intent")
-		authURL, err := h.authSvc.StartSocial(r.Context(), provider, intent, r.URL.Query().Get("org_name"))
+		q := r.URL.Query()
+		intent := q.Get("intent")
+		cb, _ := url.Parse(h.authSvc.SocialRedirectURL(provider))
+		if cb != nil && cb.Host != "" && q.Get("hop") == "" && !strings.EqualFold(requestHost(r), cb.Host) {
+			// One hop at most: hop=1 stops a loop if a proxy reports the
+			// host differently from the browser.
+			q.Set("hop", "1")
+			http.Redirect(w, r, cb.Scheme+"://"+cb.Host+"/api/v1/auth/"+provider+"/start?"+q.Encode(), http.StatusFound)
+			return
+		}
+		authURL, state, err := h.authSvc.StartSocial(r.Context(), provider, intent, q.Get("org_name"))
 		if err != nil {
 			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
 			return
 		}
+		setSocialCookie(w, cb, socialStateCookie(provider), "/api/v1/auth/"+provider+"/callback", state, socialStateCookieTTL)
 		http.Redirect(w, r, authURL, http.StatusFound)
 	}
 }
@@ -364,6 +396,13 @@ func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		state := q.Get("state")
+		cb, _ := url.Parse(h.authSvc.SocialRedirectURL(provider))
+		var bound string
+		if c, err := r.Cookie(socialStateCookie(provider)); err == nil {
+			bound = c.Value
+		}
+		clearSocialCookie(w, cb, socialStateCookie(provider), "/api/v1/auth/"+provider+"/callback")
+
 		if errParam := q.Get("error"); errParam != "" {
 			code := "failed"
 			// LinkedIn says user_cancelled_login / user_cancelled_authorize;
@@ -379,29 +418,42 @@ func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), "missing_code")
 			return
 		}
+		if bound == "" || subtle.ConstantTimeCompare([]byte(bound), []byte(state)) != 1 {
+			// Not this browser's sign-in. Burn the state so the link is dead.
+			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), "invalid_state")
+			return
+		}
 		ticket, intent, err := h.authSvc.CompleteSocial(r.Context(), provider, state, code)
 		if err != nil {
 			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
 			return
 		}
-		dest := h.frontendBaseURL + "/auth/" + provider + "/callback?ticket=" + url.QueryEscape(ticket)
-		http.Redirect(w, r, dest, http.StatusFound)
+		setSocialCookie(w, cb, socialTicketCookie(provider), "/api/v1/auth/"+provider+"/complete", ticket, socialTicketCookieTTL)
+		http.Redirect(w, r, socialOrigin(cb, h.frontendBaseURL)+"/auth/"+provider+"/callback", http.StatusFound)
 	}
 }
 
 // SocialComplete handles POST /auth/{provider}/complete — the web swaps the
-// one-time ticket for JWTs.
+// one-time ticket, which arrives only in its HttpOnly cookie, for JWTs.
 func (h *AuthHandler) SocialComplete(provider string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req model.GoogleCompleteRequest
-		if !DecodeJSON(w, r, &req) {
+		var req struct {
+			Device *model.DeviceInfo `json:"device,omitempty"`
+		}
+		if r.ContentLength > 0 && !DecodeJSON(w, r, &req) {
 			return
 		}
-		if err := h.validate.Struct(req); err != nil {
-			RespondError(w, http.StatusBadRequest, "validation failed: "+err.Error())
+		cb, _ := url.Parse(h.authSvc.SocialRedirectURL(provider))
+		var ticket string
+		if c, err := r.Cookie(socialTicketCookie(provider)); err == nil {
+			ticket = c.Value
+		}
+		clearSocialCookie(w, cb, socialTicketCookie(provider), "/api/v1/auth/"+provider+"/complete")
+		if ticket == "" {
+			RespondError(w, http.StatusUnauthorized, service.ErrInvalidSignInTicket.Error())
 			return
 		}
-		resp, err := h.authSvc.ExchangeSignInTicket(r.Context(), req.Ticket, req.Device)
+		resp, err := h.authSvc.ExchangeSignInTicket(r.Context(), ticket, req.Device)
 		trackSignIn(r, "login", provider, resp, err)
 		if err != nil {
 			if errors.Is(err, service.ErrInvalidSignInTicket) || errors.Is(err, service.ErrUserNotFound) {
@@ -413,6 +465,42 @@ func (h *AuthHandler) SocialComplete(provider string) http.HandlerFunc {
 		}
 		RespondJSON(w, http.StatusOK, resp)
 	}
+}
+
+// requestHost is the host the browser used. Behind the gateway (and the
+// Next.js dev rewrite) that is X-Forwarded-Host.
+func requestHost(r *http.Request) string {
+	if fh := r.Header.Get("X-Forwarded-Host"); fh != "" {
+		return strings.TrimSpace(strings.Split(fh, ",")[0])
+	}
+	return r.Host
+}
+
+// socialOrigin is where the web callback page must load so its POST to
+// /complete carries the ticket cookie: the registered callback's origin.
+func socialOrigin(cb *url.URL, fallback string) string {
+	if cb != nil && cb.Host != "" {
+		return cb.Scheme + "://" + cb.Host
+	}
+	return fallback
+}
+
+func setSocialCookie(w http.ResponseWriter, cb *url.URL, name, path, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     path,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   cb == nil || cb.Scheme != "http",
+		// Lax: the provider's redirect back is a top-level GET, which Lax
+		// cookies follow; cross-site subrequests and POSTs do not get them.
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func clearSocialCookie(w http.ResponseWriter, cb *url.URL, name, path string) {
+	setSocialCookie(w, cb, name, path, "", -1)
 }
 
 func (h *AuthHandler) redirectSocialError(w http.ResponseWriter, r *http.Request, provider, intent, code string) {

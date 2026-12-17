@@ -2,7 +2,6 @@ package socialauth
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -67,6 +66,7 @@ func TestEmailVerifiedAsString(t *testing.T) {
 	}
 }
 
+// The client reports verification; the service decides when it matters.
 func TestUnverifiedOrMissingEmail(t *testing.T) {
 	for name, body := range map[string]string{
 		"unverified": `{"sub":"s","email":"a@b.co","email_verified":false}`,
@@ -76,10 +76,21 @@ func TestUnverifiedOrMissingEmail(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, p := fakeIdP(t, body, 200)
-			if _, err := p.ProfileFromCode(context.Background(), "the-code"); !errors.Is(err, ErrEmailNotVerified) {
-				t.Fatalf("err = %v, want ErrEmailNotVerified", err)
+			prof, err := p.ProfileFromCode(context.Background(), "the-code")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if prof.EmailVerified || prof.Subject != "s" {
+				t.Fatalf("profile = %+v, want subject s, unverified", prof)
 			}
 		})
+	}
+}
+
+func TestMissingSubject(t *testing.T) {
+	_, p := fakeIdP(t, `{"email":"a@b.co","email_verified":true}`, 200)
+	if _, err := p.ProfileFromCode(context.Background(), "the-code"); err == nil {
+		t.Fatal("accepted a profile with no subject")
 	}
 }
 

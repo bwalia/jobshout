@@ -20,7 +20,10 @@ type fakeSocial struct {
 	err     error
 }
 
-func (f *fakeSocial) Name() string                { return f.name }
+func (f *fakeSocial) Name() string { return f.name }
+func (f *fakeSocial) RedirectURL() string {
+	return "https://app.example/api/v1/auth/" + f.name + "/callback"
+}
 func (f *fakeSocial) AuthURL(state string) string { return "https://idp.example/auth?state=" + state }
 func (f *fakeSocial) ProfileFromCode(context.Context, string) (socialauth.Profile, error) {
 	return f.profile, f.err
@@ -58,16 +61,14 @@ func (f *socialFixture) start(t *testing.T, intent, org string) string {
 	for s := range f.users.states {
 		before[s] = true
 	}
-	if _, err := f.svc.StartSocial(context.Background(), socialauth.LinkedIn, intent, org); err != nil {
+	_, state, err := f.svc.StartSocial(context.Background(), socialauth.LinkedIn, intent, org)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for s := range f.users.states {
-		if !before[s] {
-			return s
-		}
+	if _, ok := f.users.states[state]; !ok || before[state] {
+		t.Fatal("returned state was not stored")
 	}
-	t.Fatal("no state stored")
-	return ""
+	return state
 }
 
 func (f *socialFixture) signIn(t *testing.T, intent, org string) *model.AuthResponse {
@@ -142,18 +143,53 @@ func TestLinkedInLinksExistingUserByEmail(t *testing.T) {
 	}
 }
 
-func TestLinkedInUnverifiedEmail(t *testing.T) {
+func TestLinkedInUnverifiedEmailCannotLinkOrSignUp(t *testing.T) {
 	f := newSocialFixture(t)
-	f.li.err = socialauth.ErrEmailNotVerified
-	_, intent, err := f.svc.CompleteSocial(context.Background(), socialauth.LinkedIn, f.start(t, "signup", ""), "code")
-	if !errors.Is(err, ErrSocialEmailNotVerified) {
-		t.Fatalf("err = %v", err)
+	existing := &model.User{ID: uuid.New(), Email: "ada@example.com", Password: "hashed", Role: "member"}
+	if err := f.users.Create(context.Background(), existing); err != nil {
+		t.Fatal(err)
 	}
-	if intent != "signup" {
-		t.Fatalf("intent = %q, want signup so the UI returns there", intent)
+	for _, email := range []string{"ada@example.com", "new@example.com", ""} {
+		f.li.profile = socialauth.Profile{Subject: "li-x", Email: email, EmailVerified: false}
+		_, intent, err := f.svc.CompleteSocial(context.Background(), socialauth.LinkedIn, f.start(t, "signup", ""), "code")
+		if !errors.Is(err, ErrSocialEmailNotVerified) {
+			t.Fatalf("email %q: err = %v", email, err)
+		}
+		if intent != "signup" {
+			t.Fatalf("intent = %q, want signup so the UI returns there", intent)
+		}
 	}
-	if len(f.users.byID) != 0 {
-		t.Fatal("user created without a verified email")
+	if len(f.users.byID) != 1 || len(f.identities.links) != 0 {
+		t.Fatal("unverified email created or linked an account")
+	}
+}
+
+// A user already linked by subject still signs in while their LinkedIn email
+// is unverified (e.g. just after changing it).
+func TestLinkedSubjectSignsInWithUnverifiedEmail(t *testing.T) {
+	f := newSocialFixture(t)
+	first := f.signIn(t, "signup", "")
+	f.li.profile.EmailVerified = false
+	f.li.profile.Email = "ada@changing.example"
+	if again := f.signIn(t, "login", ""); again.User.ID != first.User.ID {
+		t.Fatal("linked user not found by subject")
+	}
+}
+
+// If a concurrent sign-in linked the subject to another user first, the
+// subject wins.
+func TestLinkRaceReturnsLinkedUser(t *testing.T) {
+	f := newSocialFixture(t)
+	winner := &model.User{ID: uuid.New(), Email: "winner@example.com", Role: "admin"}
+	loser := &model.User{ID: uuid.New(), Email: "ada@example.com", Role: "member"}
+	for _, u := range []*model.User{winner, loser} {
+		if err := f.users.Create(context.Background(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.identities.raceTo = map[string]uuid.UUID{"linkedin|li-1": winner.ID}
+	if got := f.signIn(t, "login", ""); got.User.ID != winner.ID {
+		t.Fatalf("signed in as %s, want the linked user %s", got.User.ID, winner.ID)
 	}
 }
 
@@ -220,7 +256,7 @@ func TestSocialNotConfigured(t *testing.T) {
 		if svc.SocialEnabled(socialauth.LinkedIn) || svc.SignInProviders()[socialauth.LinkedIn] {
 			t.Fatalf("%s: reported enabled", name)
 		}
-		if _, err := svc.StartSocial(ctx, socialauth.LinkedIn, "login", ""); !errors.Is(err, ErrSocialAuthNotConfigured) {
+		if _, _, err := svc.StartSocial(ctx, socialauth.LinkedIn, "login", ""); !errors.Is(err, ErrSocialAuthNotConfigured) {
 			t.Fatalf("%s: start err = %v", name, err)
 		}
 	}
@@ -229,7 +265,19 @@ func TestSocialNotConfigured(t *testing.T) {
 	if !f.svc.SignInProviders()[socialauth.LinkedIn] {
 		t.Fatal("configured provider reported off")
 	}
-	if _, err := f.svc.StartSocial(ctx, "myspace", "login", ""); !errors.Is(err, ErrSocialAuthNotConfigured) {
+	if _, _, err := f.svc.StartSocial(ctx, "myspace", "login", ""); !errors.Is(err, ErrSocialAuthNotConfigured) {
 		t.Fatalf("unknown provider: err = %v", err)
+	}
+}
+
+func TestGoogleRejectsOtherFlowsState(t *testing.T) {
+	users := newMemUsers()
+	svc := googleSvc(t, users, &memOrgs{}, &memTokens{}, &fakeGoogle{profile: googleauth.Profile{
+		Sub: "g", Email: "a@example.com", EmailVerified: true}})
+	for _, intent := range []string{"social:linkedin:login", "apple", ""} {
+		users.states["s"] = &model.GoogleOAuthState{State: "s", Intent: intent, ExpiresAt: time.Now().Add(time.Minute)}
+		if _, _, _, err := svc.CompleteGoogle(context.Background(), "s", "code"); !errors.Is(err, ErrInvalidGoogleState) {
+			t.Fatalf("intent %q: err = %v", intent, err)
+		}
 	}
 }

@@ -39,6 +39,8 @@ func newOIDC(name string, cfg Config, ep endpoints, httpClient *http.Client) *oi
 
 func (p *oidcProvider) Name() string { return p.name }
 
+func (p *oidcProvider) RedirectURL() string { return p.cfg.RedirectURL }
+
 func (p *oidcProvider) AuthURL(state string) string {
 	q := url.Values{
 		"client_id":     {p.cfg.ClientID},
@@ -145,8 +147,8 @@ func (p *oidcProvider) userInfo(ctx context.Context, accessToken string) (Profil
 	if prof.Subject == "" {
 		return Profile{}, fmt.Errorf("%s: userinfo has no subject", p.name)
 	}
-	if prof.Email == "" || !prof.EmailVerified {
-		return Profile{}, ErrEmailNotVerified
+	if prof.Email == "" {
+		prof.EmailVerified = false
 	}
 	return prof, nil
 }
