@@ -103,32 +103,61 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
   }
 }
 
-export function googleAuthErrorMessage(code: string | null): string | null {
+/** Redirect sign-in providers the web offers ("Continue with …"). */
+export type SignInProvider = "google" | "apple" | "linkedin";
+
+export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ["google", "apple", "linkedin"];
+
+const PROVIDER_LABELS: Record<SignInProvider, string> = {
+  google: "Google",
+  apple: "Apple",
+  linkedin: "LinkedIn",
+};
+
+export function signInProviderLabel(provider: string | null | undefined): string {
+  return PROVIDER_LABELS[provider as SignInProvider] ?? "Google";
+}
+
+/**
+ * The message for a ?error= code the API put on /login or /signup after a
+ * redirect sign-in. Older redirects carry no ?provider=; those were Google.
+ */
+export function signInErrorMessage(
+  code: string | null,
+  provider?: string | null
+): string | null {
   if (!code) return null;
+  const label = signInProviderLabel(provider);
   switch (code) {
     case "denied":
-      return "Google sign-in was cancelled.";
+      return `${label} sign-in was cancelled.`;
     case "not_configured":
-      return "Google sign-in is not configured on this server.";
+      return `${label} sign-in is not configured on this server.`;
     case "invalid_state":
-      return "Google sign-in expired. Try again.";
+      return `${label} sign-in expired. Try again.`;
     case "unverified_email":
-      return "That Google account's email is not verified.";
+      return provider === "linkedin"
+        ? "LinkedIn didn't share a verified email address. Confirm your primary email on LinkedIn, or sign up with email."
+        : `That ${label} account's email is not verified.`;
     case "missing_code":
-      return "Google sign-in did not complete. Try again.";
+      return `${label} sign-in did not complete. Try again.`;
     default:
-      return "Google sign-in failed. Try again.";
+      return `${label} sign-in failed. Try again.`;
   }
 }
 
-export class GoogleAuthCompleteError extends Error {
-  constructor(readonly code: "expired" | "failed") {
-    super(code === "expired" ? "Google sign-in expired. Try again." : "Google sign-in failed. Try again.");
-    this.name = "GoogleAuthCompleteError";
+export class SignInCompleteError extends Error {
+  constructor(
+    readonly code: "expired" | "failed",
+    provider: SignInProvider = "google"
+  ) {
+    const label = signInProviderLabel(provider);
+    super(code === "expired" ? `${label} sign-in expired. Try again.` : `${label} sign-in failed. Try again.`);
+    this.name = "SignInCompleteError";
   }
 }
 
-/** API v1 root for Google OAuth browser calls (status, start, complete). */
+/** API v1 root for redirect sign-in browser calls (status, start, complete). */
 export function authApiV1Base(): string {
   const env = API_BASE_URL.replace(/\/$/, "");
   if (typeof window !== "undefined") {
@@ -147,20 +176,38 @@ export function authApiV1Base(): string {
   return env ? `${env}/api/v1` : "/api/v1";
 }
 
-export function googleAuthStartHref(opts?: {
-  intent?: "login" | "signup";
-  orgName?: string;
-}): string {
+export function signInStartHref(
+  provider: SignInProvider,
+  opts?: { intent?: "login" | "signup"; orgName?: string }
+): string {
   const params = new URLSearchParams();
   params.set("intent", opts?.intent ?? "login");
   const orgName = opts?.orgName?.trim();
   if (orgName) params.set("org_name", orgName);
-  return `${authApiV1Base()}/auth/google/start?${params.toString()}`;
+  return `${authApiV1Base()}/auth/${provider}/start?${params.toString()}`;
+}
+
+/** Which "Continue with …" buttons this server can complete. */
+export async function fetchSignInProviders(): Promise<Record<SignInProvider, boolean>> {
+  const off: Record<SignInProvider, boolean> = { google: false, apple: false, linkedin: false };
+  try {
+    // Plain axios: a stale Bearer on apiClient must not 401-refresh this public probe.
+    const { data } = await axios.get<Partial<Record<SignInProvider, boolean>>>(
+      `${authApiV1Base()}/auth/providers`
+    );
+    return {
+      google: Boolean(data.google),
+      apple: Boolean(data.apple),
+      linkedin: Boolean(data.linkedin),
+    };
+  } catch {
+    // An API from before /auth/providers still answers the Google probe.
+    return { ...off, google: await fetchGoogleAuthEnabled() };
+  }
 }
 
 export async function fetchGoogleAuthEnabled(): Promise<boolean> {
   try {
-    // Plain axios: a stale Bearer on apiClient must not 401-refresh this public probe.
     const { data } = await axios.get<{ enabled: boolean }>(
       `${authApiV1Base()}/auth/google/status`
     );
@@ -170,21 +217,56 @@ export async function fetchGoogleAuthEnabled(): Promise<boolean> {
   }
 }
 
-export async function completeGoogleAuth(ticket: string): Promise<AuthResponse> {
+/**
+ * Providers whose one-time ticket arrives in an HttpOnly cookie on the
+ * callback's origin instead of ?ticket= (the API binds the sign-in to this
+ * browser). Google still uses the URL ticket.
+ */
+export const COOKIE_TICKET_PROVIDERS: readonly SignInProvider[] = ["apple", "linkedin"];
+
+const inFlightSignIns = new Map<string, Promise<AuthResponse>>();
+
+/**
+ * Swap the one-time ticket from a redirect sign-in for JobShout tokens. With
+ * no ticket, the browser's HttpOnly ticket cookie carries it. Concurrent calls
+ * for the same ticket share one request: the ticket works once, and React may
+ * run the callback effect twice.
+ */
+export function completeSignIn(
+  provider: SignInProvider,
+  ticket: string | null
+): Promise<AuthResponse> {
+  const key = `${provider}:${ticket ?? "cookie"}`;
+  const pending = inFlightSignIns.get(key);
+  if (pending) return pending;
+  const p = exchangeSignInTicket(provider, ticket).finally(() => {
+    inFlightSignIns.delete(key);
+  });
+  inFlightSignIns.set(key, p);
+  return p;
+}
+
+async function exchangeSignInTicket(
+  provider: SignInProvider,
+  ticket: string | null
+): Promise<AuthResponse> {
+  // The ticket cookie lives on the callback page's own origin, so cookie
+  // providers post there; URL tickets go to the configured API base.
+  const base = ticket ? authApiV1Base() : `${window.location.origin}/api/v1`;
   try {
     // Do not use apiClient: its 401 interceptor redirects to /login and
     // swallows an expired ticket before the callback page can explain it.
     const { data } = await axios.post<AuthResponse>(
-      `${authApiV1Base()}/auth/google/complete`,
-      { ticket }
+      `${base}/auth/${provider}/complete`,
+      ticket ? { ticket } : {}
     );
     setTokens(data.access_token, data.refresh_token);
     return data;
   } catch (err) {
     if (axios.isAxiosError(err) && err.response?.status === 401) {
-      throw new GoogleAuthCompleteError("expired");
+      throw new SignInCompleteError("expired", provider);
     }
-    throw new GoogleAuthCompleteError("failed");
+    throw new SignInCompleteError("failed", provider);
   }
 }
 

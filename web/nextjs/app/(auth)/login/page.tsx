@@ -6,11 +6,11 @@ import Link from "next/link";
 import axios from "axios";
 import {
   authErrorMessage,
-  googleAuthErrorMessage,
+  signInErrorMessage,
   loginUser,
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
-import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
+import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
 import {
   AuthErrorBox,
   AuthSpinner,
@@ -52,9 +52,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get("error");
-    const fromGoogle = googleAuthErrorMessage(code);
-    if (fromGoogle) setError(fromGoogle);
+    const params = new URLSearchParams(window.location.search);
+    const fromProvider = signInErrorMessage(params.get("error"), params.get("provider"));
+    if (fromProvider) setError(fromProvider);
   }, []);
 
   function fail(message: string, field: BadField) {
@@ -102,7 +102,7 @@ export default function LoginPage() {
         <p className="mt-1.5 text-[15px] text-[#5b6475]">Sign in to pick up where your team left off.</p>
       </div>
 
-      <GoogleContinueButton intent="login" divider="after" />
+      <SocialSignInButtons intent="login" divider="after" />
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="space-y-1.5">
