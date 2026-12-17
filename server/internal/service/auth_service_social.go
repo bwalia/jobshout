@@ -108,12 +108,12 @@ func (s *authService) AbandonSocial(ctx context.Context, provider, state string)
 	return intent
 }
 
-func (s *authService) CompleteSocial(ctx context.Context, provider, state, code string) (ticket, intent string, err error) {
+func (s *authService) CompleteSocial(ctx context.Context, provider string, cb socialauth.Callback) (ticket, intent string, err error) {
 	p := s.socialProvider(provider)
 	if p == nil {
 		return "", "login", ErrSocialAuthNotConfigured
 	}
-	st, err := s.userRepo.ConsumeGoogleOAuthState(ctx, state)
+	st, err := s.userRepo.ConsumeGoogleOAuthState(ctx, cb.State)
 	if err != nil {
 		return "", "login", err
 	}
@@ -125,7 +125,7 @@ func (s *authService) CompleteSocial(ctx context.Context, provider, state, code 
 		return "", intent, ErrInvalidSocialState
 	}
 
-	profile, err := p.ProfileFromCode(ctx, code)
+	profile, err := p.ProfileFromCallback(ctx, cb)
 	if err != nil {
 		s.logger.Warn("social sign-in: profile exchange failed",
 			zap.String("provider", provider), zap.Error(err))

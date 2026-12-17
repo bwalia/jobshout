@@ -658,6 +658,19 @@ func main() {
 	} else {
 		logger.Info("linkedin sign-in off (set LINKEDIN_LOGIN_ENABLED=true and LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET)")
 	}
+	if cfg := socialauth.LoadAppleConfig(); cfg.Configured() {
+		p, err := socialauth.NewApple(cfg, nil, nil)
+		if err != nil {
+			// Bad key material: keep the API up with web Apple sign-in off.
+			logger.Error("web sign in with apple disabled", zap.Error(err))
+		} else {
+			mobileAuth.Social[socialauth.Apple] = p
+			logger.Info("web sign in with apple configured",
+				zap.String("services_id", cfg.ServicesID), zap.String("redirect_url", cfg.RedirectURL))
+		}
+	} else {
+		logger.Info("web sign in with apple off (set APPLE_WEB_SIGNIN_ENABLED=true, APPLE_SERVICES_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY)")
+	}
 	authSvc := service.NewAuthService(userRepo, tokenRepo, orgRepo, agentRepo, rbacRepo, jwtSvc, googleID, googleCfg, mobileAuth, logger)
 	agentSvc := service.NewAgentService(agentRepo, logger)
 	agentPackStore := repository.NewAgentPackStore(pool)
@@ -1554,6 +1567,11 @@ func main() {
 		r.Get("/auth/linkedin/start", authHandler.SocialStart(socialauth.LinkedIn))
 		r.Get("/auth/linkedin/callback", authHandler.SocialCallback(socialauth.LinkedIn))
 		r.Post("/auth/linkedin/complete", authHandler.SocialComplete(socialauth.LinkedIn))
+		// Web Sign in with Apple. Apple returns with a form POST. Its status
+		// is in /auth/providers: /auth/apple/status is the native flow's.
+		r.Get("/auth/apple/start", authHandler.SocialStart(socialauth.Apple))
+		r.Post("/auth/apple/callback", authHandler.SocialCallback(socialauth.Apple))
+		r.Post("/auth/apple/complete", authHandler.SocialComplete(socialauth.Apple))
 		// Google redirects the browser here with ?code=&state= — no JWT.
 		r.Get("/mail/connection/oauth/callback", mailHandler.OAuthCallback)
 		// LinkedIn redirects the browser here with ?code=&state= — no JWT.

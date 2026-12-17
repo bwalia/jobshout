@@ -40,7 +40,7 @@ type AuthService interface {
 	SocialRedirectURL(provider string) string
 	StartSocial(ctx context.Context, provider, intent, orgName string) (authURL, state string, err error)
 	AbandonSocial(ctx context.Context, provider, state string) (intent string)
-	CompleteSocial(ctx context.Context, provider, state, code string) (ticket, intent string, err error)
+	CompleteSocial(ctx context.Context, provider string, cb socialauth.Callback) (ticket, intent string, err error)
 	ExchangeSignInTicket(ctx context.Context, ticket string, device *model.DeviceInfo) (*model.AuthResponse, error)
 
 	// Native clients (auth_service_mobile.go).

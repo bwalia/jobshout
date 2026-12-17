@@ -19,13 +19,20 @@ import (
 // and the web's provider labels, so never rename one.
 const (
 	LinkedIn = "linkedin"
+	// Apple shares the "apple" identity key with native Sign in with Apple
+	// (the subject is per developer team), so web and iOS reach one account.
+	Apple = "apple"
 )
 
 // Supported lists every provider the server has code for, configured or not.
 // Each needs its four routes in cmd/server/main.go (status, start, callback,
 // complete), registered whether configured or not so an unconfigured one
 // answers "not_configured" rather than 404.
-var Supported = []string{LinkedIn}
+var Supported = []string{LinkedIn, Apple}
+
+// UsesFormPost reports whether the provider returns to the callback with a
+// cross-site form POST (Apple), which SameSite=Lax cookies do not follow.
+func UsesFormPost(name string) bool { return name == Apple }
 
 // Profile is what a provider vouches for. Subject is the provider's stable id
 // for the person; the email may change under it.
@@ -44,10 +51,19 @@ type Provider interface {
 	// RedirectURL is the callback registered with the provider. Its origin is
 	// where the sign-in's browser-binding cookies live.
 	RedirectURL() string
-	// ProfileFromCode exchanges the code and returns the person's profile.
-	// EmailVerified reports whether the provider vouches for Email; the caller
-	// decides when that matters (linking and sign-up by email).
-	ProfileFromCode(ctx context.Context, code string) (Profile, error)
+	// ProfileFromCallback exchanges the callback's code and returns the
+	// person's profile. EmailVerified reports whether the provider vouches for
+	// Email; the caller decides when that matters (linking and sign-up).
+	ProfileFromCallback(ctx context.Context, cb Callback) (Profile, error)
+}
+
+// Callback is what the provider sent back to /auth/<name>/callback.
+type Callback struct {
+	Code  string
+	State string
+	// User is Apple's first-authorization JSON ({"name":{...},"email":...});
+	// empty for other providers and on later Apple sign-ins.
+	User string
 }
 
 // Config is one provider's OAuth client. Empty ClientID disables it.

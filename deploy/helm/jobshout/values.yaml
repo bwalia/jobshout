@@ -422,6 +422,17 @@ googleAuth:
 # accepted as the identity-token audience; empty disables it.
 apple:
   clientIds: []
+  # Web "Continue with Apple" on /login and /signup. Needs, at
+  # developer.apple.com: a Services ID (webServicesId) with Sign in with Apple
+  # on, its domain and return URL
+  # https://<host>/api/v1/auth/apple/callback registered, and a Sign in with
+  # Apple key. APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY (the .p8 text)
+  # live in WSL Vault at jobshout/<ring>/apple (Secret jobshout-apple; add it
+  # to extraSecretRefs + vaultSecrets). Turn webSignIn on only once all of
+  # that is done. Web and iOS sign-ins reach the same account when the
+  # Services ID is in the same team as the app.
+  webSignIn: false
+  webServicesId: ""
 
 reviewBot:
   enabled: false

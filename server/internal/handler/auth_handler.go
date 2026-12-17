@@ -14,6 +14,7 @@ import (
 	"github.com/jobshout/server/internal/middleware"
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/socialauth"
 	"github.com/jobshout/server/internal/usage"
 )
 
@@ -385,16 +386,30 @@ func (h *AuthHandler) SocialStart(provider string) http.HandlerFunc {
 			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
 			return
 		}
-		setSocialCookie(w, cb, socialStateCookie(provider), "/api/v1/auth/"+provider+"/callback", state, socialStateCookieTTL)
+		sameSite := http.SameSiteLaxMode
+		if socialauth.UsesFormPost(provider) {
+			// The provider's return is a cross-site POST; Lax would drop the
+			// cookie. Still HttpOnly and Secure, and only the callback path.
+			sameSite = http.SameSiteNoneMode
+		}
+		setSocialCookieSameSite(w, cb, socialStateCookie(provider), "/api/v1/auth/"+provider+"/callback", state, socialStateCookieTTL, sameSite)
 		http.Redirect(w, r, authURL, http.StatusFound)
 	}
 }
 
-// SocialCallback handles GET /auth/{provider}/callback — the provider
-// redirects here with ?code=&state= (or ?error=).
+// SocialCallback handles /auth/{provider}/callback — the provider returns
+// here with code and state (or error): as a GET query, or for Apple as a
+// form POST.
 func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
+		if r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		}
+		if err := r.ParseForm(); err != nil {
+			h.redirectSocialError(w, r, provider, "login", "failed")
+			return
+		}
+		q := r.Form
 		state := q.Get("state")
 		cb, _ := url.Parse(h.authSvc.SocialRedirectURL(provider))
 		var bound string
@@ -423,7 +438,9 @@ func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), "invalid_state")
 			return
 		}
-		ticket, intent, err := h.authSvc.CompleteSocial(r.Context(), provider, state, code)
+		ticket, intent, err := h.authSvc.CompleteSocial(r.Context(), provider, socialauth.Callback{
+			Code: code, State: state, User: q.Get("user"),
+		})
 		if err != nil {
 			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
 			return
@@ -486,16 +503,26 @@ func socialOrigin(cb *url.URL, fallback string) string {
 }
 
 func setSocialCookie(w http.ResponseWriter, cb *url.URL, name, path, value string, maxAge int) {
+	setSocialCookieSameSite(w, cb, name, path, value, maxAge, http.SameSiteLaxMode)
+}
+
+func setSocialCookieSameSite(w http.ResponseWriter, cb *url.URL, name, path, value string, maxAge int, sameSite http.SameSite) {
+	secure := cb == nil || cb.Scheme != "http"
+	if sameSite == http.SameSiteNoneMode && !secure {
+		// Browsers reject SameSite=None without Secure; plain-http dev
+		// falls back to Lax.
+		sameSite = http.SameSiteLaxMode
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    value,
 		Path:     path,
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   cb == nil || cb.Scheme != "http",
-		// Lax: the provider's redirect back is a top-level GET, which Lax
-		// cookies follow; cross-site subrequests and POSTs do not get them.
-		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		// Lax by default: the provider's redirect back is a top-level GET,
+		// which Lax cookies follow; cross-site subrequests and POSTs do not.
+		SameSite: sameSite,
 	})
 }
 

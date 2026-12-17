@@ -10,6 +10,7 @@ import (
 
 	"github.com/jobshout/server/internal/model"
 	"github.com/jobshout/server/internal/service"
+	"github.com/jobshout/server/internal/socialauth"
 )
 
 const testCallback = "https://app.example/api/v1/auth/linkedin/callback"
@@ -29,6 +30,7 @@ type stubSocialAuth struct {
 	startErr        error
 	gotProvider     string
 	gotStartOrgName string
+	gotCallback     socialauth.Callback
 }
 
 func (s *stubSocialAuth) SocialRedirectURL(string) string {
@@ -45,8 +47,8 @@ func (s *stubSocialAuth) AbandonSocial(_ context.Context, provider, _ string) st
 	s.gotProvider, s.abandoned = provider, true
 	return s.abandonIntent
 }
-func (s *stubSocialAuth) CompleteSocial(_ context.Context, provider, _, _ string) (string, string, error) {
-	s.gotProvider, s.completed = provider, true
+func (s *stubSocialAuth) CompleteSocial(_ context.Context, provider string, cb socialauth.Callback) (string, string, error) {
+	s.gotProvider, s.completed, s.gotCallback = provider, true, cb
 	if s.completeErr != nil {
 		return "", s.completeIntent, s.completeErr
 	}
@@ -247,5 +249,40 @@ func TestSocialComplete(t *testing.T) {
 				t.Fatalf("ticket cookie not cleared: %+v", c)
 			}
 		})
+	}
+}
+
+// Apple returns with a cross-site form POST: the state cookie must be
+// SameSite=None to come back, and the form fields must be read.
+func TestAppleFormPostCallback(t *testing.T) {
+	stub := &stubSocialAuth{redirectURL: "https://app.example/api/v1/auth/apple/callback", completeIntent: "signup"}
+	h := NewAuthHandler(stub, "https://app.example")
+
+	rec, _ := serve(h.SocialStart("apple"), httptest.NewRequest(http.MethodGet, "https://app.example/api/v1/auth/apple/start", nil))
+	c := cookieNamed(rec, "js_signin_state_apple")
+	if c == nil || c.SameSite != http.SameSiteNoneMode || !c.Secure || !c.HttpOnly || c.Path != "/api/v1/auth/apple/callback" {
+		t.Fatalf("apple state cookie = %+v", c)
+	}
+
+	form := url.Values{"state": {"st8"}, "code": {"c"}, "user": {`{"name":{"firstName":"Ada"}}`}}
+	req := httptest.NewRequest(http.MethodPost, "https://app.example/api/v1/auth/apple/callback", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "js_signin_state_apple", Value: "st8"})
+	rec, u := serve(h.SocialCallback("apple"), req)
+	if u.Path != "/auth/apple/callback" || cookieNamed(rec, "js_signin_ticket_apple") == nil {
+		t.Fatalf("redirect = %s", u)
+	}
+	if stub.gotCallback.State != "st8" || stub.gotCallback.Code != "c" || !strings.Contains(stub.gotCallback.User, "Ada") {
+		t.Fatalf("callback = %+v", stub.gotCallback)
+	}
+
+	// Apple's cancel arrives the same way.
+	stub = &stubSocialAuth{redirectURL: "https://app.example/api/v1/auth/apple/callback", abandonIntent: "signup"}
+	h = NewAuthHandler(stub, "https://app.example")
+	form = url.Values{"state": {"st8"}, "error": {"user_cancelled_authorize"}}
+	req = httptest.NewRequest(http.MethodPost, "https://app.example/api/v1/auth/apple/callback", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if _, u = serve(h.SocialCallback("apple"), req); u.Path != "/signup" || u.Query().Get("error") != "denied" || u.Query().Get("provider") != "apple" {
+		t.Fatalf("cancel redirect = %s", u)
 	}
 }

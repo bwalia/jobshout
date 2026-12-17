@@ -55,8 +55,8 @@ func (p *oidcProvider) AuthURL(state string) string {
 	return p.ep.AuthURL + "?" + q.Encode()
 }
 
-func (p *oidcProvider) ProfileFromCode(ctx context.Context, code string) (Profile, error) {
-	token, err := p.exchange(ctx, code)
+func (p *oidcProvider) ProfileFromCallback(ctx context.Context, cb Callback) (Profile, error) {
+	token, err := p.exchange(ctx, cb.Code)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -154,7 +154,12 @@ func (p *oidcProvider) userInfo(ctx context.Context, accessToken string) (Profil
 }
 
 func (p *oidcProvider) do(req *http.Request) ([]byte, int, error) {
-	resp, err := p.http.Do(req)
+	return doRequest(p.http, req)
+}
+
+// doRequest sends req and returns at most 1 MiB of the body and the status.
+func doRequest(client *http.Client, req *http.Request) ([]byte, int, error) {
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, err
 	}

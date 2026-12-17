@@ -104,12 +104,13 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 }
 
 /** Redirect sign-in providers the web offers ("Continue with …"). */
-export type SignInProvider = "google" | "linkedin";
+export type SignInProvider = "google" | "apple" | "linkedin";
 
-export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ["google", "linkedin"];
+export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ["google", "apple", "linkedin"];
 
 const PROVIDER_LABELS: Record<SignInProvider, string> = {
   google: "Google",
+  apple: "Apple",
   linkedin: "LinkedIn",
 };
 
@@ -188,13 +189,17 @@ export function signInStartHref(
 
 /** Which "Continue with …" buttons this server can complete. */
 export async function fetchSignInProviders(): Promise<Record<SignInProvider, boolean>> {
-  const off: Record<SignInProvider, boolean> = { google: false, linkedin: false };
+  const off: Record<SignInProvider, boolean> = { google: false, apple: false, linkedin: false };
   try {
     // Plain axios: a stale Bearer on apiClient must not 401-refresh this public probe.
     const { data } = await axios.get<Partial<Record<SignInProvider, boolean>>>(
       `${authApiV1Base()}/auth/providers`
     );
-    return { google: Boolean(data.google), linkedin: Boolean(data.linkedin) };
+    return {
+      google: Boolean(data.google),
+      apple: Boolean(data.apple),
+      linkedin: Boolean(data.linkedin),
+    };
   } catch {
     // An API from before /auth/providers still answers the Google probe.
     return { ...off, google: await fetchGoogleAuthEnabled() };
@@ -217,7 +222,7 @@ export async function fetchGoogleAuthEnabled(): Promise<boolean> {
  * callback's origin instead of ?ticket= (the API binds the sign-in to this
  * browser). Google still uses the URL ticket.
  */
-export const COOKIE_TICKET_PROVIDERS: readonly SignInProvider[] = ["linkedin"];
+export const COOKIE_TICKET_PROVIDERS: readonly SignInProvider[] = ["apple", "linkedin"];
 
 const inFlightSignIns = new Map<string, Promise<AuthResponse>>();
 

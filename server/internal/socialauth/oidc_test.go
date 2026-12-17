@@ -48,7 +48,7 @@ func fakeIdP(t *testing.T, userinfo string, tokenStatus int) (*httptest.Server, 
 func TestLinkedInProfile(t *testing.T) {
 	_, p := fakeIdP(t, `{"sub":"li-123","email":" Ada@Example.com ","email_verified":true,
 		"given_name":"Ada","family_name":"Lovelace","picture":"https://media.licdn.com/a.jpg"}`, 200)
-	prof, err := p.ProfileFromCode(context.Background(), "the-code")
+	prof, err := p.ProfileFromCallback(context.Background(), Callback{Code: "the-code"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestLinkedInProfile(t *testing.T) {
 
 func TestEmailVerifiedAsString(t *testing.T) {
 	_, p := fakeIdP(t, `{"sub":"s","email":"a@b.co","email_verified":"true","name":"A"}`, 200)
-	if _, err := p.ProfileFromCode(context.Background(), "the-code"); err != nil {
+	if _, err := p.ProfileFromCallback(context.Background(), Callback{Code: "the-code"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -76,7 +76,7 @@ func TestUnverifiedOrMissingEmail(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, p := fakeIdP(t, body, 200)
-			prof, err := p.ProfileFromCode(context.Background(), "the-code")
+			prof, err := p.ProfileFromCallback(context.Background(), Callback{Code: "the-code"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,14 +89,14 @@ func TestUnverifiedOrMissingEmail(t *testing.T) {
 
 func TestMissingSubject(t *testing.T) {
 	_, p := fakeIdP(t, `{"email":"a@b.co","email_verified":true}`, 200)
-	if _, err := p.ProfileFromCode(context.Background(), "the-code"); err == nil {
+	if _, err := p.ProfileFromCallback(context.Background(), Callback{Code: "the-code"}); err == nil {
 		t.Fatal("accepted a profile with no subject")
 	}
 }
 
 func TestTokenExchangeError(t *testing.T) {
 	_, p := fakeIdP(t, `{}`, 400)
-	_, err := p.ProfileFromCode(context.Background(), "the-code")
+	_, err := p.ProfileFromCallback(context.Background(), Callback{Code: "the-code"})
 	if err == nil || !strings.Contains(err.Error(), "code expired") {
 		t.Fatalf("err = %v, want the provider's description", err)
 	}

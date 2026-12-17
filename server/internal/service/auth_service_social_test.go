@@ -15,9 +15,10 @@ import (
 )
 
 type fakeSocial struct {
-	name    string
-	profile socialauth.Profile
-	err     error
+	name         string
+	profile      socialauth.Profile
+	err          error
+	lastCallback socialauth.Callback
 }
 
 func (f *fakeSocial) Name() string { return f.name }
@@ -25,7 +26,8 @@ func (f *fakeSocial) RedirectURL() string {
 	return "https://app.example/api/v1/auth/" + f.name + "/callback"
 }
 func (f *fakeSocial) AuthURL(state string) string { return "https://idp.example/auth?state=" + state }
-func (f *fakeSocial) ProfileFromCode(context.Context, string) (socialauth.Profile, error) {
+func (f *fakeSocial) ProfileFromCallback(_ context.Context, cb socialauth.Callback) (socialauth.Profile, error) {
+	f.lastCallback = cb
 	return f.profile, f.err
 }
 
@@ -74,7 +76,7 @@ func (f *socialFixture) start(t *testing.T, intent, org string) string {
 func (f *socialFixture) signIn(t *testing.T, intent, org string) *model.AuthResponse {
 	t.Helper()
 	ctx := context.Background()
-	ticket, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, f.start(t, intent, org), "code")
+	ticket, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, socialauth.Callback{State: f.start(t, intent, org), Code: "code"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +153,7 @@ func TestLinkedInUnverifiedEmailCannotLinkOrSignUp(t *testing.T) {
 	}
 	for _, email := range []string{"ada@example.com", "new@example.com", ""} {
 		f.li.profile = socialauth.Profile{Subject: "li-x", Email: email, EmailVerified: false}
-		_, intent, err := f.svc.CompleteSocial(context.Background(), socialauth.LinkedIn, f.start(t, "signup", ""), "code")
+		_, intent, err := f.svc.CompleteSocial(context.Background(), socialauth.LinkedIn, socialauth.Callback{State: f.start(t, "signup", ""), Code: "code"})
 		if !errors.Is(err, ErrSocialEmailNotVerified) {
 			t.Fatalf("email %q: err = %v", email, err)
 		}
@@ -201,20 +203,20 @@ func TestSocialStateIsBoundToItsFlow(t *testing.T) {
 	for _, intent := range []string{"login", "signup", "apple", "native_login", "social:facebook:login"} {
 		f.users.states["s-"+intent] = &model.GoogleOAuthState{State: "s-" + intent, Intent: intent,
 			ExpiresAt: time.Now().Add(time.Minute)}
-		if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, "s-"+intent, "code"); !errors.Is(err, ErrInvalidSocialState) {
+		if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, socialauth.Callback{State: "s-" + intent, Code: "code"}); !errors.Is(err, ErrInvalidSocialState) {
 			t.Fatalf("intent %q: err = %v, want ErrInvalidSocialState", intent, err)
 		}
 	}
-	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, "never-issued", "code"); !errors.Is(err, ErrInvalidSocialState) {
+	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, socialauth.Callback{State: "never-issued", Code: "code"}); !errors.Is(err, ErrInvalidSocialState) {
 		t.Fatalf("unknown state: err = %v", err)
 	}
 
 	// State is single-use.
 	state := f.start(t, "login", "")
-	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, state, "code"); err != nil {
+	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, socialauth.Callback{State: state, Code: "code"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, state, "code"); !errors.Is(err, ErrInvalidSocialState) {
+	if _, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, socialauth.Callback{State: state, Code: "code"}); !errors.Is(err, ErrInvalidSocialState) {
 		t.Fatalf("replayed state: err = %v", err)
 	}
 }
@@ -222,7 +224,7 @@ func TestSocialStateIsBoundToItsFlow(t *testing.T) {
 func TestSocialTicketIsOneTime(t *testing.T) {
 	f := newSocialFixture(t)
 	ctx := context.Background()
-	ticket, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, f.start(t, "login", ""), "code")
+	ticket, _, err := f.svc.CompleteSocial(ctx, socialauth.LinkedIn, socialauth.Callback{State: f.start(t, "login", ""), Code: "code"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,5 +281,43 @@ func TestGoogleRejectsOtherFlowsState(t *testing.T) {
 		if _, _, _, err := svc.CompleteGoogle(context.Background(), "s", "code"); !errors.Is(err, ErrInvalidGoogleState) {
 			t.Fatalf("intent %q: err = %v", intent, err)
 		}
+	}
+}
+
+// Web Apple shares the "apple" identity key with native Sign in with Apple, so
+// someone who signed in on iOS reaches the same account on the web.
+func TestWebAppleReachesNativeAppleAccount(t *testing.T) {
+	f := newSocialFixture(t)
+	ios := &model.User{ID: uuid.New(), Email: "relay@privaterelay.appleid.com", Role: "admin"}
+	if err := f.users.Create(context.Background(), ios); err != nil {
+		t.Fatal(err)
+	}
+	f.identities.links["apple|apple-sub"] = ios.ID
+	apple := &fakeSocial{name: socialauth.Apple, profile: socialauth.Profile{Subject: "apple-sub"}}
+	svc := NewAuthService(f.users, &memTokens{}, f.orgs, nil, nil, testJWT(t), nil, googleauth.Config{},
+		MobileAuth{Identities: f.identities, Social: map[string]socialauth.Provider{socialauth.Apple: apple}}, zap.NewNop())
+	ctx := context.Background()
+	_, state, err := svc.StartSocial(ctx, socialauth.Apple, "login", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := svc.CompleteSocial(ctx, socialauth.Apple, socialauth.Callback{State: state, Code: "c", User: `{"name":{}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apple.lastCallback.State != state || apple.lastCallback.User == "" {
+		t.Fatalf("provider got %+v; it needs state (nonce) and user", apple.lastCallback)
+	}
+	resp, err := svc.ExchangeSignInTicket(ctx, ticket, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.User.ID != ios.ID {
+		t.Fatalf("web Apple signed in as %s, want the iOS account %s", resp.User.ID, ios.ID)
+	}
+	// A LinkedIn state cannot finish an Apple sign-in.
+	_, liState, _ := f.svc.StartSocial(ctx, socialauth.LinkedIn, "login", "")
+	if _, _, err := svc.CompleteSocial(ctx, socialauth.Apple, socialauth.Callback{State: liState, Code: "c"}); !errors.Is(err, ErrInvalidSocialState) {
+		t.Fatalf("cross-provider state: err = %v", err)
 	}
 }

@@ -189,6 +189,7 @@ paths:
                 type: object
                 properties:
                   google: { type: boolean }
+                  apple: { type: boolean, description: Web Sign in with Apple (the native flow reports via /auth/apple/status) }
                   linkedin: { type: boolean }
   /auth/linkedin/status:
     get:
@@ -229,12 +230,54 @@ paths:
       operationId: completeLinkedin
       tags: [auth]
       security: []
-      description: Exchange the one-time ticket from the LinkedIn redirect for JWTs.
+      description: |
+        Exchange the one-time ticket for JWTs. The ticket is not in the body:
+        the callback set it in an HttpOnly cookie (path /api/v1/auth/linkedin/complete)
+        on the same browser that started the sign-in.
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/GoogleCompleteRequest' }
+            schema:
+              type: object
+              properties:
+                device: { $ref: '#/components/schemas/DeviceInfo' }
+      responses:
+        '200': { $ref: '#/components/responses/Auth' }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/apple/start:
+    get:
+      operationId: appleWebStart
+      tags: [auth]
+      security: []
+      description: |
+        Web Sign in with Apple (Services ID). Redirects the browser to Apple,
+        which returns with a form POST to `/auth/apple/callback`, then to the
+        web's `/auth/apple/callback`, or `/login` / `/signup` with
+        `?error=…&provider=apple`. Native apps use `POST /auth/apple`.
+      parameters:
+        - name: intent
+          in: query
+          schema: { type: string, enum: [login, signup], default: login }
+        - name: org_name
+          in: query
+          schema: { type: string }
+      responses:
+        '302': { description: Redirect to Apple or an error page }
+  /auth/apple/complete:
+    post:
+      operationId: completeAppleWeb
+      tags: [auth]
+      security: []
+      description: Exchange the one-time ticket (HttpOnly cookie, as for LinkedIn) for JWTs.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device: { $ref: '#/components/schemas/DeviceInfo' }
       responses:
         '200': { $ref: '#/components/responses/Auth' }
         '401': { $ref: '#/components/responses/Error' }
