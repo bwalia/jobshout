@@ -74,6 +74,17 @@ linkedin:
   # LINKEDIN_LOGIN_CLIENT_ID / _SECRET in the same Secret select another app.
   signIn: false
   signInCallbackHost: ""
+
+# "Continue with Facebook" on /login and /signup. Needs a Meta app with the
+# Facebook Login product, https://<host>/api/v1/auth/facebook/callback under
+# Facebook Login → Settings → Valid OAuth Redirect URIs, a privacy policy URL
+# and https://<host>/data-deletion as its User data deletion URL. App id and
+# secret (FACEBOOK_LOGIN_APP_ID / FACEBOOK_LOGIN_APP_SECRET) live in WSL Vault
+# at jobshout/<ring>/facebook (Secret jobshout-facebook; add it to
+# extraSecretRefs + vaultSecrets). In Development mode only people with a role
+# on the app can sign in; everyone else needs the app Live.
+facebook:
+  signIn: false
 #       store: wslvault-backend   # ClusterSecretStore
 #       key: jobshout/int/linkedin
 #

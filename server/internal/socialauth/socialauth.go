@@ -22,13 +22,16 @@ const (
 	// Apple shares the "apple" identity key with native Sign in with Apple
 	// (the subject is per developer team), so web and iOS reach one account.
 	Apple = "apple"
+	// Facebook subjects are app-scoped user ids: switching Meta apps changes
+	// them, and linking falls back to email.
+	Facebook = "facebook"
 )
 
 // Supported lists every provider the server has code for, configured or not.
 // Each needs its four routes in cmd/server/main.go (status, start, callback,
 // complete), registered whether configured or not so an unconfigured one
 // answers "not_configured" rather than 404.
-var Supported = []string{LinkedIn, Apple}
+var Supported = []string{LinkedIn, Apple, Facebook}
 
 // UsesFormPost reports whether the provider returns to the callback with a
 // cross-site form POST (Apple), which SameSite=Lax cookies do not follow.

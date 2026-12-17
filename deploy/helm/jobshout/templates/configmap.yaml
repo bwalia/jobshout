@@ -112,6 +112,8 @@ data:
   # "Continue with LinkedIn" (platform sign-in, not the Poster). Off unless
   # linkedin.signIn; the callback must be registered on the LinkedIn app.
   LINKEDIN_LOGIN_ENABLED: {{ .Values.linkedin.signIn | default false | quote }}
+  FACEBOOK_LOGIN_ENABLED: {{ (.Values.facebook).signIn | default false | quote }}
+  FACEBOOK_LOGIN_REDIRECT_URL: {{ printf "https://%s/api/v1/auth/facebook/callback" .Values.host | quote }}
   LINKEDIN_LOGIN_REDIRECT_URL: {{ printf "https://%s/api/v1/auth/linkedin/callback" (.Values.linkedin.signInCallbackHost | default .Values.host) | quote }}
   # Meta Lead Analyst — secrets (META_APP_* / META_TOKEN_KEY / verify token) come
   # from jobshout-meta via extraSecretRefs. Graph version is non-secret.

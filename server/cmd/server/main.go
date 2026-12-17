@@ -671,6 +671,12 @@ func main() {
 	} else {
 		logger.Info("web sign in with apple off (set APPLE_WEB_SIGNIN_ENABLED=true, APPLE_SERVICES_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY)")
 	}
+	if cfg := socialauth.LoadFacebookConfig(); cfg.Configured() {
+		mobileAuth.Social[socialauth.Facebook] = socialauth.NewFacebook(cfg, nil)
+		logger.Info("facebook sign-in configured", zap.String("redirect_url", cfg.RedirectURL))
+	} else {
+		logger.Info("facebook sign-in off (set FACEBOOK_LOGIN_ENABLED=true and FACEBOOK_LOGIN_APP_ID / FACEBOOK_LOGIN_APP_SECRET)")
+	}
 	authSvc := service.NewAuthService(userRepo, tokenRepo, orgRepo, agentRepo, rbacRepo, jwtSvc, googleID, googleCfg, mobileAuth, logger)
 	agentSvc := service.NewAgentService(agentRepo, logger)
 	agentPackStore := repository.NewAgentPackStore(pool)
@@ -1572,6 +1578,10 @@ func main() {
 		r.Get("/auth/apple/start", authHandler.SocialStart(socialauth.Apple))
 		r.Post("/auth/apple/callback", authHandler.SocialCallback(socialauth.Apple))
 		r.Post("/auth/apple/complete", authHandler.SocialComplete(socialauth.Apple))
+		r.Get("/auth/facebook/status", authHandler.SocialStatus(socialauth.Facebook))
+		r.Get("/auth/facebook/start", authHandler.SocialStart(socialauth.Facebook))
+		r.Get("/auth/facebook/callback", authHandler.SocialCallback(socialauth.Facebook))
+		r.Post("/auth/facebook/complete", authHandler.SocialComplete(socialauth.Facebook))
 		// Google redirects the browser here with ?code=&state= — no JWT.
 		r.Get("/mail/connection/oauth/callback", mailHandler.OAuthCallback)
 		// LinkedIn redirects the browser here with ?code=&state= — no JWT.
