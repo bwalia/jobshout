@@ -162,6 +162,11 @@ body {
   .insight-prose h3 {
     @apply mt-8 font-sans text-xl font-semibold tracking-[-0.01em] text-ink;
   }
+  /* Anchored headings land below the sticky site header. */
+  .insight-prose h2[id],
+  .insight-prose h3[id] {
+    scroll-margin-top: 6rem;
+  }
   .insight-prose h4 {
     @apply mt-6 font-semibold text-ink;
   }

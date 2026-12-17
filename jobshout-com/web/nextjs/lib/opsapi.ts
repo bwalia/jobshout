@@ -9,7 +9,7 @@
  */
 
 import sanitizeHtml from "sanitize-html";
-import type { Insight, InsightTopic } from "@/lib/insights";
+import type { Insight, InsightArchiveEntry, InsightTopic } from "@/lib/insights";
 
 export const OPSAPI_TAG = "opsapi-posts";
 /** Insight ids for OpsAPI posts carry this prefix, so pages can tell them apart. */
@@ -138,4 +138,45 @@ export async function getOpsapiPost(slug: string): Promise<Insight | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Every published OpsAPI post as an archive entry (no bodies), newest first.
+ * Pages through the public list; never throws.
+ */
+export async function listOpsapiArchive(): Promise<InsightArchiveEntry[]> {
+  const cfg = config();
+  if (!cfg) return [];
+  const out: InsightArchiveEntry[] = [];
+  try {
+    for (let page = 1, totalPages = 1; page <= totalPages && page <= 20; page += 1) {
+      const res = await fetch(
+        `${cfg.base}/api/v2/public/cms/${encodeURIComponent(cfg.namespace)}/posts?page=${page}&perPage=50`,
+        { next: { revalidate: REVALIDATE_SECONDS, tags: [OPSAPI_TAG] } },
+      );
+      if (!res.ok) break;
+      const body = (await res.json()) as { data?: OpsapiPost[]; meta?: { totalPages?: number } };
+      totalPages = Number(body.meta?.totalPages) || 1;
+      for (const post of body.data ?? []) {
+        const published = isoDate(post.published_at);
+        if (!published) continue;
+        out.push({
+          kind: "blog",
+          slug: post.slug,
+          title: post.title,
+          summary: post.seo_description || post.excerpt || "",
+          topics: [...(post.categories ?? []), ...(post.tags ?? [])].map((t) => ({
+            slug: t.slug,
+            name: t.name,
+            description: "",
+          })),
+          published_at: published,
+          updated_at: published,
+        });
+      }
+    }
+  } catch {
+    // OpsAPI being down must not break Insights; keep whatever pages arrived.
+  }
+  return out;
 }
