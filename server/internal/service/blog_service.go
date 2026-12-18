@@ -943,6 +943,15 @@ func (s *blogService) Generate(
 // occasionally skipping a subject that deserved a second look.
 const recentTopicWindow = 14 * 24 * time.Hour
 
+// writerTopicWindow and writerTopicLimit bound what a writer agent's own run
+// avoids on top of the org's fortnight: a year of its own subjects, so a
+// website's daily writer does not cover the same thing twice on that site,
+// capped so the list stays a small part of the discovery prompt.
+const (
+	writerTopicWindow = 365 * 24 * time.Hour
+	writerTopicLimit  = 120
+)
+
 // discoverBriefs finds subjects for a run that was not given any.
 func (s *blogService) discoverBriefs(
 	ctx context.Context,
@@ -967,6 +976,14 @@ func (s *blogService) discoverBriefs(
 		s.logger.Warn("blog_svc: could not load recent topics, discovery may repeat itself",
 			zap.Error(err))
 		avoid = nil
+	}
+	if run.AgentID != nil {
+		own, err := s.repo.WriterTopics(ctx, run.OrgID, *run.AgentID, time.Now().Add(-writerTopicWindow), writerTopicLimit)
+		if err != nil {
+			s.logger.Warn("blog_svc: could not load the writer's past topics, it may repeat one from more than a fortnight ago",
+				zap.Error(err))
+		}
+		avoid = mergeAvoid(avoid, own)
 	}
 
 	count := req.ResolvedTrendingCount(blog.HardMaxArticles)
@@ -2517,4 +2534,22 @@ func stripHTMLTags(html string) string {
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// mergeAvoid appends extra to avoid, skipping any already listed (case
+// ignored), so a subject in both lists is sent to discovery once.
+func mergeAvoid(avoid, extra []string) []string {
+	seen := make(map[string]bool, len(avoid)+len(extra))
+	for _, a := range avoid {
+		seen[strings.ToLower(strings.TrimSpace(a))] = true
+	}
+	for _, e := range extra {
+		k := strings.ToLower(strings.TrimSpace(e))
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		avoid = append(avoid, e)
+	}
+	return avoid
 }

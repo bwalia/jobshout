@@ -64,6 +64,10 @@ One Article Writer pipeline serves every website. A new site or style is a
      file the drafts (`auto_publish`), an article reaches readers every day
      with nobody pressing Publish. It is off unless set; set content rules
      first. Resend still keeps the status of a post that already exists.
+
+   A writer's own runs also avoid every subject it has covered in the past
+   year (topics and published titles, the latest 120), on top of the org's
+   last fortnight, so a website's daily writer does not repeat itself there.
    - **Store images on the website** copies the cover, the article's own
      images and its diagrams to the website's OpsAPI media library
      (`POST /api/v2/cms/media`, needs `cms:update`) and points the post at
