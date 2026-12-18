@@ -3,31 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>JobShout — open-source AI agents that do the job, and stop for your approval</title>
-<meta name="description" content="JobShout is an open-source platform for specialist AI agents. Describe a job in plain English; an agent plans it, runs it in your real tools, and stops for your approval before anything is sent, spent or deleted. Self-host it or use it managed.">
+<title>JobShout — open-source agent orchestration platform: AI agents that stop for your approval</title>
+<meta name="description" content="JobShout is an open-source agent orchestration platform. Specialist AI agents do real work in your real tools and stop for your approval before anything is sent, spent or deleted. Self-host it or use it managed.">
 <link rel="canonical" href="https://jobshout.co.uk/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="JobShout">
 <meta property="og:locale" content="en_GB">
 <meta property="og:url" content="https://jobshout.co.uk/">
-<meta property="og:title" content="JobShout — open-source AI agents that do the job">
-<meta property="og:description" content="Describe a job in plain English. A specialist agent plans it, runs it in your real tools, and stops for your approval before anything irreversible.">
+<meta property="og:title" content="JobShout — open-source agent orchestration platform">
+<meta property="og:description" content="Specialist AI agents do real work in your real tools and stop for your approval before anything is sent, spent or deleted.">
 <meta property="og:image" content="https://jobshout.co.uk/og-image.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="JobShout — open-source AI agents that do the job, and stop for your approval.">
+<meta property="og:image:alt" content="JobShout — open-source agent orchestration platform. AI agents that stop for your approval.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="JobShout — open-source AI agents that do the job">
-<meta name="twitter:description" content="Describe a job in plain English. A specialist agent plans it, runs it in your real tools, and stops for your approval before anything irreversible.">
+<meta name="twitter:title" content="JobShout — open-source agent orchestration platform">
+<meta name="twitter:description" content="Specialist AI agents do real work in your real tools and stop for your approval before anything is sent, spent or deleted.">
 <meta name="twitter:image" content="https://jobshout.co.uk/og-image.png">
-<meta name="twitter:image:alt" content="JobShout — open-source AI agents that do the job, and stop for your approval.">
+<meta name="twitter:image:alt" content="JobShout — open-source agent orchestration platform. AI agents that stop for your approval.">
 <meta name="theme-color" content="#f6f4ee">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<!-- Fonts are self-hosted: @font-face rules at the top of app.css. -->
+<!-- Before first paint, so a dismissed beta bar never flashes or shifts the page. -->
+<script>try{if(localStorage.getItem("jobshout.landing.beta-dismissed"))document.documentElement.classList.add("beta-off")}catch(e){}</script>
 <link rel="stylesheet" href="/landing/scrollcraft.css">
 <link rel="stylesheet" href="/landing/app.css">
 <noscript><style>
@@ -48,6 +48,9 @@
   <span class="beta-bar__pill">Beta</span>
   <span class="beta-bar__long"><span aria-hidden="true">🏗️</span> Mind the scaffolding — JobShout is still being tested and launches soon. Follow along at <a class="beta-bar__link" href="https://www.jobshout.com">JobShout.com</a>.</span>
   <span class="beta-bar__short">Still being tested — launching soon.</span>
+  <button class="beta-bar__close" type="button" aria-label="Dismiss beta notice" data-js-beta-close>
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
 </aside>
 
 <header class="bar">
@@ -55,7 +58,7 @@
     <img src="/brand/logo-glyph-small.svg" width="24" height="24" alt="">
     <span>JobShout</span>
   </a>
-  <nav class="bar__sections" aria-label="Sections">
+  <nav class="bar__sections" id="bar-sections" aria-label="Sections">
     <a class="bar__link" href="#what">What it is</a>
     <a class="bar__link" href="#how">How it works</a>
     <a class="bar__link" href="#jobs">Agents</a>
@@ -66,6 +69,9 @@
   <nav class="bar__nav" aria-label="Account">
     <a class="bar__link" href="/login" data-js-signin>Sign in</a>
     <a class="btn btn--pill" href="/signup" data-js-cta>Shout a job</a>
+    <button class="bar__menu" type="button" aria-label="Sections menu" aria-expanded="false" aria-controls="bar-sections" data-js-menu>
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
   </nav>
 </header>
 
@@ -76,16 +82,16 @@
     <div class="sc-wrap hero__in" data-sc-in data-sc-stagger="80">
       <p class="eyebrow">AI teammates that finish the work</p>
       <h1 class="hero__title">Meet JobShout</h1>
-      <p class="hero__lede">Open-source AI agents that do real work in your real tools. Describe a job in plain English — the agent plans it, runs every step in the open, and stops for your approval before anything is sent, spent or deleted.</p>
+      <p class="hero__lede">An open-source agent orchestration platform: specialist AI agents do real work in your real tools, and stop for your approval before anything is sent, spent or deleted.</p>
       <p class="hero__cta">
         <a class="btn btn--pill btn--lg" href="/signup">Shout a job</a>
         <a class="btn btn--ghost btn--lg" href="#how">See how it works</a>
       </p>
       <ul class="proof" aria-label="At a glance">
-        <li><strong>Open source</strong><span>self-host it or use it managed</span></li>
-        <li><strong>Every step</strong><span>streamed and logged</span></li>
+        <li><strong>Every step</strong><span>logged and auditable</span></li>
         <li><strong>Approval gates</strong><span>on irreversible steps</span></li>
         <li><strong>Your models</strong><span>hosted or fully local</span></li>
+        <li><strong>Self-host</strong><span>or use it managed</span></li>
       </ul>
     </div>
   </section>
@@ -97,6 +103,7 @@
         <p class="kicker">What it is</p>
         <h2 class="h-display" id="what-title">Agents that finish work, not chats that describe it</h2>
         <p class="p-soft sec__lede">Most AI tools give you text back. JobShout gives you a completed job: a reply drafted in your mailbox, a pull request reviewed, a security report with reproduction steps, a researched brief with citations you can open. The agent does the work; you decide what ships.</p>
+        <p class="p-soft sec__lede">Describe a job in plain English and the agent plans it, signs into your tools and runs every step in the open. Schedule specialist agents and tasks in a few clicks, then watch them work. Self-host it, or run it as a managed service.</p>
       </div>
 
       <div class="split" data-sc-in>
@@ -615,6 +622,13 @@
           <a href="#control">Control</a>
           <a href="#platform">Platform</a>
           <a href="#faq">FAQ</a>
+        </nav>
+        <!-- Verified public URLs only. Privacy, Terms and a contact address do
+             not exist yet; add them here once they are published. -->
+        <nav class="foot__nav foot__nav--project" aria-label="Project">
+          <a href="https://github.com/bwalia/jobshout">GitHub</a>
+          <a href="https://github.com/bwalia/jobshout#readme">Docs</a>
+          <a href="https://github.com/bwalia/jobshout/issues">Issues</a>
         </nav>
         <p class="foot__legal">
           <span>© 2026 JobShout</span>

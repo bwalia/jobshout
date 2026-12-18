@@ -1,11 +1,10 @@
 <!doctype html>
 <!-- Source for public/og-image.png (1200x630 social preview). Regenerate with
      `node scripts/og-image/render.mjs` — see the header of render.mjs. It reuses
-     the landing page's own tokens and fonts so the card matches the page. -->
+     the landing page's own tokens and self-hosted fonts so the card matches the page. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600&family=Poppins:wght@400;500;600&family=JetBrains+Mono:wght@500&display=block">
 <link rel="stylesheet" href="/landing/scrollcraft.css">
 <link rel="stylesheet" href="/landing/app.css">
 <style>
@@ -15,7 +14,7 @@
         display: grid; grid-template-columns: 1fr 380px; grid-template-rows: auto 1fr; column-gap: 56px; align-items: center; }
   .brand { grid-column: 1 / -1; align-self: start; display: flex; align-items: center; gap: 14px;
            font-weight: 600; font-size: 26px; letter-spacing: -0.01em; }
-  .eyebrow { font-family: "JetBrains Mono", monospace; font-size: 16px; letter-spacing: 0.16em;
+  .eyebrow { font-family: "JetBrains Mono", monospace; font-weight: 400; font-size: 16px; letter-spacing: 0.16em;
              text-transform: uppercase; color: var(--sc-ink-soft); margin: 0 0 18px; }
   h1 { font-family: "Unbounded", sans-serif; font-weight: 600; font-size: 64px; line-height: 1.02;
        letter-spacing: -0.03em; margin: 0; }
@@ -41,7 +40,7 @@
   <div class="og">
     <div class="brand"><img src="/brand/logo-glyph.svg" width="40" height="40" alt="">JobShout</div>
     <div>
-      <p class="eyebrow">Open-source AI agents</p>
+      <p class="eyebrow">Open-source agent orchestration</p>
       <h1>Agents that do the job.</h1>
       <p class="lede">Describe it in plain English. A specialist agent runs it in your real tools, and stops for your approval before anything is sent, spent or deleted.</p>
     </div>

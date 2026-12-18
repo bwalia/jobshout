@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
+import { chatDraft } from "@/lib/ask-ai";
 import {
   AuthErrorBox,
   AuthSpinner,
@@ -55,6 +56,10 @@ export default function LoginPage() {
     const params = new URLSearchParams(window.location.search);
     const fromProvider = signInErrorMessage(params.get("error"), params.get("provider"));
     if (fromProvider) setError(fromProvider);
+    // A brief typed on the landing page before "Sign in": Chat restores it
+    // into the composer after login (sessionStorage survives the OAuth round trip).
+    const brief = params.get("brief")?.trim();
+    if (brief) chatDraft.set(brief.slice(0, 280));
   }, []);
 
   function fail(message: string, field: BadField) {

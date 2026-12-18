@@ -16,16 +16,21 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const origin = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
 const out = path.resolve(here, "../../public/og-image.png");
 
-const html = (await readFile(path.join(here, "og-image.html"), "utf8")).replace(
-  "<head>",
-  `<head><base href="${origin}/">`
-);
+const html = await readFile(path.join(here, "og-image.html"), "utf8");
 const browser = await chromium.launch(
   process.env.PW_EXE ? { executablePath: process.env.PW_EXE } : {}
 );
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-await page.setContent(html, { waitUntil: "networkidle" });
+// Serve the template from the same origin as the page assets: the fonts are
+// self-hosted, and a template on about:blank would fetch them cross-origin.
+const templateUrl = `${origin}/__og-image-template.html`;
+await page.route(templateUrl, (route) => route.fulfill({ body: html, contentType: "text/html" }));
+await page.goto(templateUrl, { waitUntil: "networkidle" });
 await page.evaluate(() => document.fonts.ready);
+const families = await page.evaluate(() =>
+  [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family} ${f.weight}`)
+);
+if (!families.some((f) => f.includes("Unbounded"))) throw new Error(`fonts did not load: ${families}`);
 await page.screenshot({ path: out, type: "png" });
 await browser.close();
 console.log(`wrote ${out}`);

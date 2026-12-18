@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
+import { chatDraft } from "@/lib/ask-ai";
 import {
   AuthErrorBox,
   AuthSpinner,
@@ -36,6 +37,11 @@ export default function SignupPage() {
     const params = new URLSearchParams(window.location.search);
     const fromProvider = signInErrorMessage(params.get("error"), params.get("provider"));
     if (fromProvider) setError(fromProvider);
+    // The landing page's "Shout a job" box sends ?brief=…. Keep it as the chat
+    // draft (sessionStorage, so it also survives the OAuth round trip):
+    // Chat puts it back in the composer after sign-up instead of losing it.
+    const brief = params.get("brief")?.trim();
+    if (brief) chatDraft.set(brief.slice(0, 280));
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {

@@ -81,7 +81,7 @@ test("hero copy, proof strip and model list are current", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Meet JobShout" })).toBeVisible();
   const proof = page.getByRole("list", { name: "At a glance" });
-  await expect(proof).toContainText("Open source");
+  await expect(proof).toContainText("Self-host");
   await expect(proof).not.toContainText("specialists built in");
   await expect(page.locator("#faq")).toContainText("Google Gemini");
   await expect(page.locator("#platform")).toContainText("Google Gemini");
@@ -96,7 +96,7 @@ test("social preview and canonical tags are absolute and resolve", async ({ page
   expect(await meta('meta[name="twitter:card"]')).toBe("summary_large_image");
   // The headline and the search snippet tell the same story.
   expect(await meta('meta[name="description"]')).toContain("open-source");
-  await expect(page).toHaveTitle(/open-source AI agents/);
+  await expect(page).toHaveTitle(/open-source agent orchestration platform/);
 
   const img = await request.get("/og-image.png");
   expect(img.status()).toBe(200);
@@ -126,4 +126,41 @@ test("robots and sitemap: other rings are kept out of search", async ({ request 
   expect(robots).not.toContain("Sitemap:");
   const xml = await (await request.get("/sitemap.xml", { headers })).text();
   expect(xml).not.toContain("<loc>");
+});
+
+test.describe("header on a phone", () => {
+  test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+
+  test("keeps Sign in and opens a sections menu", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("[data-js-signin]")).toBeVisible();
+    const menu = page.getByRole("button", { name: "Sections menu" });
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    const sections = page.getByRole("navigation", { name: "Sections" });
+    await sections.getByRole("link", { name: "Agents" }).click();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    // The closed menu is display:none, so check the link itself, not its role.
+    await expect(page.locator('.bar__sections a[href="#jobs"]')).toHaveAttribute("aria-current", "location");
+  });
+
+  test("a dismissed beta notice stays dismissed", async ({ page }) => {
+    await page.goto("/");
+    const notice = page.getByRole("complementary", { name: "Beta notice" });
+    await page.getByRole("button", { name: "Dismiss beta notice" }).click();
+    await expect(notice).toBeHidden();
+    await page.reload();
+    await expect(notice).toBeHidden();
+    // The header moves up into the space the notice left.
+    expect((await page.locator(".bar").boundingBox())!.y).toBe(0);
+  });
+
+  test("a typed brief goes along to Sign in", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("#brief").fill("Watch pricing pages");
+    const signin = page.locator(".shout__alt a");
+    await signin.click();
+    await expect(page).toHaveURL(/\/login\?brief=Watch%20pricing%20pages/);
+  });
 });
