@@ -43,6 +43,7 @@ One Article Writer pipeline serves every website. A new site or style is a
    | Categories | `writer_categories` | Market insights |
    | Tags | `writer_tags` | UK property, Gulf investors |
    | Store images on the website | `writer_cms_images` | `true` |
+   | Publish live, not as drafts | `writer_publish_live` | `true` |
    | Add a calculator when it helps | `writer_interactive` | `true` |
 
    The model is the agent's own model (Models tab), as before.
@@ -58,6 +59,11 @@ One Article Writer pipeline serves every website. A new site or style is a
      Publish before any draft is filed, and the error lists the ones it has.
    - **Tags** replace the default tags (who the piece was written for, and
      its industry). Public sites show tags to readers.
+   - **Publish live** files this writer's posts as published, with their
+     calculators and forms, instead of as drafts. With a daily schedule set to
+     file the drafts (`auto_publish`), an article reaches readers every day
+     with nobody pressing Publish. It is off unless set; set content rules
+     first. Resend still keeps the status of a post that already exists.
    - **Store images on the website** copies the cover, the article's own
      images and its diagrams to the website's OpsAPI media library
      (`POST /api/v2/cms/media`, needs `cms:update`) and points the post at

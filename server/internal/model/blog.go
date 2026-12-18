@@ -522,7 +522,9 @@ type GenerateBlogRequest struct {
 	// 2am. It creates drafts and review items, exactly as the manual actions
 	// do — nothing goes live without a human approving it in the CMS or the
 	// Insights review queue — so the worst case is a draft somebody deletes
-	// rather than a bad article published to readers.
+	// rather than a bad article published to readers. The one exception is a
+	// writer set to publish live (writer_publish_live), which a website opts
+	// into on purpose: its CMS posts are filed as published.
 	AutoPublish bool `json:"auto_publish,omitempty"`
 	// Audience is the run's default audience.Profile key — who every brief in
 	// this request is written for unless the brief names its own reader.

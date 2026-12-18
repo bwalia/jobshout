@@ -488,10 +488,10 @@ func (r *Runner) Generate(ctx context.Context, req GenerateRequest, progress Pro
 	return articles, err
 }
 
-// Publish creates one CMS draft per article.
-//
-// Posts go in as drafts without exception: this pipeline decides what gets
-// written, not what a public site shows.
+// Publish creates one CMS post per article: a draft, unless the writer is set
+// to publish live (model.PostSettings.Live), which a website opts into on
+// purpose. Without it this pipeline decides what gets written, not what a
+// public site shows.
 //
 // A failure part-way leaves the earlier drafts in place, and returns them in
 // the result alongside the error. They are drafts, so
@@ -628,8 +628,11 @@ func (r *Runner) buildPost(
 		Slug:        a.Slug,
 		Excerpt:     a.Excerpt,
 		ContentHTML: body,
-		Status:      opsapi.StatusDraft,
-		AuthorName:  r.postAuthor(post),
+		Status:      postStatus(post),
+		// A live post takes its calculators and forms live with it, or it
+		// would go out with blocks that render nothing.
+		PublishEmbeds: post.Live,
+		AuthorName:    r.postAuthor(post),
 		// Cover → opsapi Featured image: absolute, and verified to exist.
 		FeaturedImageURL: featured,
 		// Tags say who the piece was written for, so an editor opening the
@@ -644,6 +647,15 @@ func (r *Runner) buildPost(
 		// to, so the excerpt serves both without a second derivation.
 		SEODescription: a.Excerpt,
 	}, nil
+}
+
+// postStatus is the status a new post is filed with: published for a writer
+// set to publish live, otherwise a draft for a person to publish.
+func postStatus(post model.PostSettings) string {
+	if post.Live {
+		return opsapi.StatusPublished
+	}
+	return opsapi.StatusDraft
 }
 
 // CMSPostUpdater rewrites an existing post in place. The opsapi client
