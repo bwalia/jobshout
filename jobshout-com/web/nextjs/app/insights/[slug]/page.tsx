@@ -3,14 +3,17 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JobCard } from "@/components/JobCard";
 import { ArrowLeftIcon, ArrowUpRightIcon, PenIcon } from "@/components/icons";
-import { InsightCover, InsightRow, KindBadge } from "@/components/insights/InsightCard";
+import { InsightCover, KindBadge } from "@/components/insights/InsightCard";
 import { MediaPlayer, Transcript } from "@/components/insights/MediaPlayer";
 import { NewsletterSignup } from "@/components/insights/NewsletterSignup";
 import { ReviewActions } from "@/components/insights/ReviewActions";
 import { ShareLinks } from "@/components/insights/ShareLinks";
+import { BlogSidebar } from "@/components/insights/sidebar/BlogSidebar";
+import { MobileTableOfContents } from "@/components/insights/sidebar/TableOfContents";
 import { CreatorLink } from "@/components/members/MemberCard";
 import { Badge, buttonClass } from "@/components/ui";
 import { listJobs, type Job } from "@/lib/api";
+import { extractToc, relatedPosts, relatedSitePages } from "@/lib/blog-archive";
 import { jobCategory } from "@/lib/format";
 import {
   STATUS_LABELS,
@@ -18,10 +21,11 @@ import {
   formatDate,
   getInsight,
   isEditor,
-  relatedInsights,
   siteUrl,
   type Insight,
 } from "@/lib/insights";
+import { loadArchiveIndex } from "@/lib/insights-archive";
+import { INSIGHT_SITE_PAGES } from "@/lib/insights-site-pages";
 import { OPSAPI_ID_PREFIX, getOpsapiPost } from "@/lib/opsapi";
 import { currentViewer } from "@/lib/session";
 
@@ -127,9 +131,9 @@ export default async function InsightPage({ params }: Params) {
   // OpsAPI posts are edited in OpsAPI, so none of the review/edit UI applies.
   const external = item.id.startsWith(OPSAPI_ID_PREFIX);
 
-  const [editor, related, jobs] = await Promise.all([
+  const [editor, archive, jobs] = await Promise.all([
     external ? Promise.resolve(false) : isEditor(viewer),
-    item.status === "published" && !external ? relatedInsights(item.slug) : Promise.resolve([]),
+    loadArchiveIndex(),
     listJobs(30).catch(() => [] as Job[]),
   ]);
   const owner = Boolean(viewer && item.author_email?.toLowerCase() === viewer.email.toLowerCase());
@@ -137,6 +141,15 @@ export default async function InsightPage({ params }: Params) {
   const url = `${siteUrl()}/insights/${item.slug}`;
   const media = item.kind === "podcast" || item.kind === "video";
   const roles = pickJobs(jobs);
+  // Heading ids are added here, on the server, so the TOC anchors work without JS.
+  const { html: bodyHtml, toc } = extractToc(item.body_html);
+  const related = relatedPosts(item, archive.posts, 5);
+  const sitePages = relatedSitePages(item, INSIGHT_SITE_PAGES, 3);
+  const published = item.published_at ? new Date(item.published_at) : null;
+  const articleMonth =
+    published && !Number.isNaN(published.getTime())
+      ? { year: published.getUTCFullYear(), month: published.getUTCMonth() + 1 }
+      : {};
 
   return (
     <article className="mx-auto max-w-board px-5 pb-8 pt-8 sm:px-8 sm:pt-12">
@@ -232,11 +245,15 @@ export default async function InsightPage({ params }: Params) {
           </div>
 
           <div className="max-w-prose">
-            {item.body_html ? (
+            <div className="lg:hidden">
+              <MobileTableOfContents toc={toc} />
+            </div>
+            {bodyHtml ? (
               <div
                 className="insight-prose mt-8"
-                // Sanitised by the API (ammonia) when saved, or by lib/opsapi.ts for OpsAPI posts.
-                dangerouslySetInnerHTML={{ __html: item.body_html }}
+                // Sanitised by the API (ammonia) when saved, or by lib/opsapi.ts for OpsAPI posts;
+                // extractToc only adds slug ids to h2/h3.
+                dangerouslySetInnerHTML={{ __html: bodyHtml }}
               />
             ) : null}
 
@@ -259,21 +276,17 @@ export default async function InsightPage({ params }: Params) {
           </div>
         </div>
 
-        <aside className="space-y-8 lg:sticky lg:top-24 lg:self-start">
-          {related.length ? (
-            <section aria-labelledby="related-heading">
-              <h2 id="related-heading" className="text-xs font-semibold uppercase tracking-[0.16em] text-mute">
-                Related insights
-              </h2>
-              <div className="mt-2 divide-y divide-line">
-                {related.map((r) => (
-                  <InsightRow key={r.id} item={r} />
-                ))}
-              </div>
-            </section>
-          ) : null}
+        <BlogSidebar
+          posts={archive.posts}
+          toc={toc}
+          related={related}
+          sitePages={sitePages}
+          active={articleMonth}
+          expandYear={"year" in articleMonth ? articleMonth.year : undefined}
+          current="true"
+        >
           <NewsletterSignup compact />
-        </aside>
+        </BlogSidebar>
       </div>
 
       {roles.length ? (

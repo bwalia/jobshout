@@ -103,6 +103,12 @@ type BlogRepository interface {
 	// profile. Two schedules writing for different readers are meant to cover
 	// the same subject; without this they lock each other out for a fortnight.
 	RecentTopics(ctx context.Context, orgID uuid.UUID, since time.Time, audience string) ([]string, error)
+	// WriterTopics lists what one writer agent has covered since the given
+	// time: the topics its runs chose and the titles its articles went out
+	// under, most recent first, at most limit. A writer set up for one website
+	// and run daily covers a handful of focus areas, so the org's fortnight
+	// is not enough to stop it repeating itself on that site.
+	WriterTopics(ctx context.Context, orgID, agentID uuid.UUID, since time.Time, limit int) ([]string, error)
 	// TouchHeartbeat records that this process is still writing the run, so the
 	// orphan reconciler does not fail a healthy long LLM call.
 	//
@@ -728,6 +734,47 @@ func (r *blogRepository) RecentTopics(ctx context.Context, orgID uuid.UUID, sinc
 		topics = append(topics, topic)
 	}
 	return topics, rows.Err()
+}
+
+func (r *blogRepository) WriterTopics(ctx context.Context, orgID, agentID uuid.UUID, since time.Time, limit int) ([]string, error) {
+	// Failed runs are left out for the reason RecentTopics gives: their
+	// subject was never delivered. Titles are included because the title is
+	// what a reader of the site saw, and it often differs from the topic.
+	const sql = `
+		SELECT subject FROM (
+		    SELECT DISTINCT ON (lower(subject)) subject, created_at FROM (
+		        SELECT b->>'topic' AS subject, r.created_at
+		        FROM blog_runs r, jsonb_array_elements(r.briefs) b
+		        WHERE r.org_id = $1 AND r.agent_id = $2
+		          AND r.created_at >= $3 AND r.status <> 'failed'
+
+		        UNION ALL
+
+		        SELECT a.title AS subject, a.created_at
+		        FROM blog_articles a JOIN blog_runs r ON r.id = a.run_id
+		        WHERE r.org_id = $1 AND r.agent_id = $2 AND a.created_at >= $3
+		    ) s
+		    WHERE COALESCE(subject, '') <> ''
+		    ORDER BY lower(subject), created_at DESC
+		) t
+		ORDER BY created_at DESC
+		LIMIT $4`
+
+	rows, err := r.pool.Query(ctx, sql, orgID, agentID, since, limit)
+	if err != nil {
+		return nil, fmt.Errorf("blog_repo: writer topics: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]string, 0)
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, fmt.Errorf("blog_repo: scan writer topic: %w", err)
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }
 
 func (r *blogRepository) TouchHeartbeat(ctx context.Context, runID uuid.UUID, attempt int) (bool, error) {

@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   authErrorMessage,
-  googleAuthErrorMessage,
+  signInErrorMessage,
   registerUser,
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
-import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
+import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
 import { chatDraft } from "@/lib/ask-ai";
 import {
   AuthErrorBox,
@@ -35,10 +35,10 @@ export default function SignupPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const fromGoogle = googleAuthErrorMessage(params.get("error"));
-    if (fromGoogle) setError(fromGoogle);
+    const fromProvider = signInErrorMessage(params.get("error"), params.get("provider"));
+    if (fromProvider) setError(fromProvider);
     // The landing page's "Shout a job" box sends ?brief=…. Keep it as the chat
-    // draft (sessionStorage, so it also survives the Google OAuth round trip):
+    // draft (sessionStorage, so it also survives the OAuth round trip):
     // Chat puts it back in the composer after sign-up instead of losing it.
     const brief = params.get("brief")?.trim();
     if (brief) chatDraft.set(brief.slice(0, 280));
@@ -162,7 +162,7 @@ export default function SignupPage() {
         </button>
       </form>
 
-      <GoogleContinueButton intent="signup" orgName={orgName} />
+      <SocialSignInButtons intent="signup" orgName={orgName} />
 
       <p className="text-center text-sm text-[#5b6475]">
         Already have an account?{" "}

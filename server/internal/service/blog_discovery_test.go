@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +24,10 @@ type discoveryRepo struct {
 	// reader it was scoped to.
 	since    time.Time
 	audience string
-	steps    []model.BlogStep
+	// writer is what WriterTopics answers, and writerAgent who it was asked about.
+	writer      []string
+	writerAgent uuid.UUID
+	steps       []model.BlogStep
 	// briefs records what UpdateBriefs was asked to persist.
 	briefs        []model.BlogBrief
 	briefsWritten bool
@@ -41,6 +45,11 @@ func (r *discoveryRepo) RecentTopics(_ context.Context, _ uuid.UUID, since time.
 	r.since = since
 	r.audience = audience
 	return r.recent, r.recentErr
+}
+
+func (r *discoveryRepo) WriterTopics(_ context.Context, _, agentID uuid.UUID, _ time.Time, _ int) ([]string, error) {
+	r.writerAgent = agentID
+	return r.writer, nil
 }
 
 func (r *discoveryRepo) UpdateSteps(_ context.Context, _ uuid.UUID, _ int, steps []model.BlogStep) error {
@@ -291,5 +300,44 @@ func TestDiscoverBriefs_PassesTheReaderToDiscovery(t *testing.T) {
 	}
 	if got[0].Audience != "business" || got[0].Industry != "NHS trusts" {
 		t.Errorf("discovered brief did not inherit the reader: %+v", got[0])
+	}
+}
+
+// A website's writer avoids its own past subjects as well as the org's
+// fortnight, each subject once.
+func TestDiscoverBriefs_WriterAvoidsItsOwnHistory(t *testing.T) {
+	agent := uuid.New()
+	repo := &discoveryRepo{
+		recent: []string{"Postgres tuning"},
+		writer: []string{"postgres tuning", "Stamp duty for non-UK residents", " "},
+	}
+	rs := &discoveryResearch{topics: []research.Topic{{Topic: "Something new"}}}
+	svc, tracker := newDiscoverySvc(repo, rs)
+	run := &model.BlogRun{ID: uuid.New(), OrgID: uuid.New(), AgentID: &agent}
+
+	if _, err := svc.discoverBriefs(context.Background(), run,
+		model.GenerateBlogRequest{Trending: true}, tracker); err != nil {
+		t.Fatalf("discoverBriefs: %v", err)
+	}
+	if repo.writerAgent != agent {
+		t.Errorf("asked for the history of %v, want %v", repo.writerAgent, agent)
+	}
+	want := []string{"Postgres tuning", "Stamp duty for non-UK residents"}
+	if strings.Join(rs.got.Avoid, "|") != strings.Join(want, "|") {
+		t.Errorf("avoid = %q, want %q", rs.got.Avoid, want)
+	}
+}
+
+// A run with no writer agent asks for no writer history.
+func TestDiscoverBriefs_NoAgentNoWriterHistory(t *testing.T) {
+	repo := &discoveryRepo{writer: []string{"should not appear"}}
+	rs := &discoveryResearch{topics: []research.Topic{{Topic: "Something new"}}}
+	svc, tracker := newDiscoverySvc(repo, rs)
+	if _, err := svc.discoverBriefs(context.Background(), &model.BlogRun{ID: uuid.New(), OrgID: uuid.New()},
+		model.GenerateBlogRequest{Trending: true}, tracker); err != nil {
+		t.Fatalf("discoverBriefs: %v", err)
+	}
+	if len(rs.got.Avoid) != 0 {
+		t.Errorf("avoid = %q, want none", rs.got.Avoid)
 	}
 }

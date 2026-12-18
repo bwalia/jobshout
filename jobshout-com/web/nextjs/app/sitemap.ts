@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
+import { archiveHref, buildArchiveTree } from "@/lib/blog-archive";
 import { listInsights, siteUrl } from "@/lib/insights";
+import { loadArchiveIndex } from "@/lib/insights-archive";
 import { CROSS_INDUSTRY, entryHref, industryHref, listApps, listIndustries } from "@/lib/showcase";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +12,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     url: `${base}${p}`,
     changeFrequency: "daily",
   }));
+  // The Insights archive: the index, then every year and month that has posts.
+  const archive = await loadArchiveIndex()
+    .then(({ posts }) => {
+      const tree = buildArchiveTree(posts);
+      const hrefs = [archiveHref()];
+      for (const y of tree.years) {
+        hrefs.push(archiveHref({ year: y.year }));
+        for (const m of y.months) hrefs.push(archiveHref({ year: y.year, month: m.month }));
+      }
+      return hrefs.map((href) => ({ url: `${base}${href}`, changeFrequency: "weekly" as const }));
+    })
+    .catch(() => [] as MetadataRoute.Sitemap);
   try {
     const items = [];
     // 50 per page is the API ceiling; a few pages covers the archive for now.
@@ -35,6 +49,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .filter((n) => n.count > 0 && n.slug !== CROSS_INDUSTRY);
     return [
       ...fixed,
+      ...archive,
       ...sectors.map((n) => ({
         url: `${base}${industryHref(n.slug)}`,
         changeFrequency: "weekly" as const,
@@ -51,6 +66,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       })),
     ];
   } catch {
-    return fixed;
+    return [...fixed, ...archive];
   }
 }

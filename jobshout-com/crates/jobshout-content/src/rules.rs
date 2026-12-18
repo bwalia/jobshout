@@ -268,14 +268,31 @@ pub fn slugify(title: &str) -> String {
     }
 }
 
-/// First free slug: `base`, then `base-2`, `base-3`, …
+/// Slugs an item can never have: fixed routes under `/insights/` (web) and
+/// `/api/v1/insights/` (API) that would otherwise shadow it.
+pub const RESERVED_SLUGS: &[&str] = &[
+    "archive",
+    "new",
+    "mine",
+    "review",
+    "review-queue",
+    "topics",
+    "whoami",
+    "digests",
+    "preview",
+    "feed",
+];
+
+/// First free slug: `base`, then `base-2`, `base-3`, … Reserved route names
+/// count as taken.
 pub fn next_free_slug(base: &str, taken: &HashSet<String>) -> String {
-    if !taken.contains(base) {
+    let free = |s: &str| !taken.contains(s) && !RESERVED_SLUGS.contains(&s);
+    if free(base) {
         return base.to_string();
     }
     (2..)
         .map(|n| format!("{base}-{n}"))
-        .find(|s| !taken.contains(s))
+        .find(|s| free(s))
         .expect("unbounded range")
 }
 
@@ -573,6 +590,9 @@ pub(crate) mod tests {
         let taken: HashSet<String> = ["ai".to_string(), "ai-2".to_string()].into_iter().collect();
         assert_eq!(next_free_slug("ai", &taken), "ai-3");
         assert_eq!(next_free_slug("ml", &taken), "ml");
+        // Fixed routes (/insights/archive, /insights/new …) are never handed out.
+        assert_eq!(next_free_slug("archive", &taken), "archive-2");
+        assert_eq!(next_free_slug("new", &taken), "new-2");
     }
 
     #[test]

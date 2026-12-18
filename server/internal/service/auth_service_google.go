@@ -71,7 +71,7 @@ func (s *authService) CompleteGoogle(ctx context.Context, state, code string) (t
 	if err != nil {
 		return "", "login", false, err
 	}
-	if st == nil {
+	if st == nil || !isGoogleIntent(st.Intent) {
 		return "", "login", false, ErrInvalidGoogleState
 	}
 	intent, native = decodeGoogleIntent(st.Intent)
@@ -248,6 +248,17 @@ func normalizeGoogleIntent(intent string) string {
 }
 
 const nativeGoogleIntentPrefix = "native_"
+
+// isGoogleIntent reports whether an auth_oauth_states row was written by
+// StartGoogle, not by another flow sharing the table (Apple nonces, social
+// sign-in state).
+func isGoogleIntent(raw string) bool {
+	switch strings.TrimPrefix(strings.TrimSpace(raw), nativeGoogleIntentPrefix) {
+	case "login", "signup":
+		return true
+	}
+	return false
+}
 
 func encodeGoogleIntent(intent string, native bool) string {
 	base := normalizeGoogleIntent(intent)

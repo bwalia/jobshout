@@ -156,12 +156,45 @@ export async function getInsight(slug: string, viewer?: Viewer | null): Promise<
   return (await res.json()) as Insight;
 }
 
-export async function relatedInsights(slug: string): Promise<Insight[]> {
-  const res = await fetch(`${API_BASE}/api/v1/insights/${encodeURIComponent(slug)}/related`, {
-    next: { revalidate: 60, tags: ["insights"] },
+/** One published item in the archive index (GET /api/v1/insights/archive). */
+export interface InsightArchiveEntry {
+  kind: InsightKind;
+  slug: string;
+  title: string;
+  summary: string;
+  topics: InsightTopic[];
+  published_at: string;
+  updated_at: string;
+}
+
+/**
+ * Every published item with dates and topics, newest first. Falls back to
+ * paging the public list when the API predates the archive endpoint.
+ */
+export async function listArchive(): Promise<InsightArchiveEntry[]> {
+  const res = await fetch(`${API_BASE}/api/v1/insights/archive`, {
+    next: { revalidate: 30, tags: ["insights"] },
   });
-  if (!res.ok) return [];
-  return ((await res.json()) as { data: Insight[] }).data;
+  if (res.ok) return ((await res.json()) as { data: InsightArchiveEntry[] }).data;
+  if (res.status !== 404 && res.status !== 405) throw await failure(res, "Failed to load the archive");
+  const items: Insight[] = [];
+  // 50 per page is the list endpoint's ceiling.
+  for (let offset = 0; offset < 2000; offset += 50) {
+    const page = await listInsights({ limit: 50, offset });
+    items.push(...page.data);
+    if (items.length >= page.total || page.data.length === 0) break;
+  }
+  return items
+    .filter((i): i is Insight & { published_at: string } => Boolean(i.published_at))
+    .map(({ kind, slug, title, summary, topics, published_at, updated_at }) => ({
+      kind,
+      slug,
+      title,
+      summary,
+      topics,
+      published_at,
+      updated_at,
+    }));
 }
 
 export async function myInsights(viewer: Viewer): Promise<Insight[]> {

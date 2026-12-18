@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use chrono::{Duration, Utc};
 use jobshout_domain::{
-    DomainError, Insight, InsightId, InsightInput, InsightKind, InsightStatus, InsightTopic,
-    NewsletterDigest, NewsletterStatus,
+    DomainError, Insight, InsightArchiveEntry, InsightId, InsightInput, InsightKind, InsightStatus,
+    InsightTopic, NewsletterDigest, NewsletterStatus,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -125,6 +125,12 @@ impl InsightService {
         q.q = q.q.filter(|s| !s.trim().is_empty());
         let (items, total) = self.repo.list(&q).await?;
         Ok((items.into_iter().map(public).collect(), total))
+    }
+
+    /// The public archive index: every published item, newest first, with
+    /// dates and topics but no bodies — small enough to fetch whole.
+    pub async fn archive(&self) -> Result<Vec<InsightArchiveEntry>, DomainError> {
+        self.repo.archive().await
     }
 
     pub async fn get_by_slug(

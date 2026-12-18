@@ -6,11 +6,11 @@ import Link from "next/link";
 import axios from "axios";
 import {
   authErrorMessage,
-  googleAuthErrorMessage,
+  signInErrorMessage,
   loginUser,
 } from "@/lib/auth/auth";
 import { useAuthStore } from "@/lib/store/auth-store";
-import { GoogleContinueButton } from "@/components/auth/GoogleContinueButton";
+import { SocialSignInButtons } from "@/components/auth/SocialSignInButtons";
 import { chatDraft } from "@/lib/ask-ai";
 import {
   AuthErrorBox,
@@ -54,10 +54,10 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const fromGoogle = googleAuthErrorMessage(params.get("error"));
-    if (fromGoogle) setError(fromGoogle);
+    const fromProvider = signInErrorMessage(params.get("error"), params.get("provider"));
+    if (fromProvider) setError(fromProvider);
     // A brief typed on the landing page before "Sign in": Chat restores it
-    // into the composer after login (sessionStorage survives Google OAuth).
+    // into the composer after login (sessionStorage survives the OAuth round trip).
     const brief = params.get("brief")?.trim();
     if (brief) chatDraft.set(brief.slice(0, 280));
   }, []);
@@ -107,7 +107,7 @@ export default function LoginPage() {
         <p className="mt-1.5 text-[15px] text-[#5b6475]">Sign in to pick up where your team left off.</p>
       </div>
 
-      <GoogleContinueButton intent="login" divider="after" />
+      <SocialSignInButtons intent="login" divider="after" />
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="space-y-1.5">

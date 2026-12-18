@@ -109,6 +109,10 @@ data:
   JOBSHOUT_COM_SITE_URL: {{ .Values.insights.siteURL | default "" | quote }}
   # Public blog base for LinkedIn link cards on CMS-published articles.
   LINKEDIN_BLOG_SITE_URL: {{ .Values.linkedin.blogSiteURL | default "https://www.workstation.co.uk/en/docs/blogs" | quote }}
+  # "Continue with LinkedIn" (platform sign-in, not the Poster). Off unless
+  # linkedin.signIn; the callback must be registered on the LinkedIn app.
+  LINKEDIN_LOGIN_ENABLED: {{ .Values.linkedin.signIn | default false | quote }}
+  LINKEDIN_LOGIN_REDIRECT_URL: {{ printf "https://%s/api/v1/auth/linkedin/callback" (.Values.linkedin.signInCallbackHost | default .Values.host) | quote }}
   # Meta Lead Analyst — secrets (META_APP_* / META_TOKEN_KEY / verify token) come
   # from jobshout-meta via extraSecretRefs. Graph version is non-secret.
   META_GRAPH_VERSION: {{ .Values.meta.graphVersion | default "v26.0" | quote }}
@@ -173,6 +177,10 @@ data:
   # Sign in with Apple: the iOS bundle ids accepted as token audience. Not a
   # secret. Empty disables /auth/apple.
   APPLE_CLIENT_IDS: {{ join "," ((.Values.apple).clientIds | default list) | quote }}
+  # Web Sign in with Apple (Services ID; key material in jobshout-apple).
+  APPLE_WEB_SIGNIN_ENABLED: {{ (.Values.apple).webSignIn | default false | quote }}
+  APPLE_SERVICES_ID: {{ (.Values.apple).webServicesId | default "" | quote }}
+  APPLE_WEB_REDIRECT_URL: {{ printf "https://%s/api/v1/auth/apple/callback" .Values.host | quote }}
   MAIL_POLL_INTERVAL: {{ .Values.mail.pollInterval | default "5m" | quote }}
   MAIL_RECONCILE_INTERVAL: {{ .Values.mail.reconcileInterval | default "15s" | quote }}
   MAIL_MODEL: {{ .Values.ai.mailModel | default "" | quote }}

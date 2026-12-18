@@ -118,17 +118,19 @@ func TestDestinationPrecedenceAndRecorded(t *testing.T) {
 
 func TestWriterSettingsOfReadsPostSettingsAndRules(t *testing.T) {
 	ws := WriterSettingsOf(writerAgent(map[string]any{
-		EngineConfigWriterRules:      " Never promise a return. ",
-		EngineConfigWriterAuthor:     " Portfolio Lab ",
-		EngineConfigWriterCategories: []any{"Market insights", " "},
-		EngineConfigWriterTags:       "UK property, Gulf investors",
-		EngineConfigWriterCMSImages:  true,
+		EngineConfigWriterRules:       " Never promise a return. ",
+		EngineConfigWriterAuthor:      " Portfolio Lab ",
+		EngineConfigWriterCategories:  []any{"Market insights", " "},
+		EngineConfigWriterTags:        "UK property, Gulf investors",
+		EngineConfigWriterCMSImages:   true,
+		EngineConfigWriterPublishLive: "true",
 	}))
 	want := PostSettings{
 		Author:     "Portfolio Lab",
 		Categories: []string{"Market insights"},
 		Tags:       []string{"UK property", "Gulf investors"},
 		CMSImages:  true,
+		Live:       true,
 	}
 	if !reflect.DeepEqual(ws.Post, want) {
 		t.Errorf("post = %#v, want %#v", ws.Post, want)

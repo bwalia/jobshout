@@ -105,6 +105,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
   const [categories, setCategories] = useState("");
   const [tags, setTags] = useState("");
   const [cmsImages, setCmsImages] = useState(false);
+  const [publishLive, setPublishLive] = useState(false);
   const [sources, setSources] = useState("");
   const [blockMode, setBlockMode] = useState("off");
   const [blockKinds, setBlockKinds] = useState<string[]>([]);
@@ -129,6 +130,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
     setCategories(focusText(cfg[K.categories]));
     setTags(focusText(cfg[K.tags]));
     setCmsImages(cfg[K.cmsImages] === true || cfg[K.cmsImages] === "true");
+    setPublishLive(cfg[K.publishLive] === true || cfg[K.publishLive] === "true");
     setSources(strings(cfg[K.sources]).join("\n"));
     // A writer saved before writer_blocks has only "a calculator when it helps".
     const mode = str(cfg[K.blocks]);
@@ -165,6 +167,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
           [K.categories]: list(categories),
           [K.tags]: list(tags),
           [K.cmsImages]: cmsImages,
+          [K.publishLive]: publishLive,
           [K.sources]: list(sources, /\n/),
           [K.blocks]: blockMode,
           [K.interactive]: blockMode !== "off",
@@ -416,6 +419,21 @@ export function WriterSettings({ agentId }: { agentId: string }) {
                 <span className="block text-xs text-muted-foreground">
                   Copies the cover and diagrams to the website&apos;s media library, so the site does not load
                   them from JobShout.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 self-center text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={publishLive}
+                onChange={(e) => setPublishLive(e.target.checked)}
+                className="mt-1"
+              />
+              <span>
+                Publish live, not as drafts
+                <span className="block text-xs text-muted-foreground">
+                  Posts go straight to readers, with nobody pressing Publish in the CMS. Use with content rules
+                  and a schedule set to file the drafts.
                 </span>
               </span>
             </label>

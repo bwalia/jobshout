@@ -48,6 +48,11 @@ const (
 	// images in its body to the website's own image storage (OpsAPI
 	// /api/v2/cms/media), so the site does not load them from this ring.
 	EngineConfigWriterCMSImages = "writer_cms_images"
+	// EngineConfigWriterPublishLive, when true, files this writer's posts as
+	// published instead of as drafts, so a scheduled run puts its article in
+	// front of readers with nobody pressing Publish in the CMS. Off unless set:
+	// a writer has to be set up for it on purpose, one website at a time.
+	EngineConfigWriterPublishLive = "writer_publish_live"
 	// EngineConfigWriterInteractive is the first version of writer_blocks: true
 	// meant "add a calculator when it helps". A writer without writer_blocks
 	// still reads it that way.
@@ -145,6 +150,8 @@ type PostSettings struct {
 	Categories []string `json:"categories,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	CMSImages  bool     `json:"cms_images,omitempty"`
+	// Live files the post as published rather than as a draft.
+	Live bool `json:"live,omitempty"`
 }
 
 // WriterSettingsOf reads a writer agent's settings. A nil agent, or one never
@@ -179,6 +186,7 @@ func WriterSettingsOf(a *Agent) WriterSettings {
 			Categories: stringList(a.EngineConfig[EngineConfigWriterCategories]),
 			Tags:       stringList(a.EngineConfig[EngineConfigWriterTags]),
 			CMSImages:  boolSetting(a.EngineConfig[EngineConfigWriterCMSImages]),
+			Live:       boolSetting(a.EngineConfig[EngineConfigWriterPublishLive]),
 		},
 	}
 }
