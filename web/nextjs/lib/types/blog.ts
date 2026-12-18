@@ -394,6 +394,8 @@ export const WRITER_SETTING_KEYS = {
   categories: "writer_categories",
   tags: "writer_tags",
   cmsImages: "writer_cms_images",
+  /** Files posts as published instead of as drafts. */
+  publishLive: "writer_publish_live",
   /** The first version of `blocks`: true was "a calculator when it helps". Still written for older servers. */
   interactive: "writer_interactive",
   /** When the writer adds blocks of its own: "off", "helpful" or "always". */

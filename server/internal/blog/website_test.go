@@ -238,3 +238,32 @@ func TestUploadableURL_MermaidUploadsAsPNG(t *testing.T) {
 		t.Errorf("stored image changed: %q", uploadableURL(src))
 	}
 }
+
+// A writer set to publish live files published posts, with their embeds;
+// every other writer still files drafts.
+func TestPublishTo_LiveWriterPublishes(t *testing.T) {
+	for _, tc := range []struct {
+		live   bool
+		status string
+	}{{false, opsapi.StatusDraft}, {true, opsapi.StatusPublished}} {
+		cms := &websiteCMS{}
+		r := newTestRunner(nil)
+		cover, _ := r.covers.PutFile(context.Background(), uuid.Nil, []byte("png"), "png", "image/png")
+		res, err := r.PublishTo(context.Background(), uuid.Nil, cms, []GeneratedArticle{{
+			Topic: "t", Slug: "t", Title: "T", HTML: "<p>x</p>", Audience: "business", CoverImageURL: cover,
+		}}, model.PostSettings{Live: tc.live}, nil)
+		if err != nil {
+			t.Fatalf("live=%v: PublishTo: %v", tc.live, err)
+		}
+		got := cms.posts[0]
+		if got.Status != tc.status {
+			t.Errorf("live=%v: status = %q, want %q", tc.live, got.Status, tc.status)
+		}
+		if got.PublishEmbeds != tc.live {
+			t.Errorf("live=%v: publish_embeds = %v", tc.live, got.PublishEmbeds)
+		}
+		if res.Posts[0].Status != tc.status {
+			t.Errorf("live=%v: recorded status = %q, want %q", tc.live, res.Posts[0].Status, tc.status)
+		}
+	}
+}
