@@ -671,6 +671,12 @@ func main() {
 	} else {
 		logger.Info("web sign in with apple off (set APPLE_WEB_SIGNIN_ENABLED=true, APPLE_SERVICES_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY)")
 	}
+	if cfg := socialauth.LoadOpsAPIConfig(); cfg.Configured() {
+		mobileAuth.Social[socialauth.OpsAPI] = socialauth.NewOpsAPI(cfg, nil)
+		logger.Info("opsapi sign-in configured", zap.String("opsapi", cfg.URL), zap.String("frontend", cfg.FrontendURL))
+	} else {
+		logger.Info("opsapi sign-in off (set OPSAPI_LOGIN_URL; OpsAPI must trust FRONTEND_BASE_URL)")
+	}
 	authSvc := service.NewAuthService(userRepo, tokenRepo, orgRepo, agentRepo, rbacRepo, jwtSvc, googleID, googleCfg, mobileAuth, logger)
 	agentSvc := service.NewAgentService(agentRepo, logger)
 	agentPackStore := repository.NewAgentPackStore(pool)
@@ -1572,6 +1578,12 @@ func main() {
 		r.Get("/auth/apple/start", authHandler.SocialStart(socialauth.Apple))
 		r.Post("/auth/apple/callback", authHandler.SocialCallback(socialauth.Apple))
 		r.Post("/auth/apple/complete", authHandler.SocialComplete(socialauth.Apple))
+		// Login with OpsAPI. OpsAPI returns to the web's /auth/callback, which
+		// forwards here (next.config redirects).
+		r.Get("/auth/opsapi/status", authHandler.SocialStatus(socialauth.OpsAPI))
+		r.Get("/auth/opsapi/start", authHandler.SocialStart(socialauth.OpsAPI))
+		r.Get("/auth/opsapi/callback", authHandler.SocialCallback(socialauth.OpsAPI))
+		r.Post("/auth/opsapi/complete", authHandler.SocialComplete(socialauth.OpsAPI))
 		// Google redirects the browser here with ?code=&state= — no JWT.
 		r.Get("/mail/connection/oauth/callback", mailHandler.OAuthCallback)
 		// LinkedIn redirects the browser here with ?code=&state= — no JWT.

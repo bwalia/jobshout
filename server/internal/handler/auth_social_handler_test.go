@@ -286,3 +286,27 @@ func TestAppleFormPostCallback(t *testing.T) {
 		t.Fatalf("cancel redirect = %s", u)
 	}
 }
+
+// OpsAPI returns ?token= (or ?login_code=) with the state as ?redirect=; the
+// same browser binding applies.
+func TestSocialCallbackOpsAPIReadsTokenAndRedirect(t *testing.T) {
+	stub := &stubSocialAuth{completeIntent: "login", redirectURL: "https://app.example/api/v1/auth/opsapi/callback"}
+	h := NewAuthHandler(stub, "https://app.example")
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/opsapi/callback?token=a.b.c&redirect=st8", nil)
+	req.AddCookie(&http.Cookie{Name: "js_signin_state_opsapi", Value: "st8"})
+	rec, u := serve(h.SocialCallback("opsapi"), req)
+	if u.Path != "/auth/opsapi/callback" || stub.gotCallback != (socialauth.Callback{Code: "a.b.c", State: "st8"}) {
+		t.Fatalf("redirect = %s, callback = %+v", u, stub.gotCallback)
+	}
+	if cookieNamed(rec, "js_signin_ticket_opsapi") == nil {
+		t.Fatal("no ticket cookie")
+	}
+
+	stub = &stubSocialAuth{redirectURL: "https://app.example/api/v1/auth/opsapi/callback"}
+	h = NewAuthHandler(stub, "https://app.example")
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/opsapi/callback?token=a.b.c&redirect=attackers", nil)
+	req.AddCookie(&http.Cookie{Name: "js_signin_state_opsapi", Value: "st8"})
+	if _, u = serve(h.SocialCallback("opsapi"), req); stub.completed || u.Query().Get("error") != "invalid_state" {
+		t.Fatalf("another browser's OpsAPI return must be refused: completed=%v redirect=%s", stub.completed, u)
+	}
+}

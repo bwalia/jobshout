@@ -104,14 +104,15 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 }
 
 /** Redirect sign-in providers the web offers ("Continue with …"). */
-export type SignInProvider = "google" | "apple" | "linkedin";
+export type SignInProvider = "google" | "apple" | "linkedin" | "opsapi";
 
-export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ["google", "apple", "linkedin"];
+export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ["google", "apple", "linkedin", "opsapi"];
 
 const PROVIDER_LABELS: Record<SignInProvider, string> = {
   google: "Google",
   apple: "Apple",
   linkedin: "LinkedIn",
+  opsapi: "OpsAPI",
 };
 
 export function signInProviderLabel(provider: string | null | undefined): string {
@@ -136,9 +137,13 @@ export function signInErrorMessage(
     case "invalid_state":
       return `${label} sign-in expired. Try again.`;
     case "unverified_email":
-      return provider === "linkedin"
-        ? "LinkedIn didn't share a verified email address. Confirm your primary email on LinkedIn, or sign up with email."
-        : `That ${label} account's email is not verified.`;
+      if (provider === "linkedin") {
+        return "LinkedIn didn't share a verified email address. Confirm your primary email on LinkedIn, or sign up with email.";
+      }
+      if (provider === "opsapi") {
+        return "OpsAPI hasn't confirmed that email address yet. Sign in to OpsAPI with your email and password, enter the code it emails you, then try again.";
+      }
+      return `That ${label} account's email is not verified.`;
     case "missing_code":
       return `${label} sign-in did not complete. Try again.`;
     default:
@@ -189,7 +194,7 @@ export function signInStartHref(
 
 /** Which "Continue with …" buttons this server can complete. */
 export async function fetchSignInProviders(): Promise<Record<SignInProvider, boolean>> {
-  const off: Record<SignInProvider, boolean> = { google: false, apple: false, linkedin: false };
+  const off: Record<SignInProvider, boolean> = { google: false, apple: false, linkedin: false, opsapi: false };
   try {
     // Plain axios: a stale Bearer on apiClient must not 401-refresh this public probe.
     const { data } = await axios.get<Partial<Record<SignInProvider, boolean>>>(
@@ -199,6 +204,7 @@ export async function fetchSignInProviders(): Promise<Record<SignInProvider, boo
       google: Boolean(data.google),
       apple: Boolean(data.apple),
       linkedin: Boolean(data.linkedin),
+      opsapi: Boolean(data.opsapi),
     };
   } catch {
     // An API from before /auth/providers still answers the Google probe.
@@ -222,7 +228,7 @@ export async function fetchGoogleAuthEnabled(): Promise<boolean> {
  * callback's origin instead of ?ticket= (the API binds the sign-in to this
  * browser). Google still uses the URL ticket.
  */
-export const COOKIE_TICKET_PROVIDERS: readonly SignInProvider[] = ["apple", "linkedin"];
+export const COOKIE_TICKET_PROVIDERS: readonly SignInProvider[] = ["apple", "linkedin", "opsapi"];
 
 const inFlightSignIns = new Map<string, Promise<AuthResponse>>();
 

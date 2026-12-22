@@ -54,10 +54,30 @@ function AppleMark() {
   );
 }
 
+// OpsAPI's own mark (opsapi-dashboard/public/opsapi-logo.svg in bwalia/opsapi).
+function OpsAPIMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 48 48" fill="none" className="h-5 w-5">
+      <defs>
+        <linearGradient id="opsapi-mark" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#ff3d74" />
+          <stop offset="1" stopColor="#c20035" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="42" height="42" rx="12.5" fill="url(#opsapi-mark)" />
+      <circle cx="24" cy="24" r="10.5" stroke="#fff" strokeWidth="3" strokeOpacity="0.95" />
+      <circle cx="24" cy="24" r="3.4" fill="#fff" />
+      <circle cx="31.4" cy="16.6" r="4" fill="#fff" />
+      <circle cx="31.4" cy="16.6" r="1.7" fill="url(#opsapi-mark)" />
+    </svg>
+  );
+}
+
 const MARKS: Record<SignInProvider, () => React.JSX.Element> = {
   google: GoogleMark,
   apple: AppleMark,
   linkedin: LinkedInMark,
+  opsapi: OpsAPIMark,
 };
 
 function OrDivider({ label }: { label: string }) {
