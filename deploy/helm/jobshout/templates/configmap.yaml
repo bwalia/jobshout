@@ -181,6 +181,8 @@ data:
   APPLE_WEB_SIGNIN_ENABLED: {{ (.Values.apple).webSignIn | default false | quote }}
   APPLE_SERVICES_ID: {{ (.Values.apple).webServicesId | default "" | quote }}
   APPLE_WEB_REDIRECT_URL: {{ printf "https://%s/api/v1/auth/apple/callback" .Values.host | quote }}
+  # "Continue with OpsAPI" (values: opsapiLogin). Empty = off.
+  OPSAPI_LOGIN_URL: {{ (.Values.opsapiLogin).url | default "" | quote }}
   MAIL_POLL_INTERVAL: {{ .Values.mail.pollInterval | default "5m" | quote }}
   MAIL_RECONCILE_INTERVAL: {{ .Values.mail.reconcileInterval | default "15s" | quote }}
   MAIL_MODEL: {{ .Values.ai.mailModel | default "" | quote }}

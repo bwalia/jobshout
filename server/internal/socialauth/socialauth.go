@@ -13,6 +13,7 @@ package socialauth
 
 import (
 	"context"
+	"net/url"
 )
 
 // Provider names. They key routes (/auth/<name>/…), user_identities.provider
@@ -22,17 +23,32 @@ const (
 	// Apple shares the "apple" identity key with native Sign in with Apple
 	// (the subject is per developer team), so web and iOS reach one account.
 	Apple = "apple"
+	// OpsAPI is "Login with OpsAPI" (opsapi.go). Not OAuth, same flow here.
+	OpsAPI = "opsapi"
 )
 
 // Supported lists every provider the server has code for, configured or not.
 // Each needs its four routes in cmd/server/main.go (status, start, callback,
 // complete), registered whether configured or not so an unconfigured one
 // answers "not_configured" rather than 404.
-var Supported = []string{LinkedIn, Apple}
+var Supported = []string{LinkedIn, Apple, OpsAPI}
 
 // UsesFormPost reports whether the provider returns to the callback with a
 // cross-site form POST (Apple), which SameSite=Lax cookies do not follow.
 func UsesFormPost(name string) bool { return name == Apple }
+
+// ReadCallback reads what the provider sent back: OAuth's code and state, or
+// OpsAPI's token (or login_code) with the state as redirect.
+func ReadCallback(name string, f url.Values) Callback {
+	if name == OpsAPI {
+		code := f.Get("token")
+		if code == "" {
+			code = f.Get("login_code")
+		}
+		return Callback{Code: code, State: f.Get("redirect")}
+	}
+	return Callback{Code: f.Get("code"), State: f.Get("state"), User: f.Get("user")}
+}
 
 // Profile is what a provider vouches for. Subject is the provider's stable id
 // for the person; the email may change under it.

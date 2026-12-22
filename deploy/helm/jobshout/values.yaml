@@ -434,6 +434,14 @@ apple:
   webSignIn: false
   webServicesId: ""
 
+# "Continue with OpsAPI" on /login and /signup: OpsAPI's hosted sign-in page.
+# Set url (that ring's OpsAPI) only once that OpsAPI trusts https://<host>
+# (its PASSWORD_RESET_ALLOWED_ORIGINS) and returns user.email_verified from
+# /auth/me (bwalia/opsapi, zzsec4): without it every sign-in is refused as
+# unverified.
+opsapiLogin:
+  url: ""
+
 reviewBot:
   enabled: false
   port: 8765

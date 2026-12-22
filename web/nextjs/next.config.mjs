@@ -51,6 +51,10 @@ const nextConfig = {
       // the canonical one so the two do not serve the same page. Exact match,
       // so /landing/app.css and friends still load from public/.
       { source: "/landing", destination: "/", permanent: false },
+      // Login with OpsAPI: OpsAPI always returns to <origin>/auth/callback
+      // (?token= or ?login_code=, and ?redirect=). The API finishes it; the
+      // query rides along.
+      { source: "/auth/callback", destination: "/api/v1/auth/opsapi/callback", permanent: false },
       { source: "/dashboard", destination: "/panel/dashboard", permanent: false },
       { source: "/metrics", destination: "/panel/dashboard", permanent: false },
       { source: "/agent-board", destination: "/panel/tasks?group=agent", permanent: false },

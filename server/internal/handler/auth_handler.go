@@ -410,7 +410,8 @@ func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 			return
 		}
 		q := r.Form
-		state := q.Get("state")
+		got := socialauth.ReadCallback(provider, q)
+		state := got.State
 		cb, _ := url.Parse(h.authSvc.SocialRedirectURL(provider))
 		var bound string
 		if c, err := r.Cookie(socialStateCookie(provider)); err == nil {
@@ -428,8 +429,7 @@ func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), code)
 			return
 		}
-		code := q.Get("code")
-		if state == "" || code == "" {
+		if state == "" || got.Code == "" {
 			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), "missing_code")
 			return
 		}
@@ -438,9 +438,7 @@ func (h *AuthHandler) SocialCallback(provider string) http.HandlerFunc {
 			h.redirectSocialError(w, r, provider, h.authSvc.AbandonSocial(r.Context(), provider, state), "invalid_state")
 			return
 		}
-		ticket, intent, err := h.authSvc.CompleteSocial(r.Context(), provider, socialauth.Callback{
-			Code: code, State: state, User: q.Get("user"),
-		})
+		ticket, intent, err := h.authSvc.CompleteSocial(r.Context(), provider, got)
 		if err != nil {
 			h.redirectSocialError(w, r, provider, intent, socialErrorCode(err))
 			return
