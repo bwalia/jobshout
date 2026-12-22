@@ -159,6 +159,11 @@ cms:
   # pressing Publish. Drafts only; going live is still done in the CMS.
   autoFile: true
 
+# "Continue with OpsAPI" on /login and /signup. int-opsapi trusts
+# https://int.jobshout.co.uk and returns email_verified (bwalia/opsapi#1248).
+opsapiLogin:
+  url: "https://int-opsapi.workstation.co.uk"
+
 ai:
   enabled: true
   # Gemini is int's default text provider: the Article Writer, Course
