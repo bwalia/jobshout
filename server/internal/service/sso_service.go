@@ -249,6 +249,12 @@ func (s *ssoService) ExchangeCode(ctx context.Context, orgID uuid.UUID, provider
 		}
 	}
 
+	// The token and the reply say what they hold now, not the legacy field.
+	roles, err := s.rbacRepo.ListUserRoles(ctx, user.ID, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("sso: look up roles: %w", err)
+	}
+	user.Role = model.EffectiveRole(roles)
 	return user, nil
 }
 

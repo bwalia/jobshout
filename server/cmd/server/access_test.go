@@ -51,3 +51,30 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 		}
 	}
 }
+
+// Handlers ask GetRole who is an admin. Without LiveRole nobody is, and with
+// anything between it and authentication that part would run without an answer.
+func TestRolesAreLookedUpLive(t *testing.T) {
+	raw, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "//") {
+			code = append(code, line)
+		}
+	}
+	mounts := 0
+	for i, line := range code {
+		if line == "r.Use(requireAuth)" {
+			mounts++
+			if code[i+1] != "r.Use(middleware.LiveRole(rbacSvc, logger))" {
+				t.Errorf("requireAuth is followed by %s", code[i+1])
+			}
+		}
+	}
+	if mounts == 0 || mounts != strings.Count(string(raw), "(requireAuth)") {
+		t.Errorf("%d mounts of requireAuth checked", mounts)
+	}
+}

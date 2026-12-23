@@ -307,7 +307,28 @@ func (s *authService) GetMe(ctx context.Context, userID uuid.UUID) (*model.User,
 	if user == nil {
 		return nil, ErrUserNotFound
 	}
-	return user, nil
+	return s.withLiveRole(ctx, user), nil
+}
+
+// withLiveRole is the user as clients should see them: Role is what they hold
+// now, not the legacy field, which only says how the account was created. If it
+// can't be looked up they are shown as a member; the server decides anyway.
+func (s *authService) withLiveRole(ctx context.Context, user *model.User) *model.User {
+	if s.rbacRepo == nil {
+		return user
+	}
+	out := *user
+	out.Role = model.RoleMember
+	if user.OrgID == nil {
+		return &out
+	}
+	roles, err := s.rbacRepo.ListUserRoles(ctx, user.ID, *user.OrgID)
+	if err != nil {
+		s.logger.Warn("auth: failed to look up roles", zap.String("user_id", user.ID.String()), zap.Error(err))
+		return &out
+	}
+	out.Role = model.EffectiveRole(roles)
+	return &out
 }
 
 func (s *authService) UpdateProfile(ctx context.Context, userID uuid.UUID, req model.UpdateProfileRequest) (*model.User, error) {
@@ -329,7 +350,7 @@ func (s *authService) UpdateProfile(ctx context.Context, userID uuid.UUID, req m
 	if err := s.userRepo.UpdateProfile(ctx, user); err != nil {
 		return nil, fmt.Errorf("updating profile: %w", err)
 	}
-	return user, nil
+	return s.withLiveRole(ctx, user), nil
 }
 
 func (s *authService) generateAuthResponse(ctx context.Context, user *model.User) (*model.AuthResponse, error) {
@@ -339,6 +360,7 @@ func (s *authService) generateAuthResponse(ctx context.Context, user *model.User
 // issueTokens mints an access token and a refresh token bound to deviceID
 // (nil for web sessions).
 func (s *authService) issueTokens(ctx context.Context, user *model.User, deviceID *uuid.UUID) (*model.AuthResponse, error) {
+	user = s.withLiveRole(ctx, user)
 	accessToken, err := s.jwtSvc.GenerateAccessToken(user.ID, user.Email, user.OrgID, user.Role)
 	if err != nil {
 		return nil, fmt.Errorf("generating access token: %w", err)

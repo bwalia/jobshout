@@ -38,6 +38,47 @@ const (
 	RoleFinance  = "finance"
 )
 
+// RoleMember is what EffectiveRole calls someone with none of the system roles.
+const RoleMember = "member"
+
+// EffectiveRole sums up a person's grants in one word, for code that asks "is
+// this an admin" or "is this a read-only person". It is the only source of that
+// word: users.role is a note of how the account was created and is never asked.
+//
+// An admin holds the admin role, or custom roles that add up to all of it. The
+// read-only words (finance, viewer) are for people who hold nothing else.
+func EffectiveRole(roles []Role) string {
+	held, system := map[string]bool{}, map[string]bool{}
+	custom := false
+	for _, r := range roles {
+		for _, p := range r.Permissions {
+			held[p] = true
+		}
+		if r.IsSystem {
+			system[r.Name] = true
+		} else {
+			custom = true
+		}
+	}
+	all := true
+	for _, p := range SystemRolePermissions[RoleAdmin] {
+		all = all && held[p]
+	}
+	switch {
+	case system[RoleAdmin] || all:
+		return RoleAdmin
+	case system[RoleOperator]:
+		return RoleOperator
+	case custom:
+		return RoleMember
+	case system[RoleFinance]:
+		return RoleFinance
+	case system[RoleViewer]:
+		return RoleViewer
+	}
+	return RoleMember
+}
+
 // Permission constants — granular actions.
 const (
 	PermAgentsCreate    = "agents:create"

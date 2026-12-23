@@ -110,11 +110,8 @@ func (g *liveRig) founder() member {
 func (g *liveRig) join(boss member, roles ...string) member {
 	g.t.Helper()
 	m := member{org: boss.org, email: "access-" + uuid.NewString() + "@example.test"}
-	// The account's own role field, which some handlers check as well.
-	account := "member"
-	if len(roles) > 0 && model.SystemRolePermissions[roles[0]] != nil {
-		account = roles[0]
-	}
+	// Everyone's legacy role field says admin, which must not matter anywhere.
+	account := "admin"
 	m.id = g.scan(`INSERT INTO users (id, email, password, full_name, role, org_id)
 		SELECT gen_random_uuid(), $1, password, 'Member', $3, org_id FROM users WHERE id=$2 RETURNING id::text`, m.email, boss.id, account)
 	for _, role := range roles {
@@ -562,4 +559,29 @@ func (g *liveRig) mine(ids map[string]string) string {
 	}
 	slices.Sort(out)
 	return strings.Join(out, "\n")
+}
+
+// Taking the admin role away works on the session that is already open.
+func TestLiveARemovedAdminLosesItAtOnce(t *testing.T) {
+	g := newLiveRig(t)
+	boss := g.founder()
+	gone := g.join(boss, model.RoleAdmin, model.RoleViewer)
+	expect := func(when string, usage, rename int, role string) {
+		t.Helper()
+		if code, _, raw := g.call(gone.token, "GET", "/usage/summary?scope=org", nil); code != usage {
+			t.Errorf("%s: everyone's usage: %d %s", when, code, raw)
+		}
+		if code, _, raw := g.call(gone.token, "PUT", "/organizations/"+boss.org, obj{"name": "By them"}); code != rename {
+			t.Errorf("%s: rename: %d %s", when, code, raw)
+		}
+		if _, me, _ := g.call(gone.token, "GET", "/auth/me", nil); me["role"] != role {
+			t.Errorf("%s: the profile says %v", when, me["role"])
+		}
+	}
+	expect("as an admin", 200, 200, "admin")
+	adminRole := g.scan(`SELECT id::text FROM roles WHERE org_id=$1 AND name='admin'`, boss.org)
+	if code, _, raw := g.call(boss.token, "DELETE", "/rbac/assignments/"+gone.id+"/"+adminRole, nil); code/100 != 2 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	expect("after losing it", 403, 403, "viewer")
 }

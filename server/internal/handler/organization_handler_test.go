@@ -44,12 +44,13 @@ func TestOrganizationRoutesOnlyYourOwnOrg(t *testing.T) {
 	r := chi.NewRouter()
 	r.Route("/organizations/{orgID}", func(r chi.Router) {
 		r.Get("/", h.GetByID)
-		r.Put("/", h.Update)
+		r.With(middleware.RequirePermission(adminsMay{}, model.PermOrgManage)).Put("/", h.Update) // as main mounts it
 		r.Put("/chart", h.UpdateChart)
 	})
 	do := func(method, path, role, body string) int {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		ctx := context.WithValue(req.Context(), middleware.ContextKeyOrgID, mine.String())
+		ctx = context.WithValue(ctx, middleware.ContextKeyUserID, uuid.NewString())
 		ctx = context.WithValue(ctx, middleware.ContextKeyRole, role)
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req.WithContext(ctx))
@@ -80,4 +81,11 @@ func TestOrganizationRoutesOnlyYourOwnOrg(t *testing.T) {
 	if c := do("PUT", own+"/chart", "member", chart); c != http.StatusOK || !repo.charted {
 		t.Fatalf("own chart: %d", c)
 	}
+}
+
+// adminsMay grants everything to the role "owner" in the request.
+type adminsMay struct{}
+
+func (adminsMay) UserHasPermission(ctx context.Context, _, _ uuid.UUID, _ string) (bool, error) {
+	return middleware.GetRole(ctx) == "owner", nil
 }

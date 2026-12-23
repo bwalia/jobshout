@@ -34,6 +34,8 @@ type RBACService interface {
 	UserHasPermission(ctx context.Context, userID, orgID uuid.UUID, permission string) (bool, error)
 	// UserPermissions returns all permissions the user holds in the org.
 	UserPermissions(ctx context.Context, userID, orgID uuid.UUID) ([]string, error)
+	// EffectiveRole is model.EffectiveRole of what the user holds now.
+	EffectiveRole(ctx context.Context, userID, orgID uuid.UUID) (string, error)
 	CreateRole(ctx context.Context, orgID, by uuid.UUID, req model.CreateRoleRequest) (*model.Role, error)
 	ListRoles(ctx context.Context, orgID uuid.UUID) ([]model.Role, error)
 	DeleteRole(ctx context.Context, orgID, by, id uuid.UUID) error
@@ -84,6 +86,14 @@ func (s *rbacService) UserPermissions(ctx context.Context, userID, orgID uuid.UU
 		}
 	}
 	return perms, nil
+}
+
+func (s *rbacService) EffectiveRole(ctx context.Context, userID, orgID uuid.UUID) (string, error) {
+	roles, err := s.repo.ListUserRoles(ctx, userID, orgID)
+	if err != nil {
+		return "", err
+	}
+	return model.EffectiveRole(roles), nil
 }
 
 // managing is what someone who may change roles holds, or the refusal.

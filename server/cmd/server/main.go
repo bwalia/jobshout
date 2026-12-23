@@ -1641,6 +1641,8 @@ func main() {
 		// Protected routes
 		r.Group(func(r chi.Router) {
 			r.Use(requireAuth)
+			// What GetRole answers: the roles held now, never the token's.
+			r.Use(middleware.LiveRole(rbacSvc, logger))
 			// Attributes the request (and its AI calls) to its user and records
 			// one usage event per meaningful request (internal/usage).
 			r.Use(usage.HTTPMiddleware(middleware.GetUserID, middleware.GetOrgID, middleware.IsAPIKey))

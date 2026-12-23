@@ -174,8 +174,22 @@ func (r *rbacRepository) AssignRole(ctx context.Context, ur *model.UserRole) err
 	return nil
 }
 
+// RemoveRole also takes "admin" off the account's legacy role field when the
+// person no longer holds the admin role. Nothing here reads that field, but
+// migration 000032 falls back to it, and versions before this one gave the role
+// back from it on every start: without this a rollback would undo the removal.
 func (r *rbacRepository) RemoveRole(ctx context.Context, userID, roleID, orgID uuid.UUID) error {
-	return r.keepingAManager(ctx, orgID, `DELETE FROM user_roles WHERE org_id = $1 AND user_id = $2 AND role_id = $3`, userID, roleID)
+	return r.keepingAManager(ctx, orgID, `
+		WITH gone AS (
+			DELETE FROM user_roles WHERE org_id = $1 AND user_id = $2 AND role_id = $3 RETURNING user_id
+		), legacy AS (
+			UPDATE users u SET role = 'member', updated_at = NOW()
+			FROM gone
+			WHERE u.id = gone.user_id AND u.org_id = $1 AND u.role = 'admin' AND NOT EXISTS (
+				SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id AND r.org_id = ur.org_id
+				WHERE ur.user_id = u.id AND ur.org_id = $1 AND ur.role_id <> $3 AND r.is_system AND r.name = 'admin')
+		)
+		SELECT 1 FROM gone`, userID, roleID)
 }
 
 func (r *rbacRepository) ListUserRoles(ctx context.Context, userID, orgID uuid.UUID) ([]model.Role, error) {

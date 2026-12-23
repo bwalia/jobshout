@@ -13,6 +13,8 @@ type User struct {
 	Password  string     `json:"-"` // Never expose password hash
 	FullName  string     `json:"full_name"`
 	AvatarURL *string    `json:"avatar_url"`
+	// Role is, in the database, only how the account was created (legacy). In
+	// replies it is EffectiveRole. Never decide access on it.
 	Role      string     `json:"role"`
 	OrgID     *uuid.UUID `json:"org_id"`
 	GoogleSub *string    `json:"-"`
