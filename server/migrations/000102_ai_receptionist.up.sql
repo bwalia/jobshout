@@ -1,4 +1,4 @@
--- Migration 101: AI Receptionist.
+-- Migration 102: AI Receptionist.
 --
 -- One receptionist agent per org answers the phone for any number of
 -- businesses. Every row below a business carries org_id AND business_id, and
