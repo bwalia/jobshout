@@ -9,6 +9,7 @@ import aiohttp
 import numpy as np
 
 from app import audio, config
+from app.spoken import spoken
 
 # What Whisper writes for noise and silence.
 _NOISE = re.compile(r"[\[(*♪][^\])*♪]*[\])*♪]")
@@ -62,6 +63,7 @@ class PocketTTS:
         return self.voices.get(name) or self.voices[config.TTS_VOICE]
 
     async def stream(self, text: str, voice: str) -> AsyncIterator[bytes]:
+        text = spoken(text)
         loop = asyncio.get_running_loop()
         q: asyncio.Queue[bytes | Exception | None] = asyncio.Queue()
         stop = threading.Event()

@@ -355,3 +355,14 @@ async def test_details_are_never_acted_on_early():
     await line.quiet(500)
     assert len(api.turns) == 2
     await line.call.close()
+
+
+async def test_the_transcript_keeps_the_figures():
+    api = FakeAPI([say("That is £1,250 for the work.")])
+    line = await ready(api, "How much?")
+    await line.speak(400)
+    await line.quiet(900)
+    await line.speak(300)  # over the reply
+    await asyncio.sleep(0.1)
+    notes = [n["heard"] for n in api.notes if "heard" in n]
+    assert notes and "£1,250" in " ".join(notes) and "thousand" not in " ".join(notes)
