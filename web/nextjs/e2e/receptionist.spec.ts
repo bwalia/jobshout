@@ -1,0 +1,81 @@
+import { test, expect, type Page } from "@playwright/test";
+import { signIn, world } from "./model-access-fixtures";
+
+/** AI Receptionist tab: drafts apart from approved, businesses apart from each
+ *  other, and nothing shown where the server refuses. Fixtures only. */
+const biz = (id: string, name: string) => ({
+  id, name, enabled: false, greeting: "", timezone: "Europe/London", hours: [], special_days: [], emergency_info: "", voice: "",
+  max_call_seconds: 600, transcript_days: 30, call_days: 90, crm_website: "", alerts: { channels: [], on: ["message", "urgent"], details: false },
+});
+const entry = (id: string, title: string, approved: boolean) => ({ id, kind: "service", title, body: "", offered: true, price_pence: 8550, price_kind: "fixed", approved, updated_at: "2026-12-01T00:00:00Z" });
+
+async function open(page: Page, refuse?: number) {
+  const entries: Record<string, ReturnType<typeof entry>[]> = { b1: [entry("e1", "Boiler service", false), entry("e2", "Leak repair", true)], b2: [] };
+  const puts: { url: string; body: Record<string, unknown> }[] = [];
+  await signIn(page, world());
+  await page.route(/\/api\/v1\/agents\/a1$/, (r) =>
+    r.fulfill({ json: { id: "a1", name: "AI Receptionist", role: "Receptionist", status: "active", metadata: { builtin: "ai_receptionist" } } })
+  );
+  // The profile shows an agent's screen once its launch schema has loaded.
+  await page.route(/\/api\/v1\/agent-schemas(\?|$)/, (r) => r.fulfill({ json: [{ builtin: "ai_receptionist", fields: [] }] }));
+  await page.route(/\/api\/v1\/receptionist\//, (r) => {
+    const path = new URL(r.request().url()).pathname.split("/receptionist/")[1];
+    if (refuse) return r.fulfill({ status: refuse, json: { error: "no" } });
+    if (path === "businesses") return r.fulfill({ json: [biz("b1", "Harbour Lane"), biz("b2", "Second Shop")] });
+    if (path === "usage") return r.fulfill({ json: { month: "2026-12", businesses: [] } });
+    const [, id, part, item] = path.split("/");
+    if (r.request().method() === "PUT") {
+      const body = r.request().postDataJSON();
+      puts.push({ url: path, body });
+      if (part === "entries") entries[id] = entries[id].map((e) => (e.id === item ? { ...e, ...body } : e));
+      return r.fulfill({ json: body });
+    }
+    if (part === "entries") return r.fulfill({ json: entries[id] });
+    if (part === "setup") {
+      const on = entries[id].filter((e) => e.approved);
+      return r.fulfill({ json: { checks: [], drafts: entries[id].length - on.length, knows: on.map((e) => `${e.title}: we offer this.`), greeting: "Hello" } });
+    }
+    return r.fulfill({ json: [] });
+  });
+  await page.goto("/panel/agents/a1?tab=workspace");
+  return puts;
+}
+
+test("drafts and approved entries are separate, and approving is a choice", async ({ page }) => {
+  const puts = await open(page);
+  await page.getByRole("tab", { name: /Services and FAQs/ }).click();
+  const drafts = page.getByRole("region", { name: "Drafts" });
+  const approved = page.getByRole("region", { name: "Approved" });
+  const told = page.getByRole("region", { name: "Everything callers can be told" });
+  await expect(drafts).toContainText("Boiler service");
+  await expect(drafts).not.toContainText("Leak repair");
+  await expect(approved).toContainText("Leak repair");
+  await expect(approved).not.toContainText("Boiler service");
+  await expect(told).not.toContainText("Boiler service");
+
+  await drafts.getByRole("button", { name: "Approve" }).click();
+  await expect(approved).toContainText("Boiler service");
+  await expect(told).toContainText("Boiler service");
+  // What was approved is what was on screen.
+  expect(puts).toEqual([{ url: "businesses/b1/entries/e1", body: expect.objectContaining({ title: "Boiler service", price_pence: 8550, approved: true }) }]);
+});
+
+test("choosing another business shows none of the first one's", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Setup" }).click();
+  await page.getByLabel(/What to tell a caller/).fill("Unsaved words for Harbour Lane");
+  await page.getByRole("combobox", { name: "Business" }).selectOption({ label: "Second Shop" });
+  await page.getByRole("tab", { name: "Setup" }).click();
+  await expect(page.getByLabel(/What to tell a caller/)).toHaveValue("");
+  await page.getByRole("tab", { name: /Services and FAQs/ }).click();
+  await expect(page.getByText("No drafts.")).toBeVisible();
+  await expect(page.getByText("Boiler service")).toHaveCount(0);
+});
+
+for (const [status, says] of [[404, /not switched on/], [403, /personal data/]] as const) {
+  test(`refused by the server (${status}): says why, shows nothing`, async ({ page }) => {
+    await open(page, status);
+    await expect(page.getByText(says)).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Calls" })).toHaveCount(0);
+  });
+}

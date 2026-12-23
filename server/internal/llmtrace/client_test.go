@@ -248,3 +248,21 @@ func TestDisabledWrapIsIdentity(t *testing.T) {
 		t.Fatalf("nil Wrap returned a new client: %T", got)
 	}
 }
+
+func TestPrivateCallsAreTracedWithoutTheirWords(t *testing.T) {
+	tracing, rec := newTestTracing("test")
+	c := tracing.Wrap(&fakeClient{resp: &llm.GenerateResponse{Content: "secret reply", Model: "m", InputTokens: 7}})
+	ctx := WithTrace(context.Background(), TraceInfo{TraceName: "call", Private: true})
+	if _, err := c.Generate(ctx, llm.GenerateRequest{Messages: []llm.Message{{Role: llm.RoleUser, Content: "secret question"}}}); err != nil {
+		t.Fatal(err)
+	}
+	attrs := attrMap(rec.Ended()[0])
+	for k, v := range attrs {
+		if strings.Contains(v.Emit(), "secret") {
+			t.Errorf("%s holds the conversation: %s", k, v.Emit())
+		}
+	}
+	if attrs["gen_ai.usage.input_tokens"].AsInt64() != 7 {
+		t.Error("the token count was lost")
+	}
+}

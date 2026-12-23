@@ -1,12 +1,8 @@
 package teams
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 
 	"github.com/jobshout/server/internal/integration"
 	"github.com/jobshout/server/internal/model"
@@ -23,7 +19,6 @@ var statusColor = map[string]string{
 type adapter struct {
 	webhookURL  string
 	titlePrefix string
-	client      *http.Client
 }
 
 // NewAdapter creates a Microsoft Teams NotificationAdapter from a notification config.
@@ -37,7 +32,6 @@ func NewAdapter(cfg model.NotificationConfig) integration.NotificationAdapter {
 	return &adapter{
 		webhookURL:  cfg.WebhookURL,
 		titlePrefix: titlePrefix,
-		client:      &http.Client{},
 	}
 }
 
@@ -88,7 +82,7 @@ func (a *adapter) Send(ctx context.Context, msg integration.NotificationMessage)
 		}
 	}
 
-	return a.post(ctx, card)
+	return integration.PostWebhook(ctx, "teams", a.webhookURL, card)
 }
 
 func (a *adapter) Test(ctx context.Context) error {
@@ -107,32 +101,7 @@ func (a *adapter) Test(ctx context.Context) error {
 			},
 		},
 	}
-	return a.post(ctx, card)
-}
-
-func (a *adapter) post(ctx context.Context, payload any) error {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", a.webhookURL, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("teams webhook: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("teams webhook: status %d: %s", resp.StatusCode, string(body))
-	}
-	return nil
+	return integration.PostWebhook(ctx, "teams", a.webhookURL, card)
 }
 
 func formatEvent(eventType string) string {

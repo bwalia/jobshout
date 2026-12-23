@@ -22,6 +22,7 @@ import { LinkedInClient } from "@/components/linkedin/LinkedInClient";
 import { VideoProducerClient } from "@/components/video/VideoProducerClient";
 import { MarketingEmailClient } from "@/components/marketing-email/MarketingEmailClient";
 import { MetaLeadClient } from "@/components/meta-leads/MetaLeadClient";
+import { ReceptionistClient } from "@/components/receptionist/ReceptionistClient";
 import type { AgentClientBuiltin } from "@/lib/agents/specialist";
 
 /**
@@ -59,6 +60,7 @@ export const AGENT_CLIENTS: Record<string, ComponentType> = {
   video_producer: VideoProducerClient,
   marketing_email_writer: MarketingEmailClient,
   meta_lead_analyst: MetaLeadClient,
+  ai_receptionist: ReceptionistClient,
   // Keyed exactly by AGENT_CLIENT_BUILTINS (lib/agents/specialist.ts): a screen
   // added here without listing it there, or the reverse, does not compile.
 } satisfies Record<AgentClientBuiltin, ComponentType>;

@@ -106,9 +106,10 @@ merge so ExternalSecrets can sync on deploy.
 
 The API seals tenant secrets with AES-256-GCM using `SECRETS_ENCRYPTION_KEY`
 from `jobshout/<ring>/core`. These are org LLM provider keys, webhook signing
-secrets and integration credentials (e.g. the OpsAPI key the Article Writer
-saves for a website namespace). Without it the API logs
-`SECRETS_ENCRYPTION_KEY not set` at boot and **refuses new integration
+secrets, integration credentials (e.g. the OpsAPI key the Article Writer
+saves for a website namespace) and MCP server credentials (`auth_header`, and
+an address with more than a host in it). Without it the API logs
+`SECRETS_ENCRYPTION_KEY not set` at boot and **refuses new integration and MCP
 credentials**. In the UI that shows as "This server can't store keys encrypted
 yet" in the Article Writer's website field.
 
@@ -118,7 +119,9 @@ yet" in the Article Writer's website field.
   sealed with it unreadable, and users must re-enter them. Keep the Vault entry
   as the only copy of record and don't share a key across rings.
 - Setting it on a ring that ran without one is safe: plaintext rows still read
-  and are sealed the next time they are saved.
+  and are sealed the next time they are saved. MCP credentials are all sealed at
+  the next boot. A release from before MCP encryption can't use sealed MCP
+  credentials, so those connections fail after a rollback until you roll forward.
 - After adding it, sync `jobshout-core` and restart `jobshout-api` (below).
   Verify with `SECRETS_ENCRYPTION_KEY` in the step 4 loop.
 

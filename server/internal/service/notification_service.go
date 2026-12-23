@@ -15,11 +15,11 @@ import (
 
 type NotificationService interface {
 	Create(ctx context.Context, orgID, createdBy uuid.UUID, req model.CreateNotificationConfigRequest) (*model.NotificationConfig, error)
-	Get(ctx context.Context, id uuid.UUID) (*model.NotificationConfig, error)
+	Get(ctx context.Context, orgID, id uuid.UUID) (*model.NotificationConfig, error)
 	List(ctx context.Context, orgID uuid.UUID) ([]model.NotificationConfig, error)
-	Update(ctx context.Context, id uuid.UUID, req model.UpdateNotificationConfigRequest) (*model.NotificationConfig, error)
-	Delete(ctx context.Context, id uuid.UUID) error
-	TestConfig(ctx context.Context, id uuid.UUID) error
+	Update(ctx context.Context, orgID, id uuid.UUID, req model.UpdateNotificationConfigRequest) (*model.NotificationConfig, error)
+	Delete(ctx context.Context, orgID, id uuid.UUID) error
+	TestConfig(ctx context.Context, orgID, id uuid.UUID) error
 	DispatchEvent(ctx context.Context, orgID uuid.UUID, event integ.TaskEvent) error
 	StartSubscriber(ctx context.Context, bus *integ.Bus)
 }
@@ -39,6 +39,9 @@ func NewNotificationService(
 }
 
 func (s *notificationService) Create(ctx context.Context, orgID, createdBy uuid.UUID, req model.CreateNotificationConfigRequest) (*model.NotificationConfig, error) {
+	if err := integ.CheckWebhookURL(req.ChannelType, req.WebhookURL); err != nil {
+		return nil, err
+	}
 	cfg := &model.NotificationConfig{
 		OrgID:       orgID,
 		Name:        req.Name,
@@ -59,13 +62,13 @@ func (s *notificationService) Create(ctx context.Context, orgID, createdBy uuid.
 	return cfg, nil
 }
 
-func (s *notificationService) Get(ctx context.Context, id uuid.UUID) (*model.NotificationConfig, error) {
-	cfg, err := s.repo.FindByID(ctx, id)
+func (s *notificationService) Get(ctx context.Context, orgID, id uuid.UUID) (*model.NotificationConfig, error) {
+	cfg, err := s.repo.FindByID(ctx, orgID, id)
 	if err != nil {
 		return nil, err
 	}
 	if cfg == nil {
-		return nil, fmt.Errorf("notification config not found")
+		return nil, repository.ErrNotificationConfigNotFound
 	}
 	return cfg, nil
 }
@@ -74,16 +77,22 @@ func (s *notificationService) List(ctx context.Context, orgID uuid.UUID) ([]mode
 	return s.repo.ListByOrg(ctx, orgID)
 }
 
-func (s *notificationService) Update(ctx context.Context, id uuid.UUID, req model.UpdateNotificationConfigRequest) (*model.NotificationConfig, error) {
-	cfg, err := s.repo.FindByID(ctx, id)
-	if err != nil || cfg == nil {
-		return nil, fmt.Errorf("notification config not found")
+func (s *notificationService) Update(ctx context.Context, orgID, id uuid.UUID, req model.UpdateNotificationConfigRequest) (*model.NotificationConfig, error) {
+	cfg, err := s.repo.FindByID(ctx, orgID, id)
+	if err != nil {
+		return nil, err
+	}
+	if cfg == nil {
+		return nil, repository.ErrNotificationConfigNotFound
 	}
 
 	if req.Name != nil {
 		cfg.Name = *req.Name
 	}
 	if req.WebhookURL != nil {
+		if err := integ.CheckWebhookURL(cfg.ChannelType, *req.WebhookURL); err != nil {
+			return nil, err
+		}
 		cfg.WebhookURL = *req.WebhookURL
 	}
 	if req.Config != nil {
@@ -102,14 +111,17 @@ func (s *notificationService) Update(ctx context.Context, id uuid.UUID, req mode
 	return cfg, nil
 }
 
-func (s *notificationService) Delete(ctx context.Context, id uuid.UUID) error {
-	return s.repo.Delete(ctx, id)
+func (s *notificationService) Delete(ctx context.Context, orgID, id uuid.UUID) error {
+	return s.repo.Delete(ctx, orgID, id)
 }
 
-func (s *notificationService) TestConfig(ctx context.Context, id uuid.UUID) error {
-	cfg, err := s.repo.FindByID(ctx, id)
-	if err != nil || cfg == nil {
-		return fmt.Errorf("notification config not found")
+func (s *notificationService) TestConfig(ctx context.Context, orgID, id uuid.UUID) error {
+	cfg, err := s.repo.FindByID(ctx, orgID, id)
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		return repository.ErrNotificationConfigNotFound
 	}
 
 	adapter, err := s.registry.GetNotification(*cfg)

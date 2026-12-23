@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -11,13 +12,20 @@ import (
 	"github.com/jobshout/server/internal/model"
 )
 
+var (
+	// ErrRoleNotFound: no such role, assignment or member in this workspace.
+	ErrRoleNotFound = errors.New("no such role or member in this workspace")
+	// ErrLastRoleManager: the change would leave nobody able to manage roles.
+	ErrLastRoleManager = errors.New("this would leave nobody in the workspace who can manage roles")
+)
+
 // RBACRepository handles role and user_role persistence.
 type RBACRepository interface {
 	CreateRole(ctx context.Context, role *model.Role) (*model.Role, error)
 	GetRole(ctx context.Context, id uuid.UUID) (*model.Role, error)
 	GetRoleByName(ctx context.Context, orgID uuid.UUID, name string) (*model.Role, error)
 	ListRoles(ctx context.Context, orgID uuid.UUID) ([]model.Role, error)
-	DeleteRole(ctx context.Context, id uuid.UUID) error
+	DeleteRole(ctx context.Context, orgID, id uuid.UUID) error
 	AssignRole(ctx context.Context, userRole *model.UserRole) error
 	RemoveRole(ctx context.Context, userID, roleID, orgID uuid.UUID) error
 	ListUserRoles(ctx context.Context, userID, orgID uuid.UUID) ([]model.Role, error)
@@ -110,36 +118,71 @@ func (r *rbacRepository) ListRoles(ctx context.Context, orgID uuid.UUID) ([]mode
 	return roles, rows.Err()
 }
 
-func (r *rbacRepository) DeleteRole(ctx context.Context, id uuid.UUID) error {
-	const sql = `DELETE FROM roles WHERE id = $1 AND is_system = false`
-	_, err := r.pool.Exec(ctx, sql, id)
-	return err
+func (r *rbacRepository) DeleteRole(ctx context.Context, orgID, id uuid.UUID) error {
+	return r.keepingAManager(ctx, orgID, `DELETE FROM roles WHERE org_id = $1 AND id = $2 AND is_system = false`, id)
 }
 
+// keepingAManager runs a delete in the org ($1), and undoes it if nobody would
+// be left who can manage roles: since nobody may give themselves a role, that
+// workspace could not recover. The org's row is locked so that two admins
+// removing each other cannot both succeed.
+func (r *rbacRepository) keepingAManager(ctx context.Context, orgID uuid.UUID, sql string, args ...any) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`, orgID); err != nil {
+			return fmt.Errorf("rbac_repo: lock org: %w", err)
+		}
+		tag, err := tx.Exec(ctx, sql, append([]any{orgID}, args...)...)
+		if err != nil {
+			return fmt.Errorf("rbac_repo: remove role: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrRoleNotFound
+		}
+		var left bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM user_roles ur
+				JOIN roles r ON r.id = ur.role_id AND r.org_id = ur.org_id
+				JOIN users u ON u.id = ur.user_id AND u.org_id = ur.org_id
+				WHERE ur.org_id = $1 AND $2 = ANY(r.permissions))`, orgID, model.PermRolesManage).Scan(&left); err != nil {
+			return fmt.Errorf("rbac_repo: count role managers: %w", err)
+		}
+		if !left {
+			return ErrLastRoleManager
+		}
+		return nil
+	})
+}
+
+// AssignRole gives a member of the org one of the org's own roles. A user or a
+// role of another org is ErrRoleNotFound.
 func (r *rbacRepository) AssignRole(ctx context.Context, ur *model.UserRole) error {
 	const sql = `
 		INSERT INTO user_roles (user_id, role_id, org_id, granted_by)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (user_id, role_id, org_id) DO NOTHING`
+		SELECT u.id, r.id, r.org_id, $4
+		FROM users u JOIN roles r ON r.org_id = u.org_id
+		WHERE u.id = $1 AND r.id = $2 AND r.org_id = $3
+		ON CONFLICT (user_id, role_id, org_id) DO UPDATE SET role_id = EXCLUDED.role_id`
 
-	_, err := r.pool.Exec(ctx, sql, ur.UserID, ur.RoleID, ur.OrgID, ur.GrantedBy)
+	tag, err := r.pool.Exec(ctx, sql, ur.UserID, ur.RoleID, ur.OrgID, ur.GrantedBy)
 	if err != nil {
 		return fmt.Errorf("rbac_repo: assign role: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrRoleNotFound
 	}
 	return nil
 }
 
 func (r *rbacRepository) RemoveRole(ctx context.Context, userID, roleID, orgID uuid.UUID) error {
-	const sql = `DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2 AND org_id = $3`
-	_, err := r.pool.Exec(ctx, sql, userID, roleID, orgID)
-	return err
+	return r.keepingAManager(ctx, orgID, `DELETE FROM user_roles WHERE org_id = $1 AND user_id = $2 AND role_id = $3`, userID, roleID)
 }
 
 func (r *rbacRepository) ListUserRoles(ctx context.Context, userID, orgID uuid.UUID) ([]model.Role, error) {
 	const sql = `
 		SELECT r.id, r.org_id, r.name, r.description, r.permissions, r.is_system, r.created_at, r.updated_at
 		FROM roles r
-		JOIN user_roles ur ON ur.role_id = r.id
+		JOIN user_roles ur ON ur.role_id = r.id AND ur.org_id = r.org_id
 		WHERE ur.user_id = $1 AND ur.org_id = $2
 		ORDER BY r.name`
 

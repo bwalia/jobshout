@@ -500,6 +500,11 @@ func agentExecuteProperties() map[string]any {
 		"project": map[string]any{"type": "string", "description": "Project name or id when the org has more than one."},
 	}
 	for _, m := range agentmodule.All() {
+		// One tool list serves every workspace, so it leaves out what only
+		// some may see.
+		if m.Available != nil {
+			continue
+		}
 		for _, f := range m.Schema.Fields {
 			if _, exists := props[f.Key]; exists {
 				continue

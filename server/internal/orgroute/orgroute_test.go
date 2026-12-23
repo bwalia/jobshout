@@ -272,3 +272,61 @@ func TestRouterIntegration_NoEnvOllamaFallbackForOrgChain(t *testing.T) {
 		t.Fatalf("env fallback = %v, %v", resp, err)
 	}
 }
+
+// ─── WithSelfHosted ─────────────────────────────────────────────────────────
+
+type ctxClient struct {
+	stubClient
+	keySource string
+}
+
+func (c *ctxClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	c.keySource = llm.KeySourceFrom(ctx)
+	return c.stubClient.Generate(ctx, req)
+}
+
+func TestSelfHosted_skipsOrgChainAndLeavesOthersAlone(t *testing.T) {
+	org := uuid.New()
+	store := &fakeStore{configs: map[uuid.UUID][]model.LLMProviderConfig{org: {cfg("paid", true)}}}
+	paid := &stubClient{name: "paid"}
+	res, _ := harness(store, map[string]*stubClient{"paid": paid})
+	ours := &ctxClient{stubClient: stubClient{name: "ollama"}}
+	c := res.Wrap(ours)
+	ctx := WithOrg(context.Background(), org)
+
+	resp, err := c.Generate(WithSelfHosted(ctx, "receptionist"), llm.GenerateRequest{Model: "llama3.2:3b"})
+	if err != nil || resp.Content != "ollama" {
+		t.Fatalf("self-hosted call: %v, %v; want our own model", resp, err)
+	}
+	if ours.keySource != "receptionist" {
+		t.Errorf("key source = %q; want receptionist", ours.keySource)
+	}
+	if len(paid.models) != 0 {
+		t.Fatalf("the org's paid provider was called: %v", paid.models)
+	}
+
+	// The same client without the option still follows the org's routing.
+	resp, err = c.Generate(ctx, llm.GenerateRequest{Model: "llama3.2:3b"})
+	if err != nil || resp.Content != "paid" {
+		t.Fatalf("ordinary call: %v, %v; want the org's own provider as before", resp, err)
+	}
+}
+
+func TestSelfHosted_refusesHostedAndNeverFallsBack(t *testing.T) {
+	res, _ := harness(&fakeStore{}, nil)
+	ctx := WithSelfHosted(context.Background(), "receptionist")
+	hosted := &stubClient{name: "openai"}
+	_, err := res.Wrap(hosted).Generate(ctx, llm.GenerateRequest{Model: "gpt"})
+	if !errors.Is(err, ErrNotSelfHosted) || !llm.IsNoFallback(err) || len(hosted.models) != 0 {
+		t.Fatalf("hosted provider: err=%v calls=%v", err, hosted.models)
+	}
+	cloud := &stubClient{name: "ollama"}
+	_, err = res.Wrap(cloud).Generate(ctx, llm.GenerateRequest{Model: "gpt-oss:120b-cloud"})
+	if !errors.Is(err, ErrNotSelfHosted) || len(cloud.models) != 0 {
+		t.Fatalf("ollama cloud model: err=%v calls=%v", err, cloud.models)
+	}
+	down := &stubClient{name: "ollama", err: errors.New("down")}
+	if _, err = res.Wrap(down).Generate(ctx, llm.GenerateRequest{Model: "llama3.2:3b"}); !llm.IsNoFallback(err) {
+		t.Fatalf("a failed self-hosted call may fall back: %v", err)
+	}
+}

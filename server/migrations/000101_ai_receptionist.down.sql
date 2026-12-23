@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS receptionist_minutes;
+DROP TABLE IF EXISTS receptionist_deliveries;
+DROP TABLE IF EXISTS receptionist_messages;
+DROP TABLE IF EXISTS receptionist_turns;
+DROP TABLE IF EXISTS receptionist_calls;
+DROP TABLE IF EXISTS receptionist_leads;
+DROP TABLE IF EXISTS receptionist_transfers;
+DROP TABLE IF EXISTS receptionist_entries;
+DROP TABLE IF EXISTS receptionist_numbers;
+DROP TABLE IF EXISTS receptionist_businesses;
+DELETE FROM agents WHERE metadata->>'builtin' = 'ai_receptionist';

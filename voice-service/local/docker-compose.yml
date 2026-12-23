@@ -1,0 +1,35 @@
+# A phone system on your own machine for testing the AI Receptionist. Nothing
+# here reaches a real phone line. See ../README.md.
+name: receptionist-local
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: receptionist
+    ports: ["127.0.0.1:${RECEPTIONIST_PG_PORT:-55471}:5432"]
+
+  asterisk:
+    image: andrius/asterisk:22.12.0_debian-trixie
+    entrypoint: ["/bin/sh", "/local/start.sh"]
+    environment:
+      # The voice service runs on the host, where the GPU is.
+      VOICE_ADDR: ${VOICE_ADDR:-host.docker.internal:8775}
+      VOICE_USER: asterisk
+      VOICE_PASSWORD: ${VOICE_PASSWORD:?run ./run.sh}
+      SIP_PASSWORD: ${SIP_PASSWORD:?run ./run.sh}
+    volumes: ["./asterisk:/local:ro"]
+
+  # A scripted caller. It makes real SIP calls and times what it hears.
+  caller:
+    image: python:3.12-alpine
+    profiles: [call]
+    entrypoint: ["python", "/caller/call.py"]
+    environment:
+      SIP_PASSWORD: ${SIP_PASSWORD:?run ./run.sh}
+    volumes:
+      - ./caller:/caller:ro
+      - ${CALL_AUDIO:-/tmp}:/audio:ro
+      - ${CALL_OUT:-/tmp}:/out
+    depends_on: [asterisk]

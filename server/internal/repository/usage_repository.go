@@ -76,6 +76,7 @@ func (r *usageRepository) QueryRollups(ctx context.Context, params model.UsageQu
 		idx++
 	}
 
+	addClause("org_id = $%d", params.OrgID)
 	if params.AgentID != nil {
 		addClause("agent_id = $%d", *params.AgentID)
 	}

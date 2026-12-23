@@ -93,7 +93,8 @@ func (h *MarketplaceHandler) templates(ctx context.Context, orgID string) []mark
 		}
 	}
 	out := []marketplaceAgentRow{}
-	for _, m := range agentmodule.All() {
+	org, _ := uuid.Parse(orgID)
+	for _, m := range agentmodule.AllFor(org) {
 		if m.Seed == nil {
 			continue
 		}

@@ -1,0 +1,37 @@
+# Writes that take no permission: a person's own things, signing in, or a check
+# the handler makes itself (platform admins, the owner of a job). Add a route
+# only when every member, viewers included, may call it.
+DELETE /admin/model-access/rules/{ruleID}
+DELETE /chat/sessions/{sessionID}
+DELETE /devices/{deviceID}
+DELETE /jobs/{jobID}
+DELETE /telegram/unlink
+PATCH /auth/me
+POST /agents/select
+POST /agents/{agentID}/estimate
+POST /auth/apple
+POST /auth/apple/callback
+POST /auth/apple/complete
+POST /auth/apple/nonce
+POST /auth/google/complete
+POST /auth/linkedin/complete
+POST /auth/login
+POST /auth/logout
+POST /auth/logout-all
+POST /auth/opsapi/complete
+POST /auth/refresh
+POST /auth/register
+POST /billing/stripe/webhook
+POST /chat/route
+POST /chat/sessions
+POST /chat/sessions/{sessionID}/messages
+POST /chat/sessions/{sessionID}/messages/stream
+POST /jobs/clear-completed
+POST /jobs/{jobID}/pause
+POST /jobs/{jobID}/stop
+POST /model-access/check
+POST /telegram/link-token
+POST /uploads/avatar
+PUT /admin/model-access/rules
+PUT /admin/model-access/subscriptions/{orgID}
+PUT /devices/{deviceID}/push

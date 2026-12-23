@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,12 +14,18 @@ import (
 
 type NotificationConfigRepository interface {
 	Create(ctx context.Context, cfg *model.NotificationConfig) error
-	FindByID(ctx context.Context, id uuid.UUID) (*model.NotificationConfig, error)
+	// FindByID, Update and Delete reach only the org's own configs: another
+	// org's is not found (nil) or ErrNotificationConfigNotFound.
+	FindByID(ctx context.Context, orgID, id uuid.UUID) (*model.NotificationConfig, error)
 	ListByOrg(ctx context.Context, orgID uuid.UUID) ([]model.NotificationConfig, error)
 	ListByOrgAndEvent(ctx context.Context, orgID uuid.UUID, eventType string) ([]model.NotificationConfig, error)
 	Update(ctx context.Context, cfg *model.NotificationConfig) error
-	Delete(ctx context.Context, id uuid.UUID) error
+	Delete(ctx context.Context, orgID, id uuid.UUID) error
 }
+
+// ErrNotificationConfigNotFound covers a config that does not exist and one of
+// another org: callers cannot tell the two apart.
+var ErrNotificationConfigNotFound = errors.New("notification config not found")
 
 type notificationConfigRepository struct {
 	pool *pgxpool.Pool
@@ -42,10 +49,10 @@ func (r *notificationConfigRepository) Create(ctx context.Context, cfg *model.No
 	return err
 }
 
-func (r *notificationConfigRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.NotificationConfig, error) {
+func (r *notificationConfigRepository) FindByID(ctx context.Context, orgID, id uuid.UUID) (*model.NotificationConfig, error) {
 	row := r.pool.QueryRow(ctx, `
 		SELECT id, org_id, name, channel_type, webhook_url, config, enabled, events, created_by, created_at, updated_at
-		FROM notification_configs WHERE id = $1`, id)
+		FROM notification_configs WHERE id = $1 AND org_id = $2`, id, orgID)
 	return scanNotificationConfig(row)
 }
 
@@ -76,16 +83,22 @@ func (r *notificationConfigRepository) Update(ctx context.Context, cfg *model.No
 	cfg.UpdatedAt = time.Now()
 	configJSON, _ := json.Marshal(cfg.Config)
 
-	_, err := r.pool.Exec(ctx, `
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE notification_configs SET name=$1, webhook_url=$2, config=$3, enabled=$4, events=$5, updated_at=$6
-		WHERE id=$7`,
-		cfg.Name, cfg.WebhookURL, configJSON, cfg.Enabled, cfg.Events, cfg.UpdatedAt, cfg.ID,
+		WHERE id=$7 AND org_id=$8`,
+		cfg.Name, cfg.WebhookURL, configJSON, cfg.Enabled, cfg.Events, cfg.UpdatedAt, cfg.ID, cfg.OrgID,
 	)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotificationConfigNotFound
+	}
 	return err
 }
 
-func (r *notificationConfigRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `DELETE FROM notification_configs WHERE id = $1`, id)
+func (r *notificationConfigRepository) Delete(ctx context.Context, orgID, id uuid.UUID) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM notification_configs WHERE id = $1 AND org_id = $2`, id, orgID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotificationConfigNotFound
+	}
 	return err
 }
 

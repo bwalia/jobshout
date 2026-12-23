@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/llm"
 	"github.com/jobshout/server/internal/llmtrace"
 	"github.com/jobshout/server/internal/model"
@@ -265,7 +266,7 @@ func (a *Agent) loop(ctx context.Context, req TurnRequest, meta map[string]any, 
 	}
 	ctx = platformtools.WithMemories(ctx, memories)
 
-	sys := systemPrompt(time.Now(), summary, entities, memories, pending, a.extraSys)
+	sys := systemPrompt(time.Now(), summary, entities, memories, pending, a.extraSys+agentmodule.LimitedChatHints(req.Ident.OrgID))
 	messages := []llm.Message{{Role: llm.RoleSystem, Content: sys}}
 	messages = append(messages, toLLMHistory(kept)...)
 	messages = append(messages, llm.Message{Role: llm.RoleUser, Content: userMsg})

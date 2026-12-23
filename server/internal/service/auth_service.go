@@ -219,7 +219,7 @@ func (s *authService) seedBuiltinAgents(ctx context.Context, orgID, createdBy uu
 	}
 
 	seeded := 0
-	for _, m := range agentmodule.All() {
+	for _, m := range agentmodule.AllFor(orgID) {
 		if m.Seed == nil {
 			continue
 		}

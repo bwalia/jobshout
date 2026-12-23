@@ -331,6 +331,46 @@ func OrgFromContext(ctx context.Context) (uuid.UUID, bool) {
 	return uuid.Nil, false
 }
 
+// ─── Self-hosted only ───────────────────────────────────────────────────────
+
+type selfHostedCtxKey struct{}
+
+// ErrNotSelfHosted refuses a call under WithSelfHosted that would leave our
+// own servers.
+var ErrNotSelfHosted = errors.New("orgroute: this call may only use a self-hosted model")
+
+// WithSelfHosted keeps every call made under ctx on our own Ollama: the org's
+// provider chain is not consulted, and a client for any other provider (or an
+// Ollama "cloud" model, which Ollama forwards to its hosted service) is
+// refused with no fallback. keySource tags the usage record; anything but
+// "platform" stays out of the monthly plan allowance, and the plan check is
+// skipped because the caller accounts for its use in its own unit.
+//
+// It is for callers that promise their users the conversation stays in-house
+// (the AI Receptionist's phone calls). Calls without it route as before.
+func WithSelfHosted(ctx context.Context, keySource string) context.Context {
+	return context.WithValue(ctx, selfHostedCtxKey{}, keySource)
+}
+
+func selfHosted(ctx context.Context) (keySource string, ok bool) {
+	keySource, ok = ctx.Value(selfHostedCtxKey{}).(string)
+	return keySource, ok
+}
+
+func generateSelfHosted(ctx context.Context, client llm.Client, keySource string, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	name := strings.TrimSpace(req.Model)
+	if name == "" {
+		if mn, ok := client.(llm.ModelNamed); ok {
+			name = mn.ModelName()
+		}
+	}
+	if client.ProviderName() != "ollama" || strings.HasSuffix(strings.ToLower(name), "cloud") {
+		return nil, llm.NoFallback(fmt.Errorf("%w (asked for %s %q)", ErrNotSelfHosted, client.ProviderName(), name))
+	}
+	resp, err := client.Generate(llm.WithKeySource(ctx, keySource), req)
+	return resp, llm.NoFallback(err)
+}
+
 // ─── Router wrapper ─────────────────────────────────────────────────────────
 
 // Wrap is an llm.Router.WrapClients decorator: calls under an org with an
@@ -378,6 +418,9 @@ func (r *Resolver) callBuiltin(ctx context.Context, orgID uuid.UUID, client llm.
 }
 
 func (c *orgClient) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.GenerateResponse, error) {
+	if keySource, only := selfHosted(ctx); only {
+		return generateSelfHosted(ctx, c.inner, keySource, req)
+	}
 	orgID, ok := OrgFromContext(ctx)
 	if !ok {
 		// The server's own call (no org): the access check logs it and lets

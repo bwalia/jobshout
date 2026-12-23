@@ -91,6 +91,7 @@ import (
 	"github.com/jobshout/server/internal/projectbreakdown"
 	"github.com/jobshout/server/internal/propertypa"
 	"github.com/jobshout/server/internal/proposalgen"
+	"github.com/jobshout/server/internal/receptionist"
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/research"
 	"github.com/jobshout/server/internal/reviewbot"
@@ -279,14 +280,14 @@ func main() {
 	toolPermRepo := repository.NewAgentToolRepository(pool)
 	approvalRepo := repository.NewApprovalRepository(pool)
 	// Tenant secrets (org LLM provider keys, webhook signing secrets,
-	// integration credentials) are sealed at rest when SECRETS_ENCRYPTION_KEY
+	// integration and MCP credentials) are sealed at rest when SECRETS_ENCRYPTION_KEY
 	// is set.
 	secretBox, err := secretbox.New(cfg.SecretsEncryptionKey)
 	if err != nil {
 		logger.Fatal("invalid SECRETS_ENCRYPTION_KEY", zap.Error(err))
 	}
 	if !secretBox.Enabled() {
-		logger.Warn("SECRETS_ENCRYPTION_KEY not set: org LLM provider keys and webhook secrets are stored in plaintext, and new integration credentials are refused")
+		logger.Warn("SECRETS_ENCRYPTION_KEY not set: org LLM provider keys and webhook secrets are stored in plaintext, and new integration and MCP credentials are refused")
 	}
 	llmProviderRepo := repository.NewLLMProviderRepositoryWithBox(pool, secretBox)
 	schedulerRepo := repository.NewSchedulerRepository(pool)
@@ -312,7 +313,14 @@ func main() {
 	approvalRepo = liveevents.NewApprovals(approvalRepo, live, logger)
 	syncLogRepo := repository.NewSyncLogRepository(pool)
 	notifConfigRepo := repository.NewNotificationConfigRepository(pool)
-	mcpRepo := repository.NewMCPRepository(pool)
+	mcpRepo := repository.NewMCPRepository(pool, secretBox)
+	// MCP credentials saved before they were encrypted. They stay readable if
+	// this fails, and the next start tries again.
+	if n, err := mcpRepo.SealExisting(ctx); err != nil {
+		logger.Error("could not encrypt all stored MCP credentials", zap.Int("encrypted", n), zap.Error(err))
+	} else if n > 0 {
+		logger.Info("encrypted stored MCP credentials", zap.Int("servers", n))
+	}
 	usageRepo := repository.NewUsageRepository(pool)
 	budgetRepo := repository.NewBudgetRepository(pool)
 	policyRepo := repository.NewPolicyRepository(pool)
@@ -1135,6 +1143,23 @@ func main() {
 		zap.String("graph_version", metaLeadCfg.GraphVersion),
 	)
 
+	// ─── AI Receptionist ────────────────────────────────────────────────────
+	// Off unless RECEPTIONIST_ENABLED is true and RECEPTIONIST_VOICE_SECRET is
+	// set, and then only in the workspaces RECEPTIONIST_ORGS names. Only our own Ollama may answer callers, whatever the org routes to.
+	receptionistCfg := receptionist.LoadConfig()
+	var receptionistLLM receptionist.Completer
+	if c, err := llmRouter.For("ollama"); err == nil && !receptionist.HostedOllama(cfg.OllamaBaseURL) {
+		receptionistLLM = receptionist.ModelClient{Client: c, Model: receptionistCfg.Model}
+	}
+	receptionistSvc := receptionist.NewService(receptionist.NewRepo(pool), receptionistLLM, receptionistCfg, logger)
+	receptionistHandler := receptionist.NewHandler(receptionistSvc)
+	go receptionistSvc.KeepWarm(ctx)
+	logger.Info("ai receptionist initialised",
+		zap.Bool("enabled", receptionistCfg.Enabled()),
+		zap.Bool("llm", receptionistLLM != nil),
+		zap.String("model", receptionistCfg.Model),
+	)
+
 	secretsRotCfg := secretsrot.LoadConfig()
 	secretsRotSvc := service.NewSecretsRotationService(secretsRotRunRepo, agentRepo, secretsRotCfg, logger)
 	logger.Info("secrets rotation agent initialised",
@@ -1211,6 +1236,7 @@ func main() {
 		MarketingEmail:   emailSvc,
 		Marketing:        marketingSvc,
 		MetaLead:         metaLeadSvc,
+		Receptionist:     receptionistSvc,
 		// JobShout.com marketplace AI — heuristic always works; LLM wrap later.
 		ProposalGen:      proposalgen.Heuristic{},
 		ProjectBreakdown: projectbreakdown.Heuristic{},
@@ -1221,6 +1247,7 @@ func main() {
 		SkillGap:         skillgap.Heuristic{},
 		InterviewPrep:    interviewprep.Heuristic{},
 	})
+	receptionistSvc.EnsureAgents(ctx, agentRepo)
 
 	// ─── Autonomous agent engine ────────────────────────────────────────────
 	autonomousExec := executor.NewAutonomousExecutor(goNativeExec, llmRouter, memoryRepo, goalRepo, logger).WithAutoSelect(autoSelector)
@@ -1240,6 +1267,9 @@ func main() {
 	eventBus := integ.NewBus()
 	integSvc := service.NewIntegrationService(integRepo, linkRepo, syncLogRepo, adapterRegistry, logger, secretBox.Enabled())
 	notifSvc := service.NewNotificationService(notifConfigRepo, adapterRegistry, logger)
+	receptionistSvc.UseCRM(&receptionist.OpsCRM{MM: marketingSvc})
+	receptionistSvc.UseAlerts(notifConfigRepo, adapterRegistry.GetNotification)
+	receptionistSvc.RunJobs(ctx)
 
 	// Phase 1: make the org's configured integrations agent-callable. These
 	// tools resolve the calling org (from the execution context) to its own
@@ -1261,7 +1291,7 @@ func main() {
 	// agent-callable. mcp_list_tools and mcp_call resolve the calling org (from
 	// the execution context) to its own enabled MCP servers at call time, so
 	// agents can discover and invoke any MCP tool inside the ReAct loop.
-	mcpSvc := service.NewMCPService(mcpRepo, logger)
+	mcpSvc := service.NewMCPService(mcpRepo, logger, secretBox.Enabled())
 	for _, it := range tools.NewMCPTools(mcpRepo) {
 		toolRegistry.Register(it)
 	}
@@ -1555,6 +1585,9 @@ func main() {
 
 	// API v1 routes
 	r.Route("/api/v1", func(r chi.Router) {
+		// Live phone calls, from voice-service/ (its own signed tokens).
+		r.Route("/receptionist-voice", receptionistHandler.VoiceRoutes)
+
 		// Public auth routes
 		r.Post("/auth/register", authHandler.Register)
 		r.Post("/auth/login", authHandler.Login)
@@ -1614,6 +1647,19 @@ func main() {
 			// One-off actions that do work show in Tasks (jobs_wiring.go).
 			r.Use(jobs.QuickActions(routeMatcher(root), quickActions))
 
+			// Running an agent takes agents:execute, as it does in chat. Runs
+			// guards a specialist's whole group and lets reading through.
+			canRun := middleware.RequirePermission(rbacSvc, model.PermAgentsExecute)
+			runs := middleware.RequireRunPermission(rbacSvc)
+			// can is any other permission; owns keeps a route inside the
+			// caller's workspace. access_test.go fails on a route with neither.
+			can := func(perms ...string) func(http.Handler) http.Handler {
+				return middleware.RequireAnyPermission(rbacSvc, perms...)
+			}
+			owns := middleware.NewOwnership(pool)
+			// A specialist's run names its agent and board task in the body.
+			ownRun := owns.Body("agent_id=agent", "task_id=task")
+
 			r.Get("/auth/me", authHandler.GetMe)
 			r.Patch("/auth/me", authHandler.UpdateProfile)
 			r.Post("/auth/logout-all", authHandler.LogoutAll)
@@ -1624,17 +1670,18 @@ func main() {
 			// Agents
 			r.Route("/agents", func(r chi.Router) {
 				r.Get("/", agentHandler.List)
-				r.Post("/", agentHandler.Create)
+				r.With(can(model.PermAgentsCreate), owns.Body("manager_id=agent")).Post("/", agentHandler.Create)
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequireAnyPermission(rbacSvc, model.PermAgentsCreate, model.PermAgentsUpdate))
 					r.Post("/import/preview", agentPackHandler.Preview)
 					r.Post("/import", agentPackHandler.Import)
 				})
 				r.Route("/{agentID}", func(r chi.Router) {
+					r.Use(owns.Path("agent", "agentID"))
 					r.Get("/", agentHandler.GetByID)
-					r.Put("/", agentHandler.Update)
-					r.Delete("/", agentHandler.Delete)
-					r.Patch("/status", agentHandler.UpdateStatus)
+					r.With(can(model.PermAgentsUpdate), owns.Body("manager_id=agent")).Put("/", agentHandler.Update)
+					r.With(can(model.PermAgentsDelete)).Delete("/", agentHandler.Delete)
+					r.With(can(model.PermAgentsUpdate)).Patch("/status", agentHandler.UpdateStatus)
 					r.With(middleware.RequirePermission(rbacSvc, model.PermAgentsCreate)).Post("/clone", agentHandler.Clone)
 					r.With(middleware.RequirePermission(rbacSvc, model.PermAgentsRead)).Get("/export", agentPackHandler.Export)
 					r.With(middleware.RequireAnyPermission(rbacSvc, model.PermAgentsCreate, model.PermAgentsDelete)).Post("/import/undo", agentPackHandler.Undo)
@@ -1646,24 +1693,24 @@ func main() {
 					r.Get("/cost/runs/{taskID}", agentCostHandler.Run)
 
 					// Agent LLM execution
-					r.Post("/execute", execHandler.Execute)
+					r.With(canRun).Post("/execute", execHandler.Execute)
 					r.Get("/executions", execHandler.ListByAgent)
 
 					// Autonomous agent goals
 					r.Route("/goals", func(r chi.Router) {
 						r.Get("/", goalHandler.ListGoals)
-						r.Post("/", goalHandler.CreateGoal)
+						r.With(canRun).Post("/", goalHandler.CreateGoal)
 					})
 				})
 			})
 
 			// Goal lookup by ID
-			r.Get("/goals/{goalID}", goalHandler.GetGoal)
+			r.With(owns.Path("goal", "goalID")).Get("/goals/{goalID}", goalHandler.GetGoal)
 
 			// Agent execution lookup by ID (standalone) + trace endpoints
-			r.Get("/executions/{executionID}", execHandler.GetExecution)
-			r.Get("/executions/{executionID}/langchain-traces", execHandler.ListLangChainTraces)
-			r.Get("/executions/{executionID}/langgraph-snapshots", execHandler.ListLangGraphSnapshots)
+			r.With(owns.Path("execution", "executionID")).Get("/executions/{executionID}", execHandler.GetExecution)
+			r.With(owns.Path("execution", "executionID")).Get("/executions/{executionID}/langchain-traces", execHandler.ListLangChainTraces)
+			r.With(owns.Path("execution", "executionID")).Get("/executions/{executionID}/langgraph-snapshots", execHandler.ListLangGraphSnapshots)
 
 			// Execution engines
 			r.Get("/engines", engineHandler.List)
@@ -1672,11 +1719,12 @@ func main() {
 			// Projects
 			r.Route("/projects", func(r chi.Router) {
 				r.Get("/", projectHandler.List)
-				r.Post("/", projectHandler.Create)
+				r.With(can(model.PermProjectsCreate)).Post("/", projectHandler.Create)
 				r.Route("/{projectID}", func(r chi.Router) {
+					r.Use(owns.Path("project", "projectID"))
 					r.Get("/", projectHandler.GetByID)
-					r.Put("/", projectHandler.Update)
-					r.Delete("/", projectHandler.Delete)
+					r.With(can(model.PermProjectsUpdate)).Put("/", projectHandler.Update)
+					r.With(can(model.PermProjectsDelete)).Delete("/", projectHandler.Delete)
 					// Nested tasks route: rewrites project_id from URL path to query param
 					r.Get("/tasks", func(w http.ResponseWriter, r *http.Request) {
 						projectID := chi.URLParam(r, "projectID")
@@ -1694,16 +1742,16 @@ func main() {
 				r.Get("/summary", jobHandler.Summary)
 				r.Get("/throughput", jobHandler.Throughput)
 				r.Get("/agents", jobHandler.UsageByAgent)
-				r.Post("/bulk", jobHandler.Bulk)
+				r.With(canRun).Post("/bulk", jobHandler.Bulk)
 				r.Post("/clear-completed", jobHandler.ClearCompleted)
 				r.Route("/{jobID}", func(r chi.Router) {
 					r.Get("/", jobHandler.Get)
 					r.Delete("/", jobHandler.Delete)
 					r.Get("/events", jobHandler.Events)
 					r.Post("/pause", jobHandler.Pause)
-					r.Post("/resume", jobHandler.Resume)
+					r.With(canRun).Post("/resume", jobHandler.Resume)
 					r.Post("/stop", jobHandler.Stop)
-					r.Post("/retry", jobHandler.Retry)
+					r.With(canRun).Post("/retry", jobHandler.Retry)
 				})
 			})
 
@@ -1711,27 +1759,29 @@ func main() {
 			r.Get("/agent-schemas", agentSchemaHandler.List)
 			r.Get("/agent-schemas/generic", agentSchemaHandler.Generic)
 			r.Route("/tasks", func(r chi.Router) {
-				r.Get("/", taskHandler.List)
-				r.Post("/", taskHandler.Create)
-				r.Post("/launch", taskHandler.Launch)
+				r.With(owns.Query("project", "project_id")).Get("/", taskHandler.List)
+				r.With(can(model.PermTasksCreate), owns.Body("project_id=project", "parent_id=task", "assigned_agent_id=agent", "assigned_user_id=user")).Post("/", taskHandler.Create)
+				r.With(canRun).Post("/launch", taskHandler.Launch)
 				r.Route("/{taskID}", func(r chi.Router) {
+					r.Use(owns.Path("task", "taskID"))
 					r.Get("/", taskHandler.GetByID)
-					r.Put("/", taskHandler.Update)
-					// Stops an active run first, org- and owner-checked.
-					r.Delete("/", taskControlHandler.Delete)
-					r.Post("/pause", taskControlHandler.Pause)
-					r.Post("/resume", taskControlHandler.Resume)
-					r.Post("/stop", taskControlHandler.Stop)
+					r.With(can(model.PermTasksUpdate), owns.Body("assigned_agent_id=agent", "assigned_user_id=user")).Put("/", taskHandler.Update)
+					// Stops an active run first. The handler lets admins delete any
+					// task and others only their own.
+					r.With(can(model.PermTasksDelete, model.PermTasksUpdate)).Delete("/", taskControlHandler.Delete)
+					r.With(can(model.PermTasksUpdate)).Post("/pause", taskControlHandler.Pause)
+					r.With(canRun).Post("/resume", taskControlHandler.Resume)
+					r.With(can(model.PermTasksUpdate)).Post("/stop", taskControlHandler.Stop)
 					// A stalled card: run its agent again, or send it back to todo.
-					r.Post("/retry", taskControlHandler.Retry)
-					r.Post("/cancel", taskControlHandler.Cancel)
-					r.Patch("/transition", taskHandler.Transition)
-					r.Put("/position", taskHandler.Reorder)
+					r.With(canRun).Post("/retry", taskControlHandler.Retry)
+					r.With(can(model.PermTasksUpdate)).Post("/cancel", taskControlHandler.Cancel)
+					r.With(can(model.PermTasksUpdate)).Patch("/transition", taskHandler.Transition)
+					r.With(can(model.PermTasksUpdate)).Put("/position", taskHandler.Reorder)
 					r.Get("/comments", taskHandler.ListComments)
-					r.Post("/comments", taskHandler.AddComment)
+					r.With(can(model.PermTasksUpdate)).Post("/comments", taskHandler.AddComment)
 					r.Get("/history", taskHandler.History)
 					// On-demand agent runs of this task.
-					r.Post("/run", taskRunHandler.CreateRun)
+					r.With(canRun).Post("/run", taskRunHandler.CreateRun)
 					r.Get("/runs", taskRunHandler.ListRuns)
 				})
 			})
@@ -1743,21 +1793,21 @@ func main() {
 			// Organizations
 			r.Route("/organizations/{orgID}", func(r chi.Router) {
 				r.Get("/", orgHandler.GetByID)
-				r.Put("/", orgHandler.Update)
-				r.Put("/chart", orgHandler.UpdateChart)
+				r.With(can(model.PermOrgManage)).Put("/", orgHandler.Update)
+				r.With(can(model.PermAgentsUpdate), owns.Body("agents.agent_id=agent", "agents.manager_id=agent")).Put("/chart", orgHandler.UpdateChart)
 			})
 
 			// Knowledge files (nested under agents)
-			r.Route("/agents/{agentID}/knowledge", func(r chi.Router) {
+			r.With(owns.Path("agent", "agentID")).Route("/agents/{agentID}/knowledge", func(r chi.Router) {
 				r.Get("/", knowledgeHandler.ListByAgent)
-				r.Post("/", knowledgeHandler.CreateFile)
+				r.With(can(model.PermAgentsUpdate)).Post("/", knowledgeHandler.CreateFile)
 				// Externally keyed, versioned items (OpsAPI's approved rules).
-				r.Put("/external/{key}", knowledgeHandler.PutExternal)
-				r.Delete("/external/{key}", knowledgeHandler.DeleteExternal)
+				r.With(can(model.PermAgentsUpdate)).Put("/external/{key}", knowledgeHandler.PutExternal)
+				r.With(can(model.PermAgentsUpdate)).Delete("/external/{key}", knowledgeHandler.DeleteExternal)
 				r.Route("/{fileID}", func(r chi.Router) {
 					r.Get("/", knowledgeHandler.GetFile)
-					r.Put("/", knowledgeHandler.UpdateFile)
-					r.Delete("/", knowledgeHandler.DeleteFile)
+					r.With(can(model.PermAgentsUpdate)).Put("/", knowledgeHandler.UpdateFile)
+					r.With(can(model.PermAgentsUpdate)).Delete("/", knowledgeHandler.DeleteFile)
 				})
 			})
 
@@ -1766,26 +1816,27 @@ func main() {
 				r.Get("/", marketplaceHandler.List)
 				r.Route("/{agentID}", func(r chi.Router) {
 					r.Get("/", marketplaceHandler.GetByID)
-					r.Post("/import", marketplaceHandler.Import)
+					r.With(can(model.PermAgentsCreate)).Post("/import", marketplaceHandler.Import)
 				})
 			})
 
 			// Metrics
 			r.Route("/metrics", func(r chi.Router) {
 				r.Get("/summary", metricsHandler.Summary)
-				r.Get("/agents/{agentID}", metricsHandler.AgentMetrics)
+				r.With(owns.Path("agent", "agentID")).Get("/agents/{agentID}", metricsHandler.AgentMetrics)
 				r.Get("/task-completion", metricsHandler.TaskCompletion)
 			})
 
 			// Workflows
 			r.Route("/workflows", func(r chi.Router) {
 				r.Get("/", workflowHandler.List)
-				r.Post("/", workflowHandler.Create)
+				r.With(can(model.PermWorkflowsCreate), owns.Body("steps.agent_id=agent")).Post("/", workflowHandler.Create)
 				r.Route("/{workflowID}", func(r chi.Router) {
+					r.Use(owns.Path("workflow", "workflowID"))
 					r.Get("/", workflowHandler.GetByID)
-					r.Put("/", workflowHandler.Update)
-					r.Delete("/", workflowHandler.Delete)
-					r.Post("/execute", workflowHandler.ExecuteWorkflow)
+					r.With(can(model.PermWorkflowsUpdate), owns.Body("steps.agent_id=agent")).Put("/", workflowHandler.Update)
+					r.With(can(model.PermWorkflowsDelete)).Delete("/", workflowHandler.Delete)
+					r.With(middleware.RequirePermission(rbacSvc, model.PermWorkflowsExec)).Post("/execute", workflowHandler.ExecuteWorkflow)
 					r.Get("/runs", workflowHandler.ListRuns)
 				})
 			})
@@ -1797,6 +1848,7 @@ func main() {
 			// and publishing are separate so an article can be reviewed in the
 			// UI before it reaches the content repository.
 			r.Route("/blogs", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/config", blogHandler.Config)
 				r.Get("/destinations", blogHandler.Destinations)
 				r.Get("/destinations/check", blogHandler.CheckWebsite)
@@ -1804,6 +1856,7 @@ func main() {
 				r.Post("/generate", blogHandler.Generate)
 				r.Get("/runs", blogHandler.ListRuns)
 				r.Route("/runs/{runID}", func(r chi.Router) {
+					r.Use(owns.Path("blog run", "runID"))
 					r.Get("/", blogHandler.GetRun)
 					r.Get("/articles", blogHandler.ListArticles)
 					r.Post("/publish", blogHandler.Publish)
@@ -1813,16 +1866,17 @@ func main() {
 					r.Post("/cancel", blogHandler.Cancel)
 					r.Delete("/", blogHandler.Delete)
 				})
-				r.Get("/articles/{articleID}", blogHandler.GetArticle)
-				r.Post("/articles/{articleID}/regenerate-cover", blogHandler.RegenerateCover)
-				r.Post("/articles/{articleID}/redraw-images", blogHandler.RedrawImages)
-				r.Post("/articles/{articleID}/resend", blogHandler.ResendArticle)
+				r.With(owns.Path("article", "articleID")).Get("/articles/{articleID}", blogHandler.GetArticle)
+				r.With(owns.Path("article", "articleID")).Post("/articles/{articleID}/regenerate-cover", blogHandler.RegenerateCover)
+				r.With(owns.Path("article", "articleID")).Post("/articles/{articleID}/redraw-images", blogHandler.RedrawImages)
+				r.With(owns.Path("article", "articleID")).Post("/articles/{articleID}/resend", blogHandler.ResendArticle)
 			})
 
 			// Research is exposed on its own, not only via the article
 			// pipeline: "find out about X and come back with sources you have
 			// actually read" is a capability other callers want too.
 			r.Route("/research", func(r chi.Router) {
+				r.Use(runs)
 				// The long budget this route needs is applied by
 				// requestTimeout below, not here — chi middleware nests rather
 				// than overrides, so an inner Timeout cannot lengthen an outer
@@ -1837,8 +1891,9 @@ func main() {
 				r.Get("/capabilities", pentestHandler.GetCapabilities)
 			})
 			r.Route("/pentest-runs", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/", pentestHandler.ListRuns)
-				r.Post("/", pentestHandler.CreateRun)
+				r.With(ownRun).Post("/", pentestHandler.CreateRun)
 				r.Route("/{runID}", func(r chi.Router) {
 					r.Get("/", pentestHandler.GetRun)
 					r.Get("/findings", pentestHandler.ListFindings)
@@ -1849,13 +1904,15 @@ func main() {
 			})
 
 			r.Route("/review-runs", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/repos", reviewHandler.ListRepos)
 				r.Get("/", reviewHandler.ListRuns)
-				r.Post("/", reviewHandler.CreateRun)
+				r.With(ownRun).Post("/", reviewHandler.CreateRun)
 				r.Get("/{runID}", reviewHandler.GetRun)
 			})
 
 			r.Route("/mail", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/connection", mailHandler.GetConnection)
 				r.Patch("/connection", mailHandler.PatchConnection)
 				r.Delete("/connection", mailHandler.Disconnect)
@@ -1876,6 +1933,7 @@ func main() {
 			})
 
 			r.Route("/career", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/profile", careerHandler.GetProfile)
 				r.Patch("/profile", careerHandler.PatchProfile)
 				r.Post("/profile/cv", careerHandler.UploadCV)
@@ -1917,6 +1975,7 @@ func main() {
 			})
 
 			r.Route("/credit-controller", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", creditControllerHandler.Status)
 				r.Get("/summary", creditControllerHandler.Summary)
 				r.Get("/invoices", creditControllerHandler.ListInvoices)
@@ -1942,9 +2001,10 @@ func main() {
 			})
 
 			r.Route("/waf-lab", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", wafLabHandler.Status)
 				r.Get("/runs", wafLabHandler.ListRuns)
-				r.Post("/runs", wafLabHandler.CreateRun)
+				r.With(ownRun).Post("/runs", wafLabHandler.CreateRun)
 				r.Get("/runs/{runID}", wafLabHandler.GetRun)
 				r.Get("/runs/{runID}/steps", wafLabHandler.ListSteps)
 				r.Get("/runs/{runID}/results", wafLabHandler.ListResults)
@@ -1954,25 +2014,28 @@ func main() {
 			})
 
 			r.Route("/seo", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", seoHandler.Status)
 				r.Get("/connections", seoHandler.ListConnections)
 				r.Put("/connections", seoHandler.UpsertConnection)
 				r.Delete("/connections/{name}", seoHandler.DeleteConnection)
 				r.Get("/runs", seoHandler.ListRuns)
-				r.Post("/runs", seoHandler.CreateRun)
+				r.With(ownRun).Post("/runs", seoHandler.CreateRun)
 				r.Get("/runs/{runID}", seoHandler.GetRun)
 				r.Post("/runs/{runID}/cancel", seoHandler.CancelRun)
 			})
 
 			r.Route("/courses", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/runs", courseHandler.ListRuns)
-				r.Post("/runs", courseHandler.CreateRun)
+				r.With(ownRun).Post("/runs", courseHandler.CreateRun)
 				r.Get("/runs/{runID}", courseHandler.GetRun)
 				r.Get("/runs/{runID}/chapters", courseHandler.ListChapters)
 				r.Post("/runs/{runID}/cancel", courseHandler.CancelRun)
 			})
 
 			r.Route("/videos", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/runs", videoHandler.ListRuns)
 				r.Get("/runs/{runID}", videoHandler.GetRun)
 				r.Post("/runs/{runID}/cancel", videoHandler.CancelRun)
@@ -1982,6 +2045,7 @@ func main() {
 			})
 
 			r.Route("/marketing-emails", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/runs", marketingEmailHandler.ListRuns)
 				r.Get("/runs/{runID}", marketingEmailHandler.GetRun)
 				r.Post("/runs/{runID}/regenerate", marketingEmailHandler.Regenerate)
@@ -1990,6 +2054,7 @@ func main() {
 			})
 
 			r.Route("/linkedin", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/connection", linkedInHandler.Status)
 				r.Delete("/connection", linkedInHandler.Disconnect)
 				r.Post("/connection/oauth/start", linkedInHandler.StartConnect)
@@ -1999,9 +2064,17 @@ func main() {
 				r.Post("/posts/{postID}/publish", linkedInHandler.Publish)
 			})
 
-			r.Route("/facebook", facebookHandler.Routes)
+			r.With(runs).Route("/facebook", facebookHandler.Routes)
+
+			// Calls and transcripts are personal data: reading them takes the
+			// permission to change the agent, which viewers do not have.
+			r.Route("/receptionist", func(r chi.Router) {
+				r.Use(middleware.RequirePermission(rbacSvc, model.PermAgentsUpdate))
+				receptionistHandler.Routes(r)
+			})
 
 			r.Route("/meta-leads", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", metaLeadHandler.Status)
 				r.Get("/connections", metaLeadHandler.ListConnections)
 				r.Put("/connections", metaLeadHandler.UpsertConnection)
@@ -2016,22 +2089,25 @@ func main() {
 			})
 
 			r.Route("/secrets-rotation", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", secretsRotHandler.Status)
 				r.Get("/runs", secretsRotHandler.ListRuns)
-				r.Post("/runs", secretsRotHandler.CreateRun)
+				r.With(ownRun).Post("/runs", secretsRotHandler.CreateRun)
 				r.Get("/runs/{runID}", secretsRotHandler.GetRun)
 				r.Post("/runs/{runID}/cancel", secretsRotHandler.CancelRun)
 			})
 
 			r.Route("/linux-patch", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", linuxPatchHandler.Status)
 				r.Get("/runs", linuxPatchHandler.ListRuns)
-				r.Post("/runs", linuxPatchHandler.CreateRun)
+				r.With(ownRun).Post("/runs", linuxPatchHandler.CreateRun)
 				r.Get("/runs/{runID}", linuxPatchHandler.GetRun)
 				r.Post("/runs/{runID}/cancel", linuxPatchHandler.CancelRun)
 			})
 
 			r.Route("/ab-testing", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/status", abTestHandler.Status)
 				r.Get("/experiments", abTestHandler.ListExperiments)
 				r.Get("/experiments/{id}", abTestHandler.GetExperiment)
@@ -2044,19 +2120,20 @@ func main() {
 			// Plugins (user-defined LangGraph/LangChain workflows)
 			r.Route("/plugins", func(r chi.Router) {
 				r.Get("/", pluginHandler.List)
-				r.Post("/", pluginHandler.Create)
+				r.With(can(model.PermAgentsUpdate)).Post("/", pluginHandler.Create)
 				r.Route("/{pluginID}", func(r chi.Router) {
+					r.Use(owns.Path("plugin", "pluginID"))
 					r.Get("/", pluginHandler.GetByID)
-					r.Put("/", pluginHandler.Update)
-					r.Delete("/", pluginHandler.Delete)
-					r.Post("/execute", pluginHandler.Execute)
+					r.With(can(model.PermAgentsUpdate)).Put("/", pluginHandler.Update)
+					r.With(can(model.PermAgentsDelete)).Delete("/", pluginHandler.Delete)
+					r.With(canRun).Post("/execute", pluginHandler.Execute)
 					r.Get("/executions", pluginHandler.ListExecutions)
 				})
 			})
 
 			// SSE Streaming execution
-			r.Post("/stream/execute", streamHandler.StreamExecute)
-			r.Get("/workflows/{workflowID}/stream/{stepName}", streamHandler.StreamWorkflowStep)
+			r.With(canRun, owns.Body("agent_id=agent")).Post("/stream/execute", streamHandler.StreamExecute)
+			r.With(owns.Path("workflow", "workflowID")).Get("/workflows/{workflowID}/stream/{stepName}", streamHandler.StreamWorkflowStep)
 
 			// LLM Provider Configs
 			r.Route("/llm-providers", func(r chi.Router) {
@@ -2064,12 +2141,12 @@ func main() {
 				// Models actually available to run, for the per-agent picker.
 				r.Get("/models", llmProviderHandler.ListModels)
 				r.Get("/", llmProviderHandler.List)
-				r.Post("/", llmProviderHandler.Create)
+				r.With(can(model.PermOrgManage)).Post("/", llmProviderHandler.Create)
 				r.Route("/{providerID}", func(r chi.Router) {
 					r.Get("/", llmProviderHandler.GetByID)
-					r.Put("/", llmProviderHandler.Update)
-					r.Delete("/", llmProviderHandler.Delete)
-					r.Post("/test", llmProviderHandler.Test)
+					r.With(can(model.PermOrgManage)).Put("/", llmProviderHandler.Update)
+					r.With(can(model.PermOrgManage)).Delete("/", llmProviderHandler.Delete)
+					r.With(can(model.PermOrgManage)).Post("/test", llmProviderHandler.Test)
 				})
 			})
 
@@ -2138,11 +2215,12 @@ func main() {
 			r.With(middleware.RequirePermission(rbacSvc, model.PermOrgManage)).Put("/llm-routing", llmRoutingHandler.Put)
 
 			r.Route("/scheduled-tasks", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/", schedulerHandler.List)
-				r.Post("/", schedulerHandler.Create)
+				r.With(owns.Body("agent_id=agent", "workflow_id=workflow", "provider_config_id=provider", "planner_id=agent", "executor_id=agent", "reviewer_id=agent")).Post("/", schedulerHandler.Create)
 				r.Route("/{taskID}", func(r chi.Router) {
 					r.Get("/", schedulerHandler.GetByID)
-					r.Put("/", schedulerHandler.Update)
+					r.With(owns.Body("agent_id=agent", "workflow_id=workflow", "provider_config_id=provider", "planner_id=agent", "executor_id=agent", "reviewer_id=agent")).Put("/", schedulerHandler.Update)
 					r.Delete("/", schedulerHandler.Delete)
 					r.Get("/runs", schedulerHandler.ListRuns)
 					r.Post("/run", schedulerHandler.RunOnce)
@@ -2151,11 +2229,12 @@ func main() {
 
 			// Sessions (context management across LLM switches)
 			r.Route("/sessions", func(r chi.Router) {
+				r.Use(runs)
 				r.Get("/", sessionHandler.List)
-				r.Post("/", sessionHandler.Create)
+				r.With(owns.Body("provider_config_id=provider")).Post("/", sessionHandler.Create)
 				r.Route("/{sessionID}", func(r chi.Router) {
 					r.Get("/", sessionHandler.GetByID)
-					r.Put("/", sessionHandler.Update)
+					r.With(owns.Body("provider_config_id=provider")).Put("/", sessionHandler.Update)
 					r.Delete("/", sessionHandler.Delete)
 					r.Post("/copy-context", sessionHandler.CopyContext)
 					r.Post("/snapshots", sessionHandler.CreateSnapshot)
@@ -2176,54 +2255,46 @@ func main() {
 					r.Delete("/", integHandler.Delete)
 					r.Get("/links", integHandler.ListLinks)
 					r.Get("/sync-logs", integHandler.ListSyncLogs)
-					r.Post("/tasks/{taskID}/link", integHandler.LinkTask)
-					r.Delete("/tasks/{taskID}/link", integHandler.UnlinkTask)
-					r.Post("/links/{linkID}/sync", integHandler.SyncLink)
+					r.With(owns.Path("task", "taskID")).Post("/tasks/{taskID}/link", integHandler.LinkTask)
+					r.With(owns.Path("task", "taskID")).Delete("/tasks/{taskID}/link", integHandler.UnlinkTask)
+					r.With(owns.Path("task link", "linkID")).Post("/links/{linkID}/sync", integHandler.SyncLink)
 				})
 			})
 
 			// MCP servers (Model Context Protocol)
 			r.Route("/mcp-servers", func(r chi.Router) {
-				r.Get("/", mcpHandler.List)
-				r.Post("/", mcpHandler.Create)
+				r.With(can(model.PermAgentsRead)).Get("/", mcpHandler.List)
+				r.With(can(model.PermAgentsUpdate)).Post("/", mcpHandler.Create)
 				r.Route("/{mcpID}", func(r chi.Router) {
-					r.Get("/", mcpHandler.Get)
-					r.Put("/", mcpHandler.Update)
-					r.Delete("/", mcpHandler.Delete)
-					r.Get("/tools", mcpHandler.ListTools)
+					r.Use(owns.Path("mcp", "mcpID"))
+					r.With(can(model.PermAgentsRead)).Get("/", mcpHandler.Get)
+					r.With(can(model.PermAgentsUpdate)).Put("/", mcpHandler.Update)
+					r.With(can(model.PermAgentsDelete)).Delete("/", mcpHandler.Delete)
+					r.With(can(model.PermAgentsRead)).Get("/tools", mcpHandler.ListTools)
 				})
 			})
 
 			// Notifications (Slack, Teams)
-			r.Route("/notifications", func(r chi.Router) {
-				r.Get("/", notifHandler.List)
-				r.Post("/", notifHandler.Create)
-				r.Route("/{configID}", func(r chi.Router) {
-					r.Get("/", notifHandler.Get)
-					r.Put("/", notifHandler.Update)
-					r.Delete("/", notifHandler.Delete)
-					r.Post("/test", notifHandler.Test)
-				})
-			})
+			r.Route("/notifications", notifHandler.Routes(rbacSvc))
 
 			// Human-in-the-loop approvals (Phase 3)
 			r.Route("/approvals", func(r chi.Router) {
 				r.Get("/", approvalHandler.List)
 				r.Route("/{approvalID}", func(r chi.Router) {
 					r.Get("/", approvalHandler.Get)
-					r.Post("/decide", approvalHandler.Decide)
+					r.With(canRun).Post("/decide", approvalHandler.Decide)
 				})
 			})
 
 			// Governance (budgets + policies)
 			r.Route("/governance", func(r chi.Router) {
 				r.Get("/budgets", governanceHandler.ListBudgets)
-				r.Post("/budgets", governanceHandler.UpsertBudget)
-				r.Delete("/budgets/{budgetID}", governanceHandler.DeleteBudget)
+				r.With(can(model.PermBudgetsManage)).Post("/budgets", governanceHandler.UpsertBudget)
+				r.With(can(model.PermBudgetsManage), owns.Path("budget", "budgetID")).Delete("/budgets/{budgetID}", governanceHandler.DeleteBudget)
 				r.Get("/budgets/alerts", governanceHandler.ListAlerts)
 				r.Get("/policies", governanceHandler.ListPolicies)
-				r.Post("/policies", governanceHandler.UpsertPolicy)
-				r.Delete("/policies/{policyID}", governanceHandler.DeletePolicy)
+				r.With(can(model.PermPoliciesManage), owns.Body("agent_id=agent")).Post("/policies", governanceHandler.UpsertPolicy)
+				r.With(can(model.PermPoliciesManage), owns.Path("policy", "policyID")).Delete("/policies/{policyID}", governanceHandler.DeletePolicy)
 			})
 
 			// Usage dashboard: every user's own activity and AI cost; admins
@@ -2245,7 +2316,7 @@ func main() {
 			r.Route("/analytics", func(r chi.Router) {
 				r.Get("/usage", analyticsHandler.UsageTimeSeries)
 				r.Get("/usage/summary", analyticsHandler.OrgUsageSummary)
-				r.Get("/agents/{agentID}", analyticsHandler.AgentAnalytics)
+				r.With(owns.Path("agent", "agentID")).Get("/agents/{agentID}", analyticsHandler.AgentAnalytics)
 				r.Get("/top-agents", analyticsHandler.TopAgents)
 			})
 
@@ -2258,25 +2329,10 @@ func main() {
 			})
 
 			// RBAC (roles and permissions)
-			r.Route("/rbac", func(r chi.Router) {
-				r.Get("/me/permissions", rbacHandler.MyPermissions)
-				r.Get("/roles", rbacHandler.ListRoles)
-				r.Post("/roles", rbacHandler.CreateRole)
-				r.Delete("/roles/{roleID}", rbacHandler.DeleteRole)
-				r.Post("/assignments", rbacHandler.AssignRole)
-				r.Delete("/assignments/{userID}/{roleID}", rbacHandler.RemoveRole)
-				r.Get("/users/{userID}/roles", rbacHandler.ListUserRoles)
-			})
+			r.Route("/rbac", rbacHandler.Routes(rbacSvc))
 
 			// SSO (OIDC config + login flows)
-			r.Route("/sso", func(r chi.Router) {
-				r.Get("/configs", ssoHandler.ListConfigs)
-				r.Post("/configs", ssoHandler.CreateConfig)
-				r.Delete("/configs/{configID}", ssoHandler.DeleteConfig)
-				r.Get("/authorize", ssoHandler.Authorize)
-				r.Post("/callback", ssoHandler.Callback)
-				r.Get("/login-audit", ssoHandler.ListLoginAudit)
-			})
+			r.Route("/sso", ssoHandler.Routes(rbacSvc))
 
 			// Audit logs
 			r.Route("/audit", func(r chi.Router) {
@@ -2287,8 +2343,8 @@ func main() {
 			// Pricing configuration
 			r.Route("/pricing", func(r chi.Router) {
 				r.Get("/", pricingHandler.ListActive)
-				r.Post("/", pricingHandler.Create)
-				r.Delete("/{configID}", pricingHandler.Deactivate)
+				r.With(can(model.PermBudgetsManage)).Post("/", pricingHandler.Create)
+				r.With(can(model.PermBudgetsManage), owns.Path("price", "configID")).Delete("/{configID}", pricingHandler.Deactivate)
 			})
 
 			// Agent leaderboard + anomaly detection
@@ -2315,7 +2371,7 @@ func main() {
 			// Multi-agent collaboration jobs
 			r.Route("/multi-agent/jobs", func(r chi.Router) {
 				r.Get("/", multiAgentHandler.ListJobs)
-				r.Post("/", multiAgentHandler.RunJob)
+				r.With(canRun).Post("/", multiAgentHandler.RunJob)
 				r.Get("/{jobID}", multiAgentHandler.GetJob)
 			})
 
@@ -2326,28 +2382,28 @@ func main() {
 			// Skills registry (OpenClaw-style capability bundles)
 			r.Route("/skills", func(r chi.Router) {
 				r.Get("/", skillHandler.List)
-				r.Post("/", skillHandler.Create)
-				r.Get("/{skillID}", skillHandler.Get)
-				r.Put("/{skillID}", skillHandler.Update)
-				r.Delete("/{skillID}", skillHandler.Delete)
+				r.With(can(model.PermAgentsUpdate)).Post("/", skillHandler.Create)
+				r.With(owns.Path("usable skill", "skillID")).Get("/{skillID}", skillHandler.Get)
+				r.With(can(model.PermAgentsUpdate), owns.Path("skill", "skillID")).Put("/{skillID}", skillHandler.Update)
+				r.With(can(model.PermAgentsDelete), owns.Path("skill", "skillID")).Delete("/{skillID}", skillHandler.Delete)
 			})
 			// Per-agent skill enablement
-			r.Get("/agents/{agentID}/skills", skillHandler.ListForAgent)
-			r.Post("/agents/{agentID}/skills", skillHandler.EnableForAgent)
-			r.Delete("/agents/{agentID}/skills/{skillID}", skillHandler.DisableForAgent)
+			r.With(owns.Path("agent", "agentID")).Get("/agents/{agentID}/skills", skillHandler.ListForAgent)
+			r.With(can(model.PermAgentsUpdate), owns.Path("agent", "agentID"), owns.Body("skill_id=usable skill")).Post("/agents/{agentID}/skills", skillHandler.EnableForAgent)
+			r.With(can(model.PermAgentsUpdate), owns.Path("agent", "agentID")).Delete("/agents/{agentID}/skills/{skillID}", skillHandler.DisableForAgent)
 
 			// Sprints (Scrum-style iteration board)
 			r.Route("/sprints", func(r chi.Router) {
 				r.Get("/", sprintHandler.List)
-				r.Post("/", sprintHandler.Create)
+				r.With(can(model.PermProjectsCreate)).Post("/", sprintHandler.Create)
 				r.Route("/{sprintID}", func(r chi.Router) {
 					r.Get("/", sprintHandler.Get)
-					r.Put("/", sprintHandler.Update)
-					r.Delete("/", sprintHandler.Delete)
-					r.Post("/jobs", sprintHandler.AddJob)
-					r.Delete("/jobs/{jobID}", sprintHandler.RemoveJob)
-					r.Post("/agents", sprintHandler.AddAgent)
-					r.Delete("/agents/{agentID}", sprintHandler.RemoveAgent)
+					r.With(can(model.PermProjectsUpdate)).Put("/", sprintHandler.Update)
+					r.With(can(model.PermProjectsDelete)).Delete("/", sprintHandler.Delete)
+					r.With(can(model.PermProjectsUpdate)).Post("/jobs", sprintHandler.AddJob)
+					r.With(can(model.PermProjectsUpdate)).Delete("/jobs/{jobID}", sprintHandler.RemoveJob)
+					r.With(can(model.PermProjectsUpdate)).Post("/agents", sprintHandler.AddAgent)
+					r.With(can(model.PermProjectsUpdate)).Delete("/agents/{agentID}", sprintHandler.RemoveAgent)
 				})
 			})
 
@@ -2362,7 +2418,7 @@ func main() {
 
 			// Cost-aware agent selection
 			r.Post("/agents/select", selectorHandler.Select)
-			r.Post("/agents/scores/refresh", selectorHandler.RefreshScores)
+			r.With(can(model.PermAgentsUpdate)).Post("/agents/scores/refresh", selectorHandler.RefreshScores)
 
 			// Uploads (MinIO)
 			if uploadHandler != nil {
@@ -2381,8 +2437,8 @@ func main() {
 				r.Get("/usage", imageHandler.Usage)
 				r.Get("/routing", imageHandler.Routing)
 				r.With(middleware.RequirePermission(rbacSvc, model.PermOrgManage)).Put("/routing", imageHandler.PutRouting)
-				r.Post("/generate", imageHandler.Generate)
-				r.Post("/upload", imageHandler.Upload)
+				r.With(canRun).Post("/generate", imageHandler.Generate)
+				r.With(canRun).Post("/upload", imageHandler.Upload)
 				r.Get("/", imageHandler.List)
 			})
 

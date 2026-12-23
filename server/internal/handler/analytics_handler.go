@@ -32,6 +32,10 @@ func (h *AnalyticsHandler) UsageTimeSeries(w http.ResponseWriter, r *http.Reques
 		RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if params.OrgID, err = uuid.Parse(middleware.GetOrgID(r.Context())); err != nil {
+		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
+		return
+	}
 
 	rollups, err := h.svc.UsageTimeSeries(r.Context(), params)
 	if err != nil {

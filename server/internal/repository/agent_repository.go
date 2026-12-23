@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/model"
 )
 
@@ -87,7 +89,7 @@ func (r *agentRepository) FindBuiltinNamed(ctx context.Context, orgID uuid.UUID,
 		}
 		return nil, fmt.Errorf("finding builtin agent %q named %q: %w", builtin, name, err)
 	}
-	return a, nil
+	return visible(a), nil
 }
 
 func (r *agentRepository) FindBuiltin(ctx context.Context, orgID uuid.UUID, builtin string) (*model.Agent, error) {
@@ -104,7 +106,17 @@ func (r *agentRepository) FindBuiltin(ctx context.Context, orgID uuid.UUID, buil
 		}
 		return nil, fmt.Errorf("finding builtin agent %q: %w", builtin, err)
 	}
-	return a, nil
+	return visible(a), nil
+}
+
+// visible hides an agent whose specialist is not switched on for its
+// workspace: to every caller it does not exist.
+func visible(a *model.Agent) *model.Agent {
+	builtin, _ := a.Metadata[model.MetadataKeyBuiltin].(string)
+	if m, ok := agentmodule.Lookup(builtin); ok && !m.AvailableTo(a.OrgID) {
+		return nil
+	}
+	return a
 }
 
 // agentColumns is the single source of truth for the agent SELECT list, paired
@@ -157,16 +169,16 @@ func (r *agentRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.Ag
 		}
 		return nil, fmt.Errorf("finding agent by id: %w", err)
 	}
-	return a, nil
+	return visible(a), nil
 }
 
 func (r *agentRepository) ListByOrg(ctx context.Context, orgID uuid.UUID, params model.PaginationParams, filter AgentListFilter) (*model.PaginatedResponse[model.Agent], error) {
 	params.Normalize()
 
 	// Build dynamic WHERE clause
-	conditions := []string{"org_id = $1"}
-	args := []any{orgID}
-	argIdx := 2
+	conditions := []string{"org_id = $1", "NOT (COALESCE(metadata->>'builtin', '') = ANY($2))"}
+	args := []any{orgID, agentmodule.Hidden(orgID)}
+	argIdx := 3
 
 	if filter.Status != "" {
 		conditions = append(conditions, fmt.Sprintf("status = $%d", argIdx))

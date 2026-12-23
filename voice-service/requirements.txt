@@ -1,0 +1,6 @@
+aiohttp>=3.10,<4
+numpy>=1.26
+onnxruntime>=1.18
+pocket-tts
+PyJWT>=2.8,<3
+silero-vad>=5.1

@@ -322,7 +322,7 @@ func registerConfig(reg *Registry, d Deps) {
 					if s.OrgID != ident.OrgID {
 						continue
 					}
-					r := srow{Name: s.Name, URL: s.URL}
+					r := srow{Name: s.Name, URL: s.PublicURL()}
 					if tools, err := d.MCP.ListTools(ctx, s.ID); err == nil {
 						for _, t := range tools {
 							r.Tools = append(r.Tools, t.Name)
@@ -493,7 +493,7 @@ func registerConfig(reg *Registry, d Deps) {
 				if !m.Found {
 					return clarifyFromMatch("notification", strArg(input, "name"), "name", m.Candidates, func(c model.NotificationConfig) string { return c.Name }), nil
 				}
-				if err := d.Notifications.TestConfig(ctx, m.Exact.ID); err != nil {
+				if err := d.Notifications.TestConfig(ctx, ident.OrgID, m.Exact.ID); err != nil {
 					return nil, err
 				}
 				return &Result{Data: map[string]any{"name": m.Exact.Name, "tested": true}}, nil

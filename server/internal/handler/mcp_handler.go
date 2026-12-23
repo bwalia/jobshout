@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -45,10 +46,21 @@ func (h *MCPHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	m, err := h.svc.Create(r.Context(), orgID, userID, req)
 	if err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
+		respondMCPSaveError(w, err)
 		return
 	}
 	RespondJSON(w, http.StatusCreated, m)
+}
+
+func respondMCPSaveError(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, service.ErrMCPCredentialNeeded), errors.Is(err, service.ErrMCPCredentialInvalid):
+		code = http.StatusBadRequest
+	case errors.Is(err, service.ErrSecretsNotSealed):
+		code = http.StatusServiceUnavailable
+	}
+	RespondError(w, code, err.Error())
 }
 
 // List handles GET /mcp-servers
@@ -101,7 +113,7 @@ func (h *MCPHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	m, err := h.svc.Update(r.Context(), id, req)
 	if err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
+		respondMCPSaveError(w, err)
 		return
 	}
 	RespondJSON(w, http.StatusOK, m)
