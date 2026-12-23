@@ -215,3 +215,9 @@ cms:
 
 insights:
   siteURL: "https://www.jobshout.com"
+
+# "Continue with OpsAPI" on /login and /signup. Prod OpsAPI trusts
+# https://jobshout.co.uk (FRONTEND_BASE_URL; www hops there first) and returns
+# email_verified (bwalia/opsapi#1248).
+opsapiLogin:
+  url: "https://opsapi.workstation.co.uk"
