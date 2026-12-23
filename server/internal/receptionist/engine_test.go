@@ -261,3 +261,84 @@ func TestPhonesAndNames(t *testing.T) {
 		}
 	}
 }
+
+// The record must not say "all answered" when the model, rather than the
+// guard, told the caller we do not know.
+func TestUnanswered_whenTheModelSaysSoItself(t *testing.T) {
+	for _, c := range []struct {
+		ask, model string
+		missed     bool
+	}{
+		{"How much is a radiator?", "I don't have that information.", true},
+		{"How much is a radiator?", "I do not have that information. I can take a message for you, though.", true},
+		{"How much is a radiator?", "Sorry, I don't have the price for that, but I can take a message.", true},
+		{"How much is a radiator?", "I don't have that, but I can take a message.", true},
+		{"How much is a radiator?", "I'm not sure. Would you like to leave a message?", true},
+		{"How much is a radiator?", "I can't confirm that. I can take a message.", true},
+		{"How much is a radiator?", "I don't know. I can take a message.", true},
+		{"How much is a boiler service?", "We offer boiler servicing, but the price is not known.", true},
+		// The price was not asked for, so nothing was missed.
+		{"Do you do boiler servicing?", "We offer boiler servicing, but the price is not known.", false},
+		{"Do you do boiler servicing?", "Yes, we do boiler servicing, but I don't have the price.", false},
+		{"Do you do boiler servicing?", "Yes, we do boiler servicing. The price is not known.", false},
+		{"How much is a boiler service?", "Yes, we do boiler servicing. The price is not known.", true},
+		// Nor does it have to be asked for in so many words.
+		{"And a radiator?", "I don't have a price for that.", true},
+		// Half an answer still leaves something for the business to follow up.
+		{"How much is a call-out, and a radiator?", "A call-out is £65 plus VAT. I don't have any information about that.", true},
+		{"How much is a call-out?", "It's £65 plus VAT.", false},
+		{"How much is a call-out?", "It's £65 plus VAT. I can take a message for you.", false},
+		{"Are you open on Saturday?", "No, we are closed on Saturdays.", false},
+		{"Can I pay cash?", "No, we do not take cash. We take card and bank transfer.", false},
+		{"Can you fit a new boiler?", "No, we do not offer new boilers.", false},
+	} {
+		tk := newTalk(t, c.model)
+		tk.x.entries = plumberKnows
+		tk.x.call.State = tk.x.call.State.begin(1)
+		heard := tk.says(c.ask)
+		if heard == "" || heard == sayUnknown {
+			t.Fatalf("%q: the guard replaced %q, so this tests nothing", c.ask, c.model)
+		}
+		call := tk.x.call
+		record(tk.x.biz, call, []Turn{{Turn: 1, Role: RoleCaller, Content: c.ask}, {Turn: 1, Role: RoleAgent, Content: heard}}, nil)
+		want := OutcomeAnswered
+		if c.missed {
+			want = OutcomeUnanswered
+		}
+		if call.Outcome != want || len(call.Questions) != 1 || call.Questions[0].Answered == c.missed {
+			t.Errorf("caller heard %q: outcome %q, questions %+v; want %q", heard, call.Outcome, call.Questions, want)
+		}
+		if n := len(call.State.Unanswered); n > 1 {
+			t.Errorf("%q: counted %d times", heard, n)
+		}
+	}
+}
+
+func TestUnanswered_evenWhenTheCallerCutsIn(t *testing.T) {
+	tk := newTalk(t, "I don't have that information. I can take a message for you, though.")
+	tk.x.call.State = tk.x.call.State.begin(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	tk.x.emit = func(Event) error { cancel(); return nil }
+	if err := tk.x.answer(ctx, "How much is a radiator?", ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := tk.x.call.State.Unanswered; len(got) != 1 {
+		t.Errorf("unanswered = %v; want the turn they cut short", got)
+	}
+	// A caller who was only pausing gets the same turn again, from scratch.
+	if st := tk.x.call.State.begin(1); len(st.Unanswered) != 0 {
+		t.Errorf("after starting the turn again: %v", st.Unanswered)
+	}
+}
+
+func TestSaysNoInfo_leavesAnswersAlone(t *testing.T) {
+	for _, s := range []string{"We don't have parking.", "We do not have any appointments on Sunday.", "We don't take cash.",
+		"If you're not sure which boiler you have, look on the front.", "I can take a message.", "We can't fit gas hobs."} {
+		if saysNoInfo(s, "How much is it?", false) {
+			t.Errorf("%q is an answer", s)
+		}
+	}
+	if !saysNoInfo("I don’t have that information.", "", true) {
+		t.Error("a curly apostrophe hides a refusal")
+	}
+}

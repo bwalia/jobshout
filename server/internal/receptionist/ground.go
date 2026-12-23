@@ -245,6 +245,35 @@ func (g *ground) supports(s, question string) bool {
 	return false
 }
 
+// reNoInfo is the model saying in its own words that it has no answer.
+// Narrower than reRefusal: "we don't have parking" is an answer.
+var reNoInfo = regexp.MustCompile(`(?i)\b((don'?t|do not|haven'?t|have not) (\w+ly )?(have|got) (((\w|')+ ){0,3}(information|info|details?|answers?)\b|(that|this)\W*($|but\b))` +
+	`|(i|we) (\w+ly )?(don'?t|do not) (\w+ly )?know\b` +
+	`|(i'?m|i am|we'?re|we are) (\w+ly )?not (\w+ly )?(sure|certain)\b` +
+	`|(can'?t|cannot|can not|not able to|unable to) (\w+ly )?(say|confirm|answer)\b` +
+	`|(have|there is|there's) no (information|details)\b` +
+	`|(information|details?) (\w+ ){0,5}?(is not|isn'?t|are not|aren'?t) (known|available)\b)`)
+
+// reNoPrice is the same about a price. The model also adds it unasked ("We
+// service boilers, but the price is not known"), and then nothing was missed.
+var (
+	reNoPrice   = regexp.MustCompile(`(?i)\b((don'?t|do not|haven'?t|have not) (\w+ly )?(have|got) ((\w|')+ ){0,3}(price|pricing|cost)|(price|pricing|cost) (\w+ ){0,5}?(is not|isn'?t) (known|available))\b`)
+	reBut       = regexp.MustCompile(`(?i)\b(but|though|although|however)\b`)
+	reAsksPrice = regexp.MustCompile(`(?i)\b(how much|pric(e|es|ing)|costs?|charges?|fees?|rates?|quote)\b`)
+)
+
+// saysNoInfo reports whether s tells the caller we cannot answer question.
+// later is true when it is not the first sentence of the reply.
+func saysNoInfo(s, question string, later bool) bool {
+	s = strings.ReplaceAll(s, "’", "'")
+	if reNoInfo.MatchString(s) {
+		return true
+	}
+	at := reNoPrice.FindStringIndex(s)
+	// "And a radiator?" can ask for a price too, so only an aside is let off.
+	return at != nil && (reAsksPrice.MatchString(question) || !later && !reBut.MatchString(s[:at[0]]))
+}
+
 // check returns the part of the model's sentence that may be spoken: all of
 // it, all but a leading "yes" or "no" the items do not support, or nothing.
 func (g *ground) check(s, question string) string {

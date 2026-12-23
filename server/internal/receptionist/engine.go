@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -312,8 +313,12 @@ func (x *exchange) unknown() error {
 	return x.say(sayUnknown)
 }
 
+// noAnswer notes that this turn's question was not, or not wholly, answered.
 func (x *exchange) noAnswer() {
-	x.call.State.Unanswered = append(x.call.State.Unanswered, x.call.State.Turn)
+	st := &x.call.State
+	if !slices.Contains(st.Unanswered, st.Turn) {
+		st.Unanswered = append(st.Unanswered, st.Turn)
+	}
 }
 
 var errBlocked = errors.New("reply stopped by the guard")
@@ -380,7 +385,11 @@ func (x *exchange) question(ctx context.Context, text string) error {
 			failed = errBlocked
 		} else {
 			timer.Stop()
-			failed = x.say(s)
+			// Noted as it is said, so it counts even if the caller then cuts in.
+			later := len(x.said) > before
+			if failed = x.say(s); failed == nil && saysNoInfo(s, text, later) {
+				x.noAnswer()
+			}
 		}
 		if failed == nil && len(x.said)-before >= maxReplySents {
 			failed = errEnough
