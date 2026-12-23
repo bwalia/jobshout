@@ -597,6 +597,9 @@ func (r *Runner) buildPost(
 			return opsapi.CreatePostRequest{}, err
 		}
 	} else {
+		// Except checkboxes, which opsapi refuses: articles stored before
+		// renderHTML replaced them still have them.
+		a.HTML = checkboxesToText(a.HTML)
 		if a.Title == "" {
 			a.Title = articleTitle(a.Markdown, a.Topic)
 		}

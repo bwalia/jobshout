@@ -274,6 +274,8 @@ func (s *blogService) completePaused(run *model.BlogRun, summaries []model.BlogR
 		title = run.Articles[0].Title
 	}
 	s.notifyBoard(req.TaskID, "Article ready: "+title+"\n\nOpen /articles/"+run.ID.String(), "done")
-	s.fileCompletedRun(run, req, log)
+	if ferr := s.fileCompletedRun(run, req, log); ferr != nil {
+		s.notifyBoard(req.TaskID, ferr.Error(), "")
+	}
 	return nil
 }
