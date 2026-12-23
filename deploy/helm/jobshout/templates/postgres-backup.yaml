@@ -1,4 +1,13 @@
 {{- if and .Values.postgres.enabled .Values.backup.enabled }}
+{{- /*
+A PVC's storage class cannot change in place. An existing backup volume keeps
+the class it was created with, so moving it to a new class is a data copy done
+by hand (see docs), and an upgrade never fails on an immutable field.
+*/}}
+{{- $backupClass := .Values.backup.storageClass | default .Values.storage.className }}
+{{- with (lookup "v1" "PersistentVolumeClaim" .Release.Namespace "postgres-backup") }}
+{{- $backupClass = .spec.storageClassName }}
+{{- end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -8,7 +17,7 @@ metadata:
     {{- include "jobshout.selector" (dict "name" "postgres-backup") | nindent 4 }}
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: {{ .Values.storage.className }}
+  storageClassName: {{ $backupClass }}
   resources:
     requests:
       storage: {{ .Values.backup.size }}

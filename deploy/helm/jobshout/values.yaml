@@ -573,6 +573,9 @@ postgres:
 # the follow-up.
 backup:
   enabled: true
+  # Storage class for a NEW backup volume; empty means storage.className. An
+  # existing volume keeps its class (see templates/postgres-backup.yaml).
+  storageClass: ""
   schedule: "0 2 * * *"
   retentionDays: 14
   size: 10Gi
