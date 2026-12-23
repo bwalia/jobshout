@@ -597,6 +597,9 @@ func (r *Runner) buildPost(
 			return opsapi.CreatePostRequest{}, err
 		}
 	} else {
+		// Except checkboxes, which opsapi refuses: articles stored before
+		// renderHTML replaced them still have them.
+		a.HTML = checkboxesToText(a.HTML)
 		if a.Title == "" {
 			a.Title = articleTitle(a.Markdown, a.Topic)
 		}
@@ -679,6 +682,30 @@ type ResendResult struct {
 	// ResendCreated (a new draft was filed: the article had no post, or the
 	// CMS no longer had it).
 	Action string `json:"action"`
+}
+
+// CMSPostFinder looks up a post a CMS already has. Declared apart from
+// CMSPublisher so fakes that only create drafts keep compiling.
+type CMSPostFinder interface {
+	FindPost(ctx context.Context, slug, title string) (*opsapi.Post, error)
+}
+
+// FindFiled returns the post cms already has for a, or nil when it has none.
+func (r *Runner) FindFiled(ctx context.Context, cms CMSPublisher, a GeneratedArticle) (*PostedArticle, error) {
+	finder, ok := cms.(CMSPostFinder)
+	if !ok {
+		return nil, fmt.Errorf("blog: this CMS client cannot look posts up")
+	}
+	title := a.Title
+	if title == "" {
+		title = articleTitle(a.Markdown, a.Topic)
+	}
+	post, err := finder.FindPost(ctx, a.Slug, title)
+	if err != nil || post == nil {
+		return nil, err
+	}
+	return &PostedArticle{Slug: a.Slug, PostUUID: post.UUID, PostSlug: post.Slug,
+		Status: post.Status, CoverImageURL: a.CoverImageURL}, nil
 }
 
 // Resend sends one stored article to cms again, as it is — nothing is

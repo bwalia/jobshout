@@ -30,6 +30,19 @@ func TestRenderHTML(t *testing.T) {
 			want:     []string{"<ul>", "<li>one</li>", "<li>two</li>"},
 		},
 		{
+			// opsapi refuses a post with an <input> in it.
+			name:     "a checklist has no form controls",
+			markdown: "# T\n\n- [ ] rotate keys\n- [x] audit access\n\n1. [ ] loose\n\n2. [X] items\n",
+			want:     []string{"<li>☐ rotate keys</li>", "<li>☑ audit access</li>", "☐ loose", "☑ items"},
+			notWant:  []string{"<input"},
+		},
+		{
+			name:     "an input tag in a code sample stays as written",
+			markdown: "# T\n\n```html\n<input disabled=\"\" type=\"checkbox\">\n```",
+			want:     []string{"&lt;input disabled=&quot;&quot; type=&quot;checkbox&quot;&gt;"},
+			notWant:  []string{"☐"},
+		},
+		{
 			name:     "GFM table",
 			markdown: "# T\n\n| a | b |\n|---|---|\n| 1 | 2 |",
 			want:     []string{"<table>", "<th>a</th>", "<td>1</td>"},

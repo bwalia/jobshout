@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -144,5 +145,54 @@ func TestFileCompletedRun_NoCMSConfigured(t *testing.T) {
 
 	if store.run.PublishedAt != nil || len(js.submitted) != 0 {
 		t.Fatal("something was filed with no CMS configured")
+	}
+}
+
+// A post the website refused is on the run and returned for the board, even
+// when Insights took the article afterwards (which clears the run's message).
+func TestFileCompletedRun_FailureIsShownOnTheRun(t *testing.T) {
+	cms := &flakyCMS{okCount: 0}
+	svc, store, js, run := autoFileFixture(true, cms)
+
+	err := svc.fileCompletedRun(run, model.GenerateBlogRequest{AutoPublish: true}, zap.NewNop())
+
+	if err == nil {
+		t.Fatal("a refused post was not reported to the caller")
+	}
+	if len(js.submitted) != 1 {
+		t.Fatalf("Insights received %d items, want 1", len(js.submitted))
+	}
+	if store.run.Status != model.BlogRunStatusCompleted {
+		t.Errorf("run status %q, want it still completed", store.run.Status)
+	}
+	if m := store.run.ErrorMessage; m == nil || !strings.Contains(*m, "Not published to the website") {
+		t.Fatalf("run error message = %v, want it to say the post was not published", m)
+	}
+
+	cms.okCount = 10
+	if _, err := svc.Publish(context.Background(), run.OrgID, run.ID); err != nil {
+		t.Fatalf("Publish afterwards: %v", err)
+	}
+	if store.run.ErrorMessage != nil {
+		t.Errorf("message still on the run after it was published: %q", *store.run.ErrorMessage)
+	}
+}
+
+// An article stored with checkboxes before they were replaced at render time
+// is filed without them: opsapi refuses an <input>.
+func TestFileCompletedRun_StoredChecklistIsFiledWithoutInputs(t *testing.T) {
+	cms := &liveCMS{}
+	svc, store, _, run := autoFileFixture(true, cms)
+	store.storedArticles[0].HTML = `<ul><li><input disabled="" type="checkbox"> Rotate</li>` +
+		`<li><input checked="" disabled="" type="checkbox"> Audit</li></ul>`
+
+	if err := svc.fileCompletedRun(run, model.GenerateBlogRequest{}, zap.NewNop()); err != nil {
+		t.Fatalf("fileCompletedRun: %v", err)
+	}
+	if len(cms.created) != 1 {
+		t.Fatalf("CMS received %d posts, want 1", len(cms.created))
+	}
+	if got, want := cms.created[0].ContentHTML, "<ul><li>☐ Rotate</li><li>☑ Audit</li></ul>"; got != want {
+		t.Errorf("filed HTML = %q, want %q", got, want)
 	}
 }

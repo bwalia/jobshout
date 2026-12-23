@@ -120,6 +120,13 @@ type BlogRepository interface {
 	// ListStaleRunning returns in-flight runs whose last heartbeat (or start)
 	// is before before. The reconciler fails these; it does not restart them.
 	ListStaleRunning(ctx context.Context, before time.Time) ([]*model.BlogRun, error)
+	// SetNextPublish sets when a run's failed publish is tried again; nil for
+	// never. Only while the row is still on attempt.
+	SetNextPublish(ctx context.Context, runID uuid.UUID, attempt int, at *time.Time) error
+	// ClaimPublishRetry takes one completed, unpublished run whose next publish
+	// is due and that has had fewer than maxRetries, counting this try. It is
+	// not offered again until lease has passed. Nil when none is due.
+	ClaimPublishRetry(ctx context.Context, lease time.Duration, maxRetries int) (*model.BlogRun, error)
 }
 
 type blogRepository struct {
@@ -136,7 +143,7 @@ const blogRunColumns = `
 	id, org_id, agent_id, triggered_by, source, status, topics, briefs, model,
 	cms_namespace, articles, steps, error_message,
 	started_at, heartbeat_at, completed_at, published_at, created_at, options,
-	insights_published_at, attempt`
+	insights_published_at, attempt, next_publish_at, publish_retries`
 
 // scanBlogRun reads one row in blogRunColumns order.
 func scanBlogRun(row pgx.Row) (*model.BlogRun, error) {
@@ -147,7 +154,7 @@ func scanBlogRun(row pgx.Row) (*model.BlogRun, error) {
 		&topicsRaw, &briefsRaw, &run.Model, &run.CMSNamespace,
 		&articlesRaw, &stepsRaw, &run.ErrorMessage,
 		&run.StartedAt, &run.HeartbeatAt, &run.CompletedAt, &run.PublishedAt, &run.CreatedAt,
-		&optionsRaw, &run.InsightsPublishedAt, &run.Attempt,
+		&optionsRaw, &run.InsightsPublishedAt, &run.Attempt, &run.NextPublishAt, &run.PublishRetries,
 	)
 	if err != nil {
 		return nil, err
@@ -859,6 +866,38 @@ func (r *blogRepository) BeginResume(ctx context.Context, runID uuid.UUID, attem
 		return false, fmt.Errorf("blog_repo: begin resume: %w", err)
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+func (r *blogRepository) SetNextPublish(ctx context.Context, runID uuid.UUID, attempt int, at *time.Time) error {
+	if _, err := r.pool.Exec(ctx,
+		`UPDATE blog_runs SET next_publish_at = $3 WHERE id = $1 AND attempt = $2`, runID, attempt, at,
+	); err != nil {
+		return fmt.Errorf("blog_repo: set next publish: %w", err)
+	}
+	return nil
+}
+
+func (r *blogRepository) ClaimPublishRetry(ctx context.Context, lease time.Duration, maxRetries int) (*model.BlogRun, error) {
+	// SKIP LOCKED: replicas ticking together take different runs, or none.
+	sql := `UPDATE blog_runs SET
+		    next_publish_at = NOW() + make_interval(secs => $1),
+		    publish_retries = publish_retries + 1
+		WHERE id = (
+		    SELECT id FROM blog_runs
+		    WHERE next_publish_at <= NOW() AND status = 'completed'
+		      AND published_at IS NULL AND publish_retries < $2
+		    ORDER BY next_publish_at LIMIT 1
+		    FOR UPDATE SKIP LOCKED
+		)
+		RETURNING ` + blogRunColumns
+	run, err := scanBlogRun(r.pool.QueryRow(ctx, sql, lease.Seconds(), maxRetries))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("blog_repo: claim publish retry: %w", err)
+	}
+	return run, nil
 }
 
 func (r *blogRepository) ListStaleRunning(ctx context.Context, before time.Time) ([]*model.BlogRun, error) {

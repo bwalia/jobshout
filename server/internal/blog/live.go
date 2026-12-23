@@ -112,6 +112,7 @@ func (r *Runner) takePostLive(ctx context.Context, setter CMSStatusSetter, p Liv
 			return LiveCMSResult{}, fmt.Errorf("render for create-as-published: %w", err)
 		}
 	} else {
+		a.HTML = checkboxesToText(a.HTML)
 		if a.Title == "" {
 			a.Title = articleTitle(a.Markdown, a.Topic)
 		}
