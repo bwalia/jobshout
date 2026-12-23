@@ -139,3 +139,8 @@ insights:
 # own-key switches and key management show in Models & providers.
 modelAccess:
   enforce: "log"
+
+# "Continue with OpsAPI" on /login and /signup. acc-opsapi trusts
+# https://acc.jobshout.co.uk and returns email_verified (bwalia/opsapi#1248).
+opsapiLogin:
+  url: "https://acc-opsapi.workstation.co.uk"
