@@ -14,6 +14,14 @@ export type BlogRunStatus =
   | "failed"
   | "cancelled";
 
+/** "Trying again at 14:20", or null when no automatic publish is due. */
+export function nextPublishLabel(run: BlogRun): string | null {
+  if (run.published_at || !run.next_publish_at) return null;
+  const at = new Date(run.next_publish_at);
+  if (at.getTime() <= Date.now()) return "Trying again shortly.";
+  return `Trying again at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+}
+
 /** Still writing: pending, running, or finishing an article before it pauses. */
 export function isBlogRunWriting(status: BlogRunStatus | undefined): boolean {
   return status === "pending" || status === "running" || status === "pausing";
@@ -244,6 +252,8 @@ export interface BlogRun {
   started_at: string | null;
   completed_at: string | null;
   published_at: string | null;
+  /** When a failed automatic publish is tried again; absent when it won't be. */
+  next_publish_at?: string | null;
   /** When the articles were filed in JobShout.com Insights; independent of the CMS. */
   insights_published_at: string | null;
   created_at: string;

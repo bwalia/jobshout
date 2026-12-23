@@ -28,7 +28,7 @@ import { useAgentSchemas } from "@/lib/hooks/useAgentSchemas";
 import { fieldOptions } from "@/lib/agents/input-schemas";
 import { SignalDot } from "@/components/ui/signal-dot";
 import { cn } from "@/lib/utils/cn";
-import { blogRunTitle, isBlogRunWriting, type BlogRun, type BlogRunStatus } from "@/lib/types/blog";
+import { blogRunTitle, isBlogRunWriting, nextPublishLabel, type BlogRun, type BlogRunStatus } from "@/lib/types/blog";
 
 const STATUS_META: Record<
   BlogRunStatus,
@@ -133,6 +133,7 @@ function RunCard({ run }: { run: BlogRun }) {
     fn();
   };
   const title = blogRunTitle(run);
+  const retryLabel = nextPublishLabel(run);
   const { data: agentCatalog } = useAgentSchemas();
   const reader = audienceLabel(run, agentCatalog);
 
@@ -196,6 +197,7 @@ function RunCard({ run }: { run: BlogRun }) {
           {run.error_message}
         </p>
       )}
+      {retryLabel && <p className="mt-1.5 text-2xs text-muted-foreground">{retryLabel}</p>}
 
       <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-2xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">

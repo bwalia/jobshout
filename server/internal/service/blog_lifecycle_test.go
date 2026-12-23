@@ -76,6 +76,31 @@ func (s *runStore) TouchHeartbeat(_ context.Context, _ uuid.UUID, attempt int) (
 	}
 	return inFlight(s.run.Status) && s.run.Attempt == attempt, nil
 }
+func (s *runStore) SetNextPublish(_ context.Context, _ uuid.UUID, attempt int, at *time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run != nil && s.run.Attempt == attempt {
+		next := *s.run
+		next.NextPublishAt = at
+		s.run = &next
+	}
+	return nil
+}
+func (s *runStore) ClaimPublishRetry(_ context.Context, lease time.Duration, maxRetries int) (*model.BlogRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.run
+	if r == nil || r.NextPublishAt == nil || r.NextPublishAt.After(time.Now()) || r.PublishedAt != nil ||
+		r.Status != model.BlogRunStatusCompleted || r.PublishRetries >= maxRetries {
+		return nil, nil
+	}
+	next, until := *r, time.Now().Add(lease)
+	next.NextPublishAt = &until
+	next.PublishRetries++
+	s.run = &next
+	row := next
+	return &row, nil
+}
 func (s *runStore) BeginRetry(_ context.Context, _ uuid.UUID, attempt int) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -65,6 +66,9 @@ type BlogService interface {
 	// ReapOrphans fails in-flight runs whose writer is gone (heartbeat older
 	// than BLOG_ORPHAN_TIMEOUT). It does not restart them.
 	ReapOrphans(ctx context.Context) (int, error)
+	// StartPublishRetrier tries automatic publishes that failed again, a few
+	// times over the day. Blocks until ctx is cancelled.
+	StartPublishRetrier(ctx context.Context)
 	ListByOrg(ctx context.Context, orgID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.BlogRun], error)
 	// ListByWriter lists one writer builtin's runs (a key of model.BlogWriters).
 	ListByWriter(ctx context.Context, orgID uuid.UUID, builtin string, params model.PaginationParams) (*model.PaginatedResponse[model.BlogRun], error)
@@ -1348,7 +1352,8 @@ func (s *blogService) fileCompletedRun(run *model.BlogRun, req model.GenerateBlo
 		if _, perr := s.Publish(persistCtx(), run.OrgID, run.ID); perr != nil {
 			log.Warn("blog: automatic filing to the CMS failed, the articles are still here",
 				zap.Error(perr))
-			failed = errors.Join(failed, fmt.Errorf("Not published to the website: %w", perr))
+			failed = errors.Join(failed, fmt.Errorf(notPublishedPrefix+"%w", perr))
+			s.schedulePublishRetry(run, 0, log)
 		} else {
 			log.Info("blog: filed articles in the CMS as drafts automatically",
 				zap.Int("articles", len(run.Articles)))
@@ -1364,7 +1369,7 @@ func (s *blogService) fileCompletedRun(run *model.BlogRun, req model.GenerateBlo
 		if _, perr := s.PublishInsights(persistCtx(), run.OrgID, run.ID); perr != nil {
 			log.Warn("blog: automatic filing to Insights failed, the articles are still here",
 				zap.Error(perr))
-			failed = errors.Join(failed, fmt.Errorf("Not filed in Insights: %w", perr))
+			failed = errors.Join(failed, fmt.Errorf(notInsightsPrefix+"%w", perr))
 		} else {
 			log.Info("blog: filed articles for review in Insights automatically",
 				zap.Int("articles", len(run.Articles)))
@@ -1559,6 +1564,10 @@ func (s *blogService) Publish(ctx context.Context, orgID uuid.UUID, runID uuid.U
 		return s.finalizePublished(ctx, run, namespace, time.Now())
 	}
 
+	// A publish tried again replaces the steps of the try before it.
+	run.Steps = slices.DeleteFunc(run.Steps, func(st model.BlogStep) bool {
+		return st.Key == model.BlogStepPublishing || st.Key == model.BlogStepPublished
+	})
 	run.Steps = append(run.Steps, publishSteps()...)
 	tracker := s.newTracker(run)
 
