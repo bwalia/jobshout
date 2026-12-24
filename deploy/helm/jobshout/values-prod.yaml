@@ -57,7 +57,8 @@ api:
   replicas: 2
   resources:
     requests: { cpu: 500m, memory: 512Mi }
-    limits: { cpu: "2", memory: 1Gi }
+    # 1Gi was OOM-killed on 2026-12-23 and 2026-12-24 while drawing covers.
+    limits: { cpu: "2", memory: 2Gi }
 
 web:
   replicas: 2
