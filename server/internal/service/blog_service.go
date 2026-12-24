@@ -25,6 +25,9 @@ import (
 	"github.com/jobshout/server/internal/research"
 )
 
+// blogSourceSchedule is the source of a run the scheduler launched.
+const blogSourceSchedule = "schedule"
+
 // Terminal reasons written onto a run that did not fail on its own. Shown in
 // the UI as error_message, so they are written for a person, not a log line.
 var (
@@ -64,7 +67,7 @@ type BlogService interface {
 	// stuck at running.
 	InterruptAll(reason error)
 	// ReapOrphans fails in-flight runs whose writer is gone (heartbeat older
-	// than BLOG_ORPHAN_TIMEOUT). It does not restart them.
+	// than BLOG_ORPHAN_TIMEOUT), then retries a scheduled one, once.
 	ReapOrphans(ctx context.Context) (int, error)
 	// StartPublishRetrier tries automatic publishes that failed again, a few
 	// times over the day. Blocks until ctx is cancelled.
@@ -2091,7 +2094,8 @@ func (s *blogService) isActive(id uuid.UUID) bool {
 	return ok
 }
 
-// ReapOrphans fails running rows whose writer is gone. Live goroutines in
+// ReapOrphans fails running rows whose writer is gone, and retries a scheduled
+// one once. Live goroutines in
 // this process are skipped — their heartbeat may have just missed a tick.
 func (s *blogService) ReapOrphans(ctx context.Context) (int, error) {
 	if s.repo == nil {
@@ -2118,8 +2122,25 @@ func (s *blogService) ReapOrphans(ctx context.Context) (int, error) {
 		}
 		s.failCreatedRun(run, errRunOrphaned)
 		n++
+		s.retryOrphan(ctx, run)
 	}
 	return n, nil
+}
+
+// retryOrphan starts a scheduled run again after its server died: nobody is
+// watching a schedule to press Retry, so the day's article was simply lost.
+// Only the first attempt is retried, so a run that kills its server cannot do
+// it over and over. Retry claims the attempt, so one replica wins.
+func (s *blogService) retryOrphan(ctx context.Context, run *model.BlogRun) {
+	if run.Source != blogSourceSchedule || run.Attempt > 1 || run.Status != model.BlogRunStatusFailed {
+		return
+	}
+	log := s.logger.With(zap.String("blog_run_id", run.ID.String()))
+	if _, err := s.Retry(ctx, run.OrgID, run.ID); err != nil {
+		log.Warn("blog: could not retry an interrupted scheduled run", zap.Error(err))
+		return
+	}
+	log.Info("blog: retrying an interrupted scheduled run")
 }
 
 // setAgentStatus is best-effort: a status write failing must not fail the run.

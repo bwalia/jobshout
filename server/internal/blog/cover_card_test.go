@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -168,5 +169,23 @@ func TestCoverScene_ReadsTheCardFields(t *testing.T) {
 	short := coverSceneFor(&GeneratedArticle{Title: "T", CoverScene: coverScene{Layout: layoutFlow, Trend: []float64{1, 2}}})
 	if short.Trend != nil {
 		t.Fatalf("a two-point trend was kept: %v", short.Trend)
+	}
+}
+
+// A card once allocated 2.5 GB of glyph cache and OOM-killed the API.
+func TestDrawCard_MemoryStaysSmall(t *testing.T) {
+	const limit = 200 << 20
+	for name, c := range cardCases {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, err := drawCard(c.scene, c.title, "copper"); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		got := after.TotalAlloc - before.TotalAlloc
+		t.Logf("%s: %d MB", name, got>>20)
+		if got > limit {
+			t.Errorf("%s: drawing allocated %d MB, want at most %d", name, got>>20, limit>>20)
+		}
 	}
 }

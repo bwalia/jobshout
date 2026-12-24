@@ -167,8 +167,9 @@ func drawText(dc *gg.Context, e element, alpha float64) {
 		f = drawBold
 	}
 	// A face per call: a font.Face is not safe for concurrent use, and
-	// several pictures can be drawn at once.
-	dc.SetFontFace(truetype.NewFace(f, &truetype.Options{Size: size}))
+	// several pictures can be drawn at once. It caches one glyph: the default
+	// 512 are allocated up front, hundreds of MB at the largest sizes.
+	dc.SetFontFace(truetype.NewFace(f, &truetype.Options{Size: size, GlyphCacheEntries: 1}))
 	dc.SetColor(parseColor(firstNonEmpty(e.Color, e.Fill), color.Black, alpha))
 
 	ax := 0.0
