@@ -2484,6 +2484,8 @@ func main() {
 	// is handled by InterruptAll below; this loop covers the rest. Does not
 	// restart generation — Retry is the user's action.
 	go blogReconciler.Start(ctx)
+	// Automatic publishes that failed are tried again over the day.
+	go blogSvc.StartPublishRetrier(ctx)
 	// Course runs are resumed, not failed: pick up runs handed back at shutdown
 	// or left with a stale heartbeat by a killed pod.
 	go courseSvc.StartResumer(ctx)

@@ -158,7 +158,11 @@ func (p *pen) face(bold bool, size float64) {
 				tt = p.bold
 			}
 		}
-		f = truetype.NewFace(tt, &truetype.Options{Size: size, Hinting: font.HintingFull})
+		// One glyph, not the default 512: the cache is allocated up front at
+		// the size's full glyph box, which is ~100 MB for a card's headline,
+		// and fitLines makes a face per size it tries. A card took 2.5 GB and
+		// OOM-killed prod's API mid-run.
+		f = truetype.NewFace(tt, &truetype.Options{Size: size, Hinting: font.HintingFull, GlyphCacheEntries: 1})
 		p.faces[key] = f
 	}
 	p.dc.SetFontFace(f)

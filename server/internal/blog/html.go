@@ -41,7 +41,25 @@ func renderHTML(markdown string) (string, error) {
 	if err := markdownConverter.Convert([]byte(stripLeadingH1(markdown)), &buf); err != nil {
 		return "", fmt.Errorf("blog: render markdown to html: %w", err)
 	}
-	return strings.TrimSpace(mermaidToImg(buf.String())), nil
+	return strings.TrimSpace(checkboxesToText(mermaidToImg(buf.String()))), nil
+}
+
+// taskCheckbox matches the <input> goldmark emits for a "- [ ]" list item.
+var taskCheckbox = regexp.MustCompile(`<input (checked="" )?disabled="" type="checkbox"(?: /)?>`)
+
+// checkboxesToText rewrites a GFM task list's checkboxes as ☐ and ☑.
+//
+// opsapi refuses a post whose HTML holds an <input> (ACTIVE_CONTENT), so one
+// checklist in an article used to stop the whole post from being filed. Only
+// goldmark's own tag is matched; an <input> shown in a code sample is escaped
+// text and stays as written.
+func checkboxesToText(html string) string {
+	return taskCheckbox.ReplaceAllStringFunc(html, func(tag string) string {
+		if strings.Contains(tag, "checked") {
+			return "☑"
+		}
+		return "☐"
+	})
 }
 
 // mermaidCodeBlock matches the HTML goldmark emits for a ```mermaid fence.

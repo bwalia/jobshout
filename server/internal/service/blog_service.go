@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,9 @@ import (
 	"github.com/jobshout/server/internal/repository"
 	"github.com/jobshout/server/internal/research"
 )
+
+// blogSourceSchedule is the source of a run the scheduler launched.
+const blogSourceSchedule = "schedule"
 
 // Terminal reasons written onto a run that did not fail on its own. Shown in
 // the UI as error_message, so they are written for a person, not a log line.
@@ -63,8 +67,11 @@ type BlogService interface {
 	// stuck at running.
 	InterruptAll(reason error)
 	// ReapOrphans fails in-flight runs whose writer is gone (heartbeat older
-	// than BLOG_ORPHAN_TIMEOUT). It does not restart them.
+	// than BLOG_ORPHAN_TIMEOUT), then retries a scheduled one, once.
 	ReapOrphans(ctx context.Context) (int, error)
+	// StartPublishRetrier tries automatic publishes that failed again, a few
+	// times over the day. Blocks until ctx is cancelled.
+	StartPublishRetrier(ctx context.Context)
 	ListByOrg(ctx context.Context, orgID uuid.UUID, params model.PaginationParams) (*model.PaginatedResponse[model.BlogRun], error)
 	// ListByWriter lists one writer builtin's runs (a key of model.BlogWriters).
 	ListByWriter(ctx context.Context, orgID uuid.UUID, builtin string, params model.PaginationParams) (*model.PaginatedResponse[model.BlogRun], error)
@@ -1323,7 +1330,9 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 	// written, stored and are readable in the UI into a failed run — the work
 	// survives and someone can press the button later.
 	//
-	s.fileCompletedRun(run, req, log)
+	if ferr := s.fileCompletedRun(run, req, log); ferr != nil {
+		s.notifyBoard(taskID, ferr.Error(), "")
+	}
 }
 
 // fileCompletedRun sends a completed run's articles to the destinations it
@@ -1334,20 +1343,28 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 // run (BLOG_AUTO_FILE_CMS). Insights only ever on the run's own auto_publish:
 // the ring setting is about the CMS, and must not start filling the Insights
 // review queue on rings that never asked for it.
-func (s *blogService) fileCompletedRun(run *model.BlogRun, req model.GenerateBlogRequest, log *zap.Logger) {
+//
+// What could not be filed is recorded on the run, which stays completed, and
+// returned for the caller to put on the board: nobody is watching an automatic
+// publish, so a log line alone leaves a missing post as the only sign.
+func (s *blogService) fileCompletedRun(run *model.BlogRun, req model.GenerateBlogRequest, log *zap.Logger) error {
+	var failed error
 	// A writer with a website of its own files there, and only there.
 	ownSite := s.hasDestination(persistCtx(), run)
 	if (req.AutoPublish || s.autoFileCMS) && (ownSite || s.CanPublish()) {
 		if _, perr := s.Publish(persistCtx(), run.OrgID, run.ID); perr != nil {
 			log.Warn("blog: automatic filing to the CMS failed, the articles are still here",
 				zap.Error(perr))
+			failed = errors.Join(failed, fmt.Errorf(notPublishedPrefix+"%w", perr))
+			s.schedulePublishRetry(run, 0, log)
 		} else {
 			log.Info("blog: filed articles in the CMS as drafts automatically",
 				zap.Int("articles", len(run.Articles)))
 		}
 	}
 	if !req.AutoPublish {
-		return
+		s.recordFilingFailure(run.ID, failed, log)
+		return failed
 	}
 	// Other writers reach jobshout.com only when someone publishes live, so
 	// their drafts are not filed for review here.
@@ -1355,6 +1372,7 @@ func (s *blogService) fileCompletedRun(run *model.BlogRun, req model.GenerateBlo
 		if _, perr := s.PublishInsights(persistCtx(), run.OrgID, run.ID); perr != nil {
 			log.Warn("blog: automatic filing to Insights failed, the articles are still here",
 				zap.Error(perr))
+			failed = errors.Join(failed, fmt.Errorf(notInsightsPrefix+"%w", perr))
 		} else {
 			log.Info("blog: filed articles for review in Insights automatically",
 				zap.Int("articles", len(run.Articles)))
@@ -1362,6 +1380,28 @@ func (s *blogService) fileCompletedRun(run *model.BlogRun, req model.GenerateBlo
 	}
 	if !ownSite && !s.CanPublish() && !s.CanPublishInsights() {
 		log.Warn("blog: auto-publish was requested but no destination is configured")
+		failed = errors.Join(failed, errors.New("Not published: no website is configured for this writer"))
+	}
+	s.recordFilingFailure(run.ID, failed, log)
+	return failed
+}
+
+// recordFilingFailure writes why a completed run was not filed onto the run.
+// Written last, after every destination was tried: Publish can fail before it
+// records anything (a website that no longer resolves), and filing in Insights
+// clears the message a CMS failure left.
+func (s *blogService) recordFilingFailure(runID uuid.UUID, failed error, log *zap.Logger) {
+	if failed == nil {
+		return
+	}
+	run, err := s.repo.GetByID(persistCtx(), runID)
+	if err == nil && run != nil {
+		msg := failed.Error()
+		run.ErrorMessage = &msg
+		err = s.repo.Update(persistCtx(), run)
+	}
+	if err != nil {
+		log.Error("blog_svc: failed to record that the run was not filed", zap.Error(err))
 	}
 }
 
@@ -1527,6 +1567,10 @@ func (s *blogService) Publish(ctx context.Context, orgID uuid.UUID, runID uuid.U
 		return s.finalizePublished(ctx, run, namespace, time.Now())
 	}
 
+	// A publish tried again replaces the steps of the try before it.
+	run.Steps = slices.DeleteFunc(run.Steps, func(st model.BlogStep) bool {
+		return st.Key == model.BlogStepPublishing || st.Key == model.BlogStepPublished
+	})
 	run.Steps = append(run.Steps, publishSteps()...)
 	tracker := s.newTracker(run)
 
@@ -2050,7 +2094,8 @@ func (s *blogService) isActive(id uuid.UUID) bool {
 	return ok
 }
 
-// ReapOrphans fails running rows whose writer is gone. Live goroutines in
+// ReapOrphans fails running rows whose writer is gone, and retries a scheduled
+// one once. Live goroutines in
 // this process are skipped — their heartbeat may have just missed a tick.
 func (s *blogService) ReapOrphans(ctx context.Context) (int, error) {
 	if s.repo == nil {
@@ -2077,8 +2122,25 @@ func (s *blogService) ReapOrphans(ctx context.Context) (int, error) {
 		}
 		s.failCreatedRun(run, errRunOrphaned)
 		n++
+		s.retryOrphan(ctx, run)
 	}
 	return n, nil
+}
+
+// retryOrphan starts a scheduled run again after its server died: nobody is
+// watching a schedule to press Retry, so the day's article was simply lost.
+// Only the first attempt is retried, so a run that kills its server cannot do
+// it over and over. Retry claims the attempt, so one replica wins.
+func (s *blogService) retryOrphan(ctx context.Context, run *model.BlogRun) {
+	if run.Source != blogSourceSchedule || run.Attempt > 1 || run.Status != model.BlogRunStatusFailed {
+		return
+	}
+	log := s.logger.With(zap.String("blog_run_id", run.ID.String()))
+	if _, err := s.Retry(ctx, run.OrgID, run.ID); err != nil {
+		log.Warn("blog: could not retry an interrupted scheduled run", zap.Error(err))
+		return
+	}
+	log.Info("blog: retrying an interrupted scheduled run")
 }
 
 // setAgentStatus is best-effort: a status write failing must not fail the run.

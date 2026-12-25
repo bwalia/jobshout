@@ -27,7 +27,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { RunSteps } from "@/components/blog/RunSteps";
 import { ArticleViewer } from "@/components/blog/ArticleViewer";
 import { cn } from "@/lib/utils/cn";
-import { blogRunTitle, isBlogRunWriting } from "@/lib/types/blog";
+import { blogRunTitle, nextPublishLabel, isBlogRunWriting } from "@/lib/types/blog";
 import { useAgent } from "@/lib/hooks/useAgents";
 import { agentHref } from "@/lib/agents/links";
 
@@ -337,6 +337,9 @@ export default function ArticleRunPage() {
             <p className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-xs text-destructive">
               {run.error_message}
             </p>
+            {nextPublishLabel(run) && (
+              <p className="mt-1 text-xs text-muted-foreground">{nextPublishLabel(run)}</p>
+            )}
           </div>
         )}
       </div>

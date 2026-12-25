@@ -28,7 +28,7 @@ import { useAgentSchemas } from "@/lib/hooks/useAgentSchemas";
 import { fieldOptions } from "@/lib/agents/input-schemas";
 import { SignalDot } from "@/components/ui/signal-dot";
 import { cn } from "@/lib/utils/cn";
-import { blogRunTitle, isBlogRunWriting, type BlogRun, type BlogRunStatus } from "@/lib/types/blog";
+import { blogRunTitle, isBlogRunWriting, nextPublishLabel, type BlogRun, type BlogRunStatus } from "@/lib/types/blog";
 
 const STATUS_META: Record<
   BlogRunStatus,
@@ -71,8 +71,18 @@ const STATUS_META: Record<
   },
 };
 
-function StatusBadge({ status }: { status: BlogRunStatus }) {
-  const meta = STATUS_META[status] ?? STATUS_META.pending;
+/** The articles were written, but publishing or part of the run failed. */
+const NEEDS_ATTENTION = {
+  label: "Needs attention",
+  icon: AlertTriangle,
+  className: "bg-signal-warn/15 text-signal-warn",
+};
+
+function StatusBadge({ run }: { run: BlogRun }) {
+  const meta =
+    run.status === "completed" && run.error_message
+      ? NEEDS_ATTENTION
+      : (STATUS_META[run.status] ?? STATUS_META.pending);
   const Icon = meta.icon;
   return (
     <span
@@ -123,6 +133,7 @@ function RunCard({ run }: { run: BlogRun }) {
     fn();
   };
   const title = blogRunTitle(run);
+  const retryLabel = nextPublishLabel(run);
   const { data: agentCatalog } = useAgentSchemas();
   const reader = audienceLabel(run, agentCatalog);
 
@@ -135,7 +146,7 @@ function RunCard({ run }: { run: BlogRun }) {
         <h3 className="line-clamp-2 text-sm font-semibold text-foreground">
           {title}
         </h3>
-        <StatusBadge status={run.status} />
+        <StatusBadge run={run} />
       </div>
 
       {run.topics.length > 1 && (
@@ -178,7 +189,7 @@ function RunCard({ run }: { run: BlogRun }) {
         </p>
       )}
 
-      {run.status === "failed" && run.error_message && (
+      {(run.status === "failed" || run.status === "completed") && run.error_message && (
         <p
           className="mt-3 line-clamp-3 rounded bg-destructive/5 px-2 py-1.5 text-2xs text-destructive"
           title={run.error_message}
@@ -186,6 +197,7 @@ function RunCard({ run }: { run: BlogRun }) {
           {run.error_message}
         </p>
       )}
+      {retryLabel && <p className="mt-1.5 text-2xs text-muted-foreground">{retryLabel}</p>}
 
       <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-2xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">

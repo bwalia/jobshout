@@ -200,6 +200,10 @@ type BlogRun struct {
 	Attempt     int        `json:"attempt"`
 	CompletedAt *time.Time `json:"completed_at"`
 	PublishedAt *time.Time `json:"published_at"`
+	// NextPublishAt is when a failed automatic publish is tried again; nil
+	// when no try is due. PublishRetries counts the tries so far.
+	NextPublishAt  *time.Time `json:"next_publish_at,omitempty"`
+	PublishRetries int        `json:"publish_retries,omitempty"`
 	// InsightsPublishedAt is when the run's articles were filed in JobShout.com
 	// Insights. Independent of PublishedAt (the CMS): either, both or neither.
 	InsightsPublishedAt *time.Time `json:"insights_published_at"`

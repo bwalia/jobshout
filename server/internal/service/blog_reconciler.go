@@ -10,14 +10,14 @@ import (
 const blogReconcilerInterval = 60 * time.Second
 
 // blogOrphanReaper is the slice of BlogService the reconciler needs: fail
-// rows whose writer is gone, do not start new work.
+// rows whose writer is gone, and retry a scheduled one once.
 type blogOrphanReaper interface {
 	ReapOrphans(ctx context.Context) (int, error)
 }
 
 // BlogReconciler ticks ReapOrphans so a SIGKILL / OOM / node drain cannot
-// leave blog_runs stuck at running. It does not re-dispatch generation —
-// Retry is the user's action.
+// leave blog_runs stuck at running. A scheduled run is retried
+// once; for any other, Retry is the user's action.
 type BlogReconciler struct {
 	reaper   blogOrphanReaper
 	interval time.Duration

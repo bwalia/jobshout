@@ -50,6 +50,12 @@ pythonRuntime:
 storage:
   postgres: 15Gi
 
+# Backups on Longhorn with two replicas on different nodes, so losing any one
+# node (the database's included) keeps them. Not node-local: they used to sit on
+# ubuntu001, a cordoned control-plane node, where new backup pods cannot run.
+backup:
+  storageClass: longhorn-backup
+
 # WAF Efficacy Lab — off in this ring. int is the proving ring: a run is watched
 # end-to-end there before any other ring points the agent at live traffic.
 #
@@ -139,3 +145,8 @@ insights:
 # own-key switches and key management show in Models & providers.
 modelAccess:
   enforce: "log"
+
+# "Continue with OpsAPI" on /login and /signup. acc-opsapi trusts
+# https://acc.jobshout.co.uk and returns email_verified (bwalia/opsapi#1248).
+opsapiLogin:
+  url: "https://acc-opsapi.workstation.co.uk"

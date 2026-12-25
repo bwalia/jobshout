@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -192,6 +193,62 @@ func (c *Client) CreatePost(ctx context.Context, req CreatePostRequest) (*Post, 
 	}
 	return &env.Data, nil
 }
+
+// FindPost returns the namespace's post with this title and slug, or nil when
+// there is none. The slug may carry the "-2" opsapi adds when one is taken.
+// Needs the cms:read scope.
+func (c *Client) FindPost(ctx context.Context, slug, title string) (*Post, error) {
+	slug, title = strings.TrimSpace(slug), strings.TrimSpace(title)
+	if slug == "" || title == "" {
+		return nil, fmt.Errorf("opsapi: find post: slug and title are both needed")
+	}
+	q := url.Values{"search": {title}, "perPage": {"100"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/api/v2/cms/posts?"+q.Encode(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("opsapi: build post search: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Namespace-Slug", c.cfg.Namespace)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("opsapi: find post %q: %w", title, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("opsapi: find post %q failed (status %d): %s", title, resp.StatusCode, readBodySnippet(resp))
+	}
+	var env struct {
+		Success bool            `json:"success"`
+		Data    json.RawMessage `json:"data"`
+		Error   string          `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+		return nil, fmt.Errorf("opsapi: decode post search: %w", err)
+	}
+	if !env.Success {
+		return nil, fmt.Errorf("opsapi: find post %q: %s", title, env.Error)
+	}
+	// Lua encodes an empty list as {}.
+	data := bytes.TrimSpace(env.Data)
+	if string(data) == "{}" {
+		return nil, nil
+	}
+	var posts []Post
+	if err := json.Unmarshal(data, &posts); err != nil {
+		return nil, fmt.Errorf("opsapi: decode post search: %w", err)
+	}
+	for i, p := range posts {
+		suffix, ok := strings.CutPrefix(p.Slug, slug)
+		if ok && strings.TrimSpace(p.Title) == title && (suffix == "" || slugCopy.MatchString(suffix)) {
+			return &posts[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// slugCopy is what opsapi appends to a slug that is already taken.
+var slugCopy = regexp.MustCompile(`^-\d+$`)
 
 // SetPostStatus changes one post's status — used to take a draft live — via
 // opsapi's PUT /api/v2/cms/posts/{uuid}, which applies only the fields sent.

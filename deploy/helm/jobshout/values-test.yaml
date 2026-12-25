@@ -148,3 +148,8 @@ insights:
 # own-key switches and key management show in Models & providers.
 modelAccess:
   enforce: "log"
+
+# "Continue with OpsAPI" on /login and /signup. test-opsapi trusts
+# https://test.jobshout.co.uk and returns email_verified (bwalia/opsapi#1248).
+opsapiLogin:
+  url: "https://test-opsapi.workstation.co.uk"
