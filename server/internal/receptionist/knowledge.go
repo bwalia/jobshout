@@ -2,6 +2,7 @@ package receptionist
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -273,6 +274,46 @@ func items(b *Business, entries []Entry, now time.Time) []item {
 		}
 	}
 	return out
+}
+
+var (
+	// reOverview is a caller asking what they can ask.
+	reOverview = regexp.MustCompile(`(?i)\b((what|which|any|some|the|your|more|of)( \w+)? (information|info|details|services|things)\b.*\b(you|me)\b|you\b.*\b(give|provide|tell|offer|have|help)\b.*\b(information|info|details)\b|(what|how) (can|could) you (help|do|offer|provide|tell me)\b|what do you (offer|provide)\b|what (you can|can you) (help|do|offer|provide|tell|give)\b)`)
+	// reParticular is a question about one thing we may know, in words too
+	// common for ground.needs to list.
+	reParticular = regexp.MustCompile(`(?i)\b(pric\w+|costs?|charg\w+|fees?|rates?|pay\w*|open\w*|clos\w+|hours?|areas?|locat\w+|based|place|staff|team|number|install\w*|visit\w*|jobs?|work\w*|quote|vat|when|where|who)\b`)
+)
+
+// overview says what callers can ask about, from the headings of what is
+// approved, or "". An FAQ's heading is a question, so those are left out.
+func overview(b *Business, entries []Entry) string {
+	var about []string
+	if b.hoursKnown() {
+		about = append(about, "our opening hours")
+	}
+	for i := range entries {
+		e := &entries[i]
+		if !e.Approved || !e.Offered && e.Kind == KindService || e.Kind == KindFAQ || e.Title == "" || reUrgent.MatchString(e.Title+" "+e.Body) {
+			continue
+		}
+		t := e.Title
+		if len(t) > 1 && strings.ToUpper(t[1:2]) != t[1:2] {
+			t = strings.ToLower(t[:1]) + t[1:]
+		}
+		about = append(about, t)
+	}
+	const most = 6
+	switch n := len(about); {
+	case n == 0:
+		return ""
+	case n > most:
+		about = append(about[:most:most], "a few other things")
+	}
+	list := about[len(about)-1]
+	if len(about) > 1 {
+		list = strings.Join(about[:len(about)-1], ", ") + " and " + list
+	}
+	return "I can tell you about " + list + ". What would you like to know?"
 }
 
 // Check is one line of the setup checklist.

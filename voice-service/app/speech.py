@@ -13,6 +13,8 @@ from app.spoken import spoken
 
 # What Whisper writes for noise and silence.
 _NOISE = re.compile(r"[\[(*♪][^\])*♪]*[\])*♪]")
+# Seconds of voice in a word said quickly.
+_WORD = 0.15
 _PHANTOM = {"you", "thank you", "thanks for watching", "bye", ""}
 
 
@@ -22,11 +24,29 @@ class WhisperSTT:
     def __init__(self, http: aiohttp.ClientSession, url: str = config.STT_URL) -> None:
         self.http, self.url = http, url
 
-    async def transcribe(self, pcm: np.ndarray) -> str:
+    async def transcribe(self, pcm: np.ndarray, hint: str = "", voiced: float = 0.0) -> str:
+        """hint is what callers are likely to say, to choose between words that
+        sound alike. voiced is how many seconds of pcm sounded like a voice."""
+        text = await self._ask(pcm, hint)
+        # Given noise, Whisper reads the hint back. Without it, noise comes out
+        # as nothing, and speech as something, if not always the right words.
+        # Enough voice for that many words is proof already, and quicker.
+        said = _plain(text)
+        if hint and f" {said} " in f" {_plain(hint)} " and voiced < _WORD * len(said.split()):
+            if not _plain(await self._ask(pcm, "")):
+                return ""
+        # Very short sounds are where Whisper makes things up.
+        if len(pcm) < 0.6 * audio.RATE and text.lower().strip(" .!") in _PHANTOM:
+            return ""
+        return text
+
+    async def _ask(self, pcm: np.ndarray, hint: str) -> str:
         form = aiohttp.FormData()
         form.add_field("file", audio.wav(pcm), filename="a.wav", content_type="audio/wav")
         form.add_field("response_format", "json")
         form.add_field("temperature", "0")
+        if hint:
+            form.add_field("prompt", hint)
         # Whisper always works through 30 s; half that is plenty for most
         # turns and quicker. Longer speech needs the whole window.
         if len(pcm) < 14 * audio.RATE:
@@ -34,11 +54,11 @@ class WhisperSTT:
         async with self.http.post(self.url, data=form, timeout=aiohttp.ClientTimeout(total=8)) as r:
             r.raise_for_status()
             text = (await r.json(content_type=None)).get("text", "")
-        text = " ".join(_NOISE.sub(" ", text).split())
-        # Very short sounds are where Whisper makes things up.
-        if len(pcm) < 0.6 * audio.RATE and text.lower().strip(" .!") in _PHANTOM:
-            return ""
-        return text
+        return " ".join(_NOISE.sub(" ", text).split())
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9']+", text.lower()))
 
 
 class PocketTTS:

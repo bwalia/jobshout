@@ -1,0 +1,30 @@
+{
+  "about": "FAQs for the Workstation shop test business. Shortened for the phone from the shop's own text in workstation-website/shop: data/knowledge-faq.json, data/catalog.seed.json, src/lib/legal/documents.ts and src/i18n/messages/en. Check them against the site before real callers hear them.",
+  "faqs": [
+    ["Can I return something?", "Business customers can return unopened stock items within 30 days of delivery, but ask us for a returns number first. Consumers can cancel within 14 days of receiving the goods. Systems built to your specification can only come back if they are faulty."],
+    ["What warranty do I get?", "Systems we build come with three years return-to-base warranty as standard, and the exact cover is on your quote. Parts carry their manufacturer's warranty, and we help you claim it."],
+    ["What if my item arrives damaged?", "Please check the goods when they arrive and tell us about any visible damage within 3 working days."],
+    ["How much is delivery?", "Any delivery charge is shown before you pay. For high-value systems we may book a delivery slot or ask for a signature."],
+    ["Can I change my delivery address or day?", "Yes, you can ask for a delivery change from your order page on the website, after signing in with the email address on the order. We then confirm the change by email or text."],
+    ["Are your prices with or without VAT?", "Catalogue prices are in pounds without VAT. VAT is added and shown separately before you pay."],
+    ["How can I pay?", "You can pay by card or by bank transfer. Card payments are taken by Stripe, and we never see or store your card number."],
+    ["How do I get a quote?", "Use Request a quote on the website. Tell us the exact product, how many you need, the delivery country and your timescale, and our team will confirm the price and lead time in writing."],
+    ["Can you match a price or give a discount?", "We only give firm prices in a written quote, after our team has checked stock and price with our suppliers. We do not match target prices before that check."],
+    ["How long does a quote last?", "A written quote holds its prices until the date shown on it. After that we price it again."],
+    ["Is the stock on the website real?", "Yes, the stock level on each product page is what we can ship from stock today. Anything beyond that comes from our suppliers with the lead time shown. Stock is not reserved until you pay."],
+    ["Can you build a custom workstation?", "Yes, we build workstations to your exact specification, from pilot units to larger batches. Every system is built and tested before it ships, and we do not swap parts without your written approval."],
+    ["Can you supply GeForce RTX 5090 or 5080 cards in bulk?", "We cannot take on large GeForce orders with confidence, because supply is very limited. Small quantities are sold at the stock and price shown on the website. For work that needs many cards we usually suggest RTX PRO Blackwell cards."],
+    ["Can you supply RTX PRO 6000 or H200 cards in volume?", "Yes, we can source them in volume, but supply is limited and lead times are long. Our team checks real stock with suppliers before giving you a firm written quote."],
+    ["Can you ship outside the UK?", "Sometimes. Advanced AI cards and servers are under export controls, so we first need to know the end user, the intended use and where they will be installed. Exports are only confirmed in a written quote."],
+    ["What is a Trade Account?", "A Trade Account is free. It gives you trade prices, saved quotes with your purchase order number and a free compliance check for data-centre cards and export orders. You can open one on the website."],
+    ["Can you design and install a whole AI system?", "Yes, we can design, build and deploy the whole system, including servers, networking, storage and software. Our UK engineers support it after installation."],
+    ["Do you have private AI machines for law firms?", "Yes, we build private AI workstations for law firms that run on the firm's own network, so no client data leaves the building. They do not need a permanent internet connection."],
+    ["How do I choose the right GPU and memory?", "It depends on the size of the AI model and how many people use it at the same time, not on how many staff you have. Our team can size it for you if you tell them what you want to run."],
+    ["What if my order is delayed?", "Lead times are estimates, and we tell you promptly about any delay. If a delay is more than 30 days beyond the estimate, you can cancel that item for a full refund."],
+    ["What do you sell?", "We sell AI workstations, GPU servers, rack and edge servers, graphics cards, laptops, Mac Studios, storage and networking. You can see the full range on the website."],
+    ["Which laptop brands do you have?", "We list workstation laptops from Dell, Lenovo, HP, MSI, ASUS, Microsoft and Juno. The website shows each model and its stock."],
+    ["Which GPU servers do you have, and are they in stock?", "We list GPU servers from Supermicro, Dell, HPE, MSI, ASUS and Gigabyte. Stock changes, so please check the product page, which shows what we can ship today."],
+    ["Which graphics cards do you sell?", "We list graphics cards from NVIDIA, AMD, MSI and Intel. The product page shows the stock of each card."],
+    ["What is the price of a product?", "Prices change often, so I cannot give one on this call. The website shows current prices without VAT, and our team can send you a firm price in a written quote."]
+  ]
+}

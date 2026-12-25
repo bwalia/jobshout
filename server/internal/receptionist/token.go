@@ -11,6 +11,7 @@ import (
 const (
 	audService = "receptionist-voice"
 	audCall    = "receptionist-call"
+	audTalk    = "receptionist-talk"
 )
 
 var errToken = errors.New("invalid or expired token")

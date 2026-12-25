@@ -1,7 +1,8 @@
-"""Sets up two made-up businesses through the API, as an admin would."""
+"""Sets up the test businesses through the API, as an admin would."""
 
 import json
 import os
+import pathlib
 import sys
 import urllib.error
 import urllib.request
@@ -12,6 +13,8 @@ WEEK = [{"day": d, "open": "08:00", "close": "17:30"} for d in range(1, 6)]
 # Always open, so putting a caller through can be tried at any hour.
 ALWAYS = [{"day": d, "open": "00:00", "close": "23:59"} for d in range(1, 8)]
 
+# The Workstation shop's own FAQs, shortened for the phone.
+SHOP = json.loads((pathlib.Path(__file__).parent / "workstation-shop.json").read_text())["faqs"]
 
 
 def fact(title, body):
@@ -45,6 +48,8 @@ BUSINESSES = [
         service("Check-up", pounds=48),
         fact("Parking", "There is free parking behind the building."),
     ]),
+    # No opening hours: the shop publishes none, only its members' phone line's.
+    ({"name": "Workstation Shop", "enabled": True}, "102", [], [faq(q, a) for q, a in SHOP]),
 ]
 
 

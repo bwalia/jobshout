@@ -29,6 +29,10 @@ export const updateBusiness = async (id: string, patch: Partial<Business>) =>
   (await apiClient.put<Business>(at(id), patch)).data;
 export const deleteBusiness = (id: string) => apiClient.delete(at(id));
 
+export const getStatus = () => get<{ talk: boolean }>(`${ROOT}/status`);
+/** Lets this browser start one spoken call, within 30 seconds. */
+export const getTalkTicket = async (b: string) => (await apiClient.post<{ ticket: string }>(at(b, "/talk"))).data.ticket;
+
 export const getSetup = (b: string) => get<Setup>(at(b, "/setup"));
 export const getUsage = async () => (await get<{ businesses: UsageRow[] }>(`${ROOT}/usage`)).businesses;
 

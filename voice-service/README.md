@@ -16,7 +16,7 @@ sent to an outside service.
 
 - The caller speaks: we stop talking within about a quarter of a second.
 - They pause: transcribing and thinking start straight away, but the answer is
-  only spoken once they have been quiet for 0.6 s (1.1 s while they read out a
+  only spoken once they have been quiet for 0.9 s (1.1 s while they read out a
   number or a message). If they carry on, the early answer is thrown away.
 - They press 0: they are put through, or a message is taken. The model is not
   involved.
@@ -30,9 +30,10 @@ Needs Docker, Go, Ollama with `llama3.2:3b`, `whisper-server` (whisper.cpp) and
 Python 3.12. Nothing here reaches a real phone line.
 
     uv venv -p 3.12 .venv && uv pip install -r requirements.txt
-    curl -L -o .run/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+    curl -L -o .run/ggml-small.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin
     local/run.sh up        # database, Asterisk, API, speech, this service
-    local/run.sh seed      # two made-up businesses: dial 100 and 101
+    local/run.sh web       # a second API for the dashboard, on port 28282
+    local/run.sh seed      # test businesses: dial 100, 101 and 102 (the Workstation shop's FAQs)
     local/run.sh call 100 steps.json out
     local/run.sh down -v   # stop and delete the test data
 
@@ -43,6 +44,11 @@ The first start downloads the voices. After that set `HF_HUB_OFFLINE=1`.
 mu-law clips and scripts in `.run/clips`; results and both sides of the test
 call land in `.run/out`. Docker on a Mac does not pass phone audio (UDP) to the
 host, so a desktop softphone needs a Linux machine or a VM with its own address.
+
+To speak to it yourself, use **Start talking** on the agent's Workspace tab: the
+browser's microphone goes through the API (`receptionist-voice/talk`) to this
+service. It needs https or localhost, takes one of the `VOICE_MAX_CALLS` lines
+and is recorded in the history like any call. Transfers are named, not dialled.
 
 ## Settings
 
@@ -56,6 +62,10 @@ separated by commas. Everywhere else the agent is not created, listed or
 mentioned, its API answers 404 and its numbers are not answered. Empty means
 nowhere, and there is no way to say "all". A change needs an API restart.
 `run.sh seed` sets it for the test workspace.
+
+Talking from the browser also needs `RECEPTIONIST_VOICE_URL` and
+`RECEPTIONIST_VOICE_PASSWORD` (this service's `VOICE_PASSWORD`) on the API, and
+`RECEPTIONIST_VOICE_USER` if it is not `asterisk`. Without them the button is hidden.
 
 ## Setting up a business
 

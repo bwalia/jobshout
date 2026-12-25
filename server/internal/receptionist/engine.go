@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/jobshout/server/internal/llm"
 )
 
@@ -20,11 +22,15 @@ type State struct {
 	Name  string `json:"name,omitempty"`
 	Phone string `json:"phone,omitempty"`
 	Body  string `json:"body,omitempty"`
+	// Digits are what they have read out of their number so far.
+	Digits string `json:"digits,omitempty"`
 	// Offered: the last thing said offered to take a message, so "yes" means
 	// yes to that.
 	Offered bool `json:"offered,omitempty"`
 	// Closing: the last thing said was "anything else?".
 	Closing bool `json:"closing,omitempty"`
+	// Maybe is the title of the FAQ the caller was just asked if they meant.
+	Maybe string `json:"maybe,omitempty"`
 	// Messages counts those saved on this call.
 	Messages int `json:"messages,omitempty"`
 	// What happened, for the call's record: the turns that asked something,
@@ -92,6 +98,14 @@ type exchange struct {
 	// returns nil.
 	save func(Message) error
 
+	// match finds an FAQ by meaning; nil when that is not set up.
+	match *matcher
+	asked []float32 // the vector of this turn's question
+	log   *zap.Logger
+	// declined is the FAQ the caller has just been asked about and did not say
+	// yes to.
+	declined string
+
 	said []string
 	// blocked lists guard refusals, for the log.
 	blocked []string
@@ -112,34 +126,45 @@ func (x *exchange) say(s string) error {
 func (x *exchange) answer(ctx context.Context, text, key string) error {
 	st := &x.call.State
 	text = strings.TrimSpace(text)
-	offered, closing := st.Offered, st.Closing
-	st.Offered, st.Closing = false, false
+	offered, closing, maybe := st.Offered, st.Closing, st.Maybe
+	st.Offered, st.Closing, st.Maybe = false, false, ""
 
 	if key != "" {
 		if key == "0" {
 			return x.person("")
 		}
 		// Other keys do nothing; carry on where we were.
-		st.Offered, st.Closing = offered, closing
+		st.Offered, st.Closing, st.Maybe = offered, closing, maybe
 		return x.say(sayNotHeard)
 	}
 	if text == "" {
-		st.Offered, st.Closing = offered, closing
+		st.Offered, st.Closing, st.Maybe = offered, closing, maybe
 		return x.say(sayNotHeard)
 	}
 	if st.Step != "" {
 		return x.message(ctx, text)
 	}
+	if maybe != "" && !reBye.MatchString(text) {
+		x.declined = maybe
+		short := len(strings.Fields(text)) <= 5
+		switch {
+		case short && isYes(text):
+			return x.confirmed(maybe)
+		case short && isNo(text):
+			st.Offered = true
+			return x.say(sayUnknown)
+		}
+	}
 	switch {
 	case closing && isNo(text), reBye.MatchString(text):
 		return x.bye()
-	case offered && isNo(text):
+	case offered && (isNo(text) || reCancel.MatchString(text)) && !reOverview.MatchString(text):
 		st.Closing = true
 		return x.say("No problem. Is there anything else I can help with?")
 	case reAreYouAI.MatchString(text):
 		st.Offered = true
 		return x.say(fmt.Sprintf("I'm an AI assistant for %s, not a person. Would you like me to take a message for the team?", x.biz.Name))
-	case offered && isYes(text), reMessage.MatchString(text):
+	case offered && isYes(text) && !reOverview.MatchString(text), reMessage.MatchString(text):
 		return x.start(sayAskName)
 	case rePerson.MatchString(text):
 		return x.person(text)
@@ -193,7 +218,7 @@ func (x *exchange) person(asked string) error {
 
 func (x *exchange) start(line string) error {
 	x.call.State.Step, x.call.State.Tries = stepName, 0
-	x.call.State.Name, x.call.State.Phone, x.call.State.Body = "", "", ""
+	x.call.State.Name, x.call.State.Phone, x.call.State.Body, x.call.State.Digits = "", "", "", ""
 	return x.say(line)
 }
 
@@ -210,7 +235,8 @@ func (x *exchange) message(ctx context.Context, text string) error {
 		return x.say(sayCancelled)
 	}
 	// A question while being asked for details is answered, then asked again.
-	if (st.Step == stepName || st.Step == stepPhone) && reQuestion.MatchString(text) && parsePhone(text) == "" {
+	asks := reQuestion.MatchString(text) || reOverview.MatchString(text)
+	if (st.Step == stepName || st.Step == stepPhone || st.Step == stepConfirm) && asks && parsePhone(text) == "" {
 		if err := x.question(ctx, text); err != nil {
 			return err
 		}
@@ -218,6 +244,9 @@ func (x *exchange) message(ctx context.Context, text string) error {
 			st.Offered = false
 			if st.Step == stepName {
 				return x.say("And could I take your name, please?")
+			}
+			if st.Step == stepConfirm {
+				return x.say("And is your message right? You can say yes or no.")
 			}
 			return x.say(sayAskPhone)
 		}
@@ -253,6 +282,18 @@ func (x *exchange) message(ctx context.Context, text string) error {
 		return x.say("Sorry, shall we call you back on the number you're calling from?")
 	case stepPhone:
 		st.Phone = parsePhone(text)
+		if part := partOfNumber(text); st.Phone == "" && part != "" {
+			st.Digits += part
+			whole := st.Digits
+			if len(whole) == 10 && whole[0] == '7' {
+				whole = "0" + whole // a UK mobile said without its zero
+			}
+			st.Phone = parsePhone(whole)
+			if st.Phone == "" && len(st.Digits) < 11 {
+				return x.say("I have " + sayNumber(st.Digits) + ". What comes next?")
+			}
+		}
+		st.Digits = ""
 		if st.Phone == "" {
 			if st.Tries++; st.Tries < 3 {
 				return x.say(sayAskPhoneBad)
@@ -313,6 +354,14 @@ func (x *exchange) unknown() error {
 	return x.say(sayUnknown)
 }
 
+// suggestOrUnknown asks about the closest FAQ, or says we do not know.
+func (x *exchange) suggestOrUnknown(ctx context.Context, text string) error {
+	if asked, err := x.suggest(ctx, text); asked || err != nil {
+		return err
+	}
+	return x.unknown()
+}
+
 // noAnswer notes that this turn's question was not, or not wholly, answered.
 func (x *exchange) noAnswer() {
 	st := &x.call.State
@@ -344,9 +393,17 @@ func (x *exchange) question(ctx context.Context, text string) error {
 		}
 		return x.unknown()
 	}
+	if reOverview.MatchString(text) && !reParticular.MatchString(text) && len(g.needs(text, false)) == 0 {
+		if s := overview(x.biz, x.entries); s != "" {
+			return x.say(s)
+		}
+	}
+	if done, err := x.same(ctx, text); done || err != nil {
+		return err
+	}
 	if g.unanswerable(text) {
 		x.blocked = append(x.blocked, "asked about availability that is not in the facts")
-		return x.unknown()
+		return x.suggestOrUnknown(ctx, text)
 	}
 	msgs := []llm.Message{{Role: llm.RoleSystem, Content: systemPrompt(x.biz, its, x.call.StartedAt)}}
 	hist := x.history
@@ -377,16 +434,17 @@ func (x *exchange) question(ctx context.Context, text string) error {
 		if s == "" || failed != nil {
 			return failed == nil
 		}
-		if why := forbidden(s); why != "" {
+		if why := forbidden(s); why != "" && !verbatim(x.entries, s) {
 			x.blocked = append(x.blocked, why)
 			failed = errBlocked
 		} else if s = g.check(s, text); s == "" {
 			x.blocked = append(x.blocked, "says something the facts do not")
 			failed = errBlocked
+		} else if later := len(x.said) > before; !later && x.match != nil && saysNoInfo(s, text, later) {
+			failed = errNoInfo // see whether an FAQ is close before saying so
 		} else {
 			timer.Stop()
 			// Noted as it is said, so it counts even if the caller then cuts in.
-			later := len(x.said) > before
 			if failed = x.say(s); failed == nil && saysNoInfo(s, text, later) {
 				x.noAnswer()
 			}
@@ -429,12 +487,22 @@ func (x *exchange) question(ctx context.Context, text string) error {
 		return ctx.Err()
 	case errors.Is(failed, errBlocked) && len(x.said) > before:
 		// Something true was said first; just stop there.
-	case errors.Is(failed, errBlocked), failed == nil && err == nil && len(x.said) == before:
-		return x.unknown()
+	case errors.Is(failed, errBlocked), errors.Is(failed, errNoInfo), failed == nil && err == nil && len(x.said) == before:
+		if a := g.faq(x.entries, text); a != "" {
+			return x.say(a)
+		}
+		return x.suggestOrUnknown(ctx, text)
 	case errors.Is(failed, errEnough):
 	case failed != nil:
 		return failed
 	case err != nil && len(x.said) == before:
+		// The model is slow or down: the FAQs can still be searched.
+		if a := g.faq(x.entries, text); a != "" {
+			return x.say(a)
+		}
+		if asked, serr := x.suggest(ctx, text); asked || serr != nil {
+			return serr
+		}
 		x.noAnswer()
 		if x.call.State.Step != "" {
 			return x.say("Sorry, I can't look that up right now.")
@@ -446,6 +514,8 @@ func (x *exchange) question(ctx context.Context, text string) error {
 	}
 	return nil
 }
+
+var errNoInfo = errors.New("the model has no answer")
 
 var errEnough = errors.New("reply is long enough")
 

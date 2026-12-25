@@ -4,6 +4,7 @@ moment the caller speaks."""
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 
@@ -17,6 +18,8 @@ log = logging.getLogger("voice")
 # How far ahead audio is sent to Asterisk. It is flushed on an interruption.
 AHEAD = 1.0
 LONG_ANSWERS = {"phone", "caller_id", "body"}
+# Sounds people make while listening. They are not a turn.
+MURMUR = re.compile(r"\W*((m+|m+h+m+|h+m+|u+h+|u+m+|e+r+m*|a+h+|o+h+)\W*)*", re.IGNORECASE)
 
 
 class Call:
@@ -49,6 +52,11 @@ class Call:
         self.asked_there = False
         self.unanswered = ""
         self.cut_in = False
+        # Lines fetched but not begun, those an interruption cut off, and what
+        # of the reply had been heard whole before them.
+        self.waiting: list[str] = []
+        self.cut: list[str] = []
+        self.heard = ""
         # Set once we are putting them through or out of time: nothing said
         # now changes that.
         self.committed = False
@@ -117,24 +125,26 @@ class Call:
     async def hear(self, data: bytes) -> None:
         if self.finished.is_set() or self.committed:
             return
+        playing = time.monotonic() < self.play_end
+        self.turns.barge_in = config.BARGE_IN if playing else config.CARRY_ON
         for ev in self.turns.feed(audio.ulaw_to_pcm(data)):
             if ev == turns.BARGE and self.busy():
                 await self._stop_talking()
             elif ev == turns.PAUSE:
                 if self.busy():
                     continue
-                self.early = asyncio.create_task(self.stt.transcribe(self._words()))
+                self.early = asyncio.create_task(self._listen(self._words()))
                 # Not while they are giving details: a "yes" acted on early
                 # could save a message they are about to correct.
                 if config.THINK_EARLY and not self.expect:
-                    self.undo = (self.turn, self.unanswered, self.carry, self.cut_in, self.asked_there)
+                    self.undo = (self.turn, self.unanswered, self.carry, self.cut_in, self.asked_there, self.cut)
                     self.gate = asyncio.Event()
                     self._reply(self._answer(self.early, self.gate))
             elif ev == turns.RESUME:
                 if self.gate:
                     self.gate = None
                     await self._cancel(self.reply)
-                    self.turn, self.unanswered, self.carry, self.cut_in, self.asked_there = self.undo
+                    self.turn, self.unanswered, self.carry, self.cut_in, self.asked_there, self.cut = self.undo
                 await self._cancel(self.early)
                 self.early = None
             elif ev == turns.END and self.gate:
@@ -142,14 +152,36 @@ class Call:
                 self.gate.set()
                 self.gate = self.early = None
             elif ev == turns.END:
-                # Too short to have stopped us talking: a cough or an "mm".
+                # Too short to have stopped us talking: a cough, an "mm", or a
+                # quick "no". The words tell which.
                 if self.busy():
                     await self._cancel(self.early)
                     self.early = None
+                    if self.turns.voiced_last >= config.CARRY_ON:
+                        self._job(self._aside(self._words()))
                     continue
                 self.ended = time.monotonic() - self.turns.quiet
                 self._reply(self._answer(self.early))
                 self.early = None
+
+    async def _listen(self, words: np.ndarray) -> str:
+        return await self.stt.transcribe(words, self.info.get("hint", ""), self.turns.voiced or self.turns.voiced_last)
+
+    async def _aside(self, words: np.ndarray) -> None:
+        """Something short said over the reply: a turn only if it was words."""
+        reply = self.reply
+        heard_as = asyncio.create_task(self._listen(words))
+        try:
+            text = await heard_as
+        except Exception as e:  # noqa: BLE001 - the reply is still going out fine
+            log.warning("an aside could not be transcribed: %s", type(e).__name__)
+            return
+        if MURMUR.fullmatch(text) or self.reply is not reply or self.turns.active or self.finished.is_set() or self.committed:
+            return
+        self.ended = time.monotonic()
+        if self.busy():
+            await self._stop_talking()
+        self._reply(self._answer(heard_as))
 
     def _words(self) -> np.ndarray:
         return np.concatenate([self.carry, self.turns.audio()])
@@ -160,7 +192,7 @@ class Call:
             return
         await self._stop_talking()
         self.unanswered, self.gate = "", None
-        self.carry = self.carry[:0]
+        self.carry, self.cut = self.carry[:0], []
         self.turn += 1
         self.ended = time.monotonic()
         self._reply(self._ask("", digit, {}))
@@ -179,7 +211,7 @@ class Call:
         self.reply = asyncio.create_task(run())
 
     async def _lines(self, text: str, then: str = "") -> None:
-        self.said = []
+        self.said, self.waiting, self.heard = [], [], ""
         await self._say(text)
         if then:
             await self._leave(then)
@@ -188,12 +220,16 @@ class Call:
         t0 = time.monotonic()
         words, self.carry = self._words(), self.carry[:0]
         try:
-            text = await early if early else await self.stt.transcribe(words)
+            text = await early if early else await self._listen(words)
         except asyncio.CancelledError:
             self.carry = words  # they carried on: hear it all as one
             raise
         timings = {"stt_ms": _ms(time.monotonic() - t0)}
         cut_in, self.cut_in = self.cut_in, False
+        cut, self.cut = self.cut, []
+        if cut and not self.unanswered and MURMUR.fullmatch(text):
+            await self._carry_on(cut, gate)
+            return
         if not text and not cut_in and not self.unanswered:
             return  # a noise, not a turn
         self.asked_there = False
@@ -204,8 +240,18 @@ class Call:
         self.unanswered = text
         await self._ask(text, "", timings, gate)
 
+    async def _carry_on(self, lines: list[str], gate: asyncio.Event | None) -> None:
+        """A noise stopped us, not the caller: say what they missed."""
+        if gate:
+            await gate.wait()
+        self.said, self.waiting = [], list(lines)
+        for line in lines:
+            await self._say(line)
+        if self.turn:
+            self._job(self.api.note(self.info["token"], turn=self.turn, heard=" ".join([self.heard, *lines]).strip()))
+
     async def _ask(self, text: str, key: str, timings: dict, gate: asyncio.Event | None = None) -> None:
-        self.said = []
+        self.said, self.waiting, self.heard = [], [], ""
         turn, sent = self.turn, time.monotonic()
         leave = ""
         first = True
@@ -234,6 +280,7 @@ class Call:
         async def fetch() -> None:
             try:
                 async for s in sentences():
+                    self.waiting.append(s)
                     q.put_nowait(s)
                 q.put_nowait(None)
             except APIError as e:
@@ -272,6 +319,8 @@ class Call:
                 if not first:
                     first, begin = now, max(now, self.play_end)
                     self.said.append((text, begin, begin))
+                    if text in self.waiting:
+                        self.waiting.remove(text)
                     self.unanswered = ""  # from here an interruption is a new turn
                 self.play_end = max(now, self.play_end) + len(chunk) / audio.RATE
                 self.said[-1] = (text, begin, self.play_end)
@@ -293,7 +342,9 @@ class Call:
         await self._cancel(self.reply)
         if talking and self.said:
             self.cut_in = True
-            self._job(self.api.note(self.info["token"], turn=self.turn, heard=heard(self.said, now)))
+            self.cut = [text for text, _, end in self.said if end > now] + self.waiting
+            self._job(self.api.note(self.info["token"], turn=self.turn, heard=f"{self.heard} {heard(self.said, now)}".strip()))
+            self.heard = " ".join([self.heard, *(text for text, _, end in self.said if end <= now)]).strip()
         self.said = []
 
     # ── small things ────────────────────────────────────────────────────

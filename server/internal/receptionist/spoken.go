@@ -14,8 +14,8 @@ import (
 var (
 	reYes      = regexp.MustCompile(`(?i)^\W*(yes|yeah|yep|yup|ya|sure|correct|right|that'?s (right|correct|it|fine)|please( do)?|ok(ay)?|go ahead|perfect|it is|of course|absolutely)\b`)
 	reNo       = regexp.MustCompile(`(?i)^\W*(no|nope|nah|not (really|quite|right)|wrong|incorrect|that'?s (not|wrong))\b`)
-	reBye      = regexp.MustCompile(`(?i)(\b(good ?bye|bye)\b|^\W*(no,? )?(thanks?,? |thank you,? )?(that'?s|that is|that'?ll be) (all|everything|it)\b|^\W*nothing else\b)`)
-	reCancel   = regexp.MustCompile(`(?i)\b(never ?mind|forget it|cancel that|don'?t bother|leave it)\b`)
+	reBye      = regexp.MustCompile(`(?i)(\b(good ?bye|bye)\b|^\W*(no,? )?(thanks?,? |thank you,? )?(that'?s|that is|that'?ll be) (all|everything|it)\b|^\W*nothing else\b|\b(end|finish|cut|disconnect|drop) (the |this |my )?call\b|\bhang up\b)`)
+	reCancel   = regexp.MustCompile(`(?i)\b(never ?mind|forget it|cancel that|don'?t bother|leave it|let it go)\b`)
 	reMessage  = regexp.MustCompile(`(?i)\b((leave|take|pass on|give (him|her|them)) (you )?(a|my|the)? ?message|(call|ring|phone|get back to) me( back)?|(have|get|ask) (someone|somebody|him|her|them) (to )?(call|ring|phone))\b`)
 	rePerson   = regexp.MustCompile(`(?i)(\b(speak|talk|chat|spoke) (to|with) |\bput me (through|on)\b|\btransfer me\b|\b(real|actual) (person|human)\b|\boperator\b|\bget me (a|the|your) (person|human|manager)\b)`)
 	reAreYouAI = regexp.MustCompile(`(?i)(\bam i (speaking|talking|chatting) (to|with)\b|\b(are|is) (you|this) (a |an |even )?(real|human|person|robot|bot|ai|a\.i\.|machine|computer|recording)\b)`)
@@ -25,8 +25,11 @@ var (
 	reName     = regexp.MustCompile(`(?i)^\W*((hi|hello|yes|yeah|sure|sorry|ok(ay)?|um+|er+|well)\W+)*(my name'?s|my name is|the name'?s|the name is|it'?s|it is|this is|i'?m|i am|you can call me|call me)\s+`)
 )
 
-func isYes(s string) bool { return reYes.MatchString(s) && !reNo.MatchString(s) }
-func isNo(s string) bool  { return reNo.MatchString(s) }
+// "Okay, let it go" is not a yes.
+func isYes(s string) bool {
+	return reYes.MatchString(s) && !reNo.MatchString(s) && !reCancel.MatchString(s)
+}
+func isNo(s string) bool { return reNo.MatchString(s) }
 
 // parseName takes the name out of "Hi, my name is Sam Taylor." It returns ""
 // when the words do not look like a name.
@@ -102,7 +105,28 @@ func parsePhone(s string) string {
 	if err != nil || len(n) < 11 {
 		return ""
 	}
+	// A UK mobile is always this long: less is the start of one.
+	if strings.HasPrefix(n, "+447") && len(n) != 13 {
+		return ""
+	}
 	return n
+}
+
+// partOfNumber returns the digits of s if s is little else: people stop for
+// breath, or to look, while reading out a number.
+func partOfNumber(s string) string {
+	d := strings.TrimPrefix(spokenDigits(s), "+")
+	other := 0
+	for _, w := range strings.Fields(strings.ToLower(s)) {
+		w = strings.Trim(w, ".,!?-")
+		if w != "" && w != "double" && w != "treble" && w != "triple" && spokenDigits(w) == "" {
+			other++
+		}
+	}
+	if len(d) < max(other, 1) {
+		return ""
+	}
+	return d
 }
 
 // NormaliseNumber puts a phone number in one form: +447700900123 for a public

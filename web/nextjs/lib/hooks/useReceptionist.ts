@@ -18,6 +18,8 @@ export const receptionistKeys = {
 const keys = receptionistKeys;
 
 export const useBusinesses = () => useQuery({ queryKey: keys.businesses(), queryFn: api.listBusinesses, retry: false });
+export const useReceptionistStatus = () =>
+  useQuery({ queryKey: [...keys.all, "status"], queryFn: api.getStatus, staleTime: 5 * 60_000 });
 export const useReceptionistUsage = () => useQuery({ queryKey: keys.usage(), queryFn: api.getUsage, refetchInterval: 30_000 });
 export const useAlertChannels = () => useQuery({ queryKey: keys.channels(), queryFn: api.listAlertChannels });
 export const useSetup = (b: string) => useQuery({ queryKey: keys.part(b, "setup"), queryFn: () => api.getSetup(b) });

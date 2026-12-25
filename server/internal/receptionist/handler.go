@@ -40,6 +40,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/numbers", h.addNumber)
 		r.Delete("/numbers/{id}", h.deleteNumber)
 		r.Get("/setup", h.setup)
+		r.Post("/talk", h.talkTicket)
 		r.Get("/transfers", h.listTransfers)
 		r.Post("/transfers", h.saveTransfer)
 		r.Put("/transfers/{id}", h.saveTransfer)
@@ -76,12 +77,13 @@ func (h *Handler) allowedOnly(next http.Handler) http.Handler {
 
 // VoiceRoutes mounts what voice-service calls. They are outside the user
 // login: starting a call needs the service's signed token, and everything
-// after that the call's own token.
+// after that the call's own token. A browser has a ticket instead.
 func (h *Handler) VoiceRoutes(r chi.Router) {
 	r.Post("/calls", h.startCall)
 	r.Post("/turn", h.turn)
 	r.Post("/note", h.note)
 	r.Post("/end", h.end)
+	r.Get("/talk", h.talk) // from a browser, with a ticket
 }
 
 func respond(w http.ResponseWriter, status int, v any) {

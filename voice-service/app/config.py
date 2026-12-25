@@ -29,13 +29,15 @@ MAX_CALLS = int(os.environ.get("VOICE_MAX_CALLS", "2"))
 
 # How long a caller must be quiet before they have finished. Transcribing
 # starts earlier and is thrown away if they carry on.
-END_SILENCE = _ms("VOICE_END_SILENCE_MS", 600)
+END_SILENCE = _ms("VOICE_END_SILENCE_MS", 900)
 # The same while they read out a phone number or a message.
 END_SILENCE_LONG = _ms("VOICE_END_SILENCE_LONG_MS", 1100)
 EARLY_STT = _ms("VOICE_EARLY_STT_MS", 250)
 # Also start on the answer then. It is only spoken once they have finished.
 THINK_EARLY = os.environ.get("VOICE_THINK_EARLY", "1") == "1"
-# How much speech stops the receptionist talking: more than a cough.
-BARGE_IN = _ms("VOICE_BARGE_IN_MS", 200)
+# How much speech stops the receptionist talking: more than a cough or an "mm".
+BARGE_IN = _ms("VOICE_BARGE_IN_MS", 450)
+# The same while it is only thinking, when there is nothing to cut off.
+CARRY_ON = _ms("VOICE_CARRY_ON_MS", 200)
 # Quiet from the caller before "are you still there?", and again before goodbye.
 IDLE = _ms("VOICE_IDLE_MS", 9000)

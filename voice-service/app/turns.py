@@ -29,8 +29,9 @@ class TurnDetector:
         self.pre: deque[np.ndarray] = deque(maxlen=10)  # 320 ms before speech
         self.speech: list[np.ndarray] = []
         self.active = self.barged = self.paused = False
-        self.voiced = self.quiet = 0.0
+        self.voiced = self.quiet = self.voiced_last = 0.0
         self.end_silence = config.END_SILENCE
+        self.barge_in = config.BARGE_IN
 
     def feed(self, pcm: np.ndarray) -> list[str]:
         out: list[str] = []
@@ -63,7 +64,7 @@ class TurnDetector:
             if self.paused:
                 self.paused = False
                 out.append(RESUME)
-            if not self.barged and self.voiced >= config.BARGE_IN:
+            if not self.barged and self.voiced >= self.barge_in:
                 self.barged = True
                 out.append(BARGE)
             return out
@@ -72,7 +73,7 @@ class TurnDetector:
             self.paused = True
             out.append(PAUSE)
         if self.quiet >= self.end_silence or len(self.speech) * self.SECONDS > self.LONGEST:
-            self.active, self.voiced = False, 0.0
+            self.active, self.voiced_last, self.voiced = False, self.voiced, 0.0
             out.append(END)
         return out
 

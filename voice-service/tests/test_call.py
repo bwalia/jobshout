@@ -23,7 +23,7 @@ class FakeSTT:
     def __init__(self, *texts):
         self.texts, self.calls = list(texts), 0
 
-    async def transcribe(self, pcm):
+    async def transcribe(self, pcm, hint="", voiced=0.0):
         self.calls += 1
         await asyncio.sleep(0.01)
         return self.texts[0] if self.texts else ""
@@ -136,7 +136,7 @@ async def test_speaking_over_the_reply_stops_it():
     await line.quiet(1000)
     assert line.call.busy()
     before = len(line.commands)
-    await line.speak(300)
+    await line.speak(600)
     assert line.commands[before:] == ["FLUSH_MEDIA"], "the reply was not cut"
     assert api.cancelled == 1, "the model was left running"
     sent = line.sent
@@ -157,6 +157,49 @@ async def test_a_cough_does_not_stop_the_reply():
     await line.speak(100)
     await line.quiet(900)
     assert "FLUSH_MEDIA" not in line.commands and len(api.turns) == 1
+    await line.call.close()
+
+
+@pytest.mark.parametrize("noise", ["", "Mm.", "Uh, hmm."])
+async def test_a_noise_does_not_lose_the_rest_of_the_reply(noise):
+    long = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+    api = FakeAPI([say("First."), say(long), say("Last.")])
+    line = await ready(api, "Tell me")
+    await line.speak(400)
+    await line.quiet(1000)
+    line.call.stt.texts = [noise]
+    await line.speak(600)
+    assert line.commands[-1] == "FLUSH_MEDIA"
+    await line.quiet(900)
+    await asyncio.sleep(1.5)
+    assert len(api.turns) == 1, "the noise was sent as a question"
+    assert line.tts.spoke[-2:] == [long, "Last."]
+    assert api.notes[-1]["heard"] == f"First. {long} Last."
+    await line.call.close()
+
+
+async def test_a_short_answer_over_the_reply_is_still_a_turn():
+    api = FakeAPI([say("one two three four five six seven eight nine ten " * 3)], [say("Fine.")])
+    line = await ready(api, "Tell me")
+    await line.speak(400)
+    await line.quiet(900)
+    line.call.stt.texts = ["No."]
+    await line.speak(600)
+    await line.quiet(900)
+    assert api.turns[-1] == (2, "No.", "") and line.tts.spoke[-1] == "Fine."
+    await line.call.close()
+
+
+@pytest.mark.parametrize("said,turns", [("No.", 2), ("Mm.", 1), ("", 1)])
+async def test_something_short_over_the_reply(said, turns):
+    api = FakeAPI([say("one two three four five six seven eight nine ten " * 5)], [say("Fine.")])
+    line = await ready(api, "Tell me")
+    await line.speak(400)
+    await line.quiet(900)
+    line.call.stt.texts = [said]
+    await line.speak(300)
+    await line.quiet(900)
+    assert len(api.turns) == turns and ("FLUSH_MEDIA" in line.commands) == (turns == 2)
     await line.call.close()
 
 
@@ -358,11 +401,11 @@ async def test_details_are_never_acted_on_early():
 
 
 async def test_the_transcript_keeps_the_figures():
-    api = FakeAPI([say("That is £1,250 for the work.")])
+    api = FakeAPI([say("That is £1,250 for the work we talked about on the phone this morning.")])
     line = await ready(api, "How much?")
     await line.speak(400)
     await line.quiet(900)
-    await line.speak(300)  # over the reply
+    await line.speak(600)  # over the reply
     await asyncio.sleep(0.1)
     notes = [n["heard"] for n in api.notes if "heard" in n]
     assert notes and "£1,250" in " ".join(notes) and "thousand" not in " ".join(notes)

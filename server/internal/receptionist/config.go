@@ -26,11 +26,19 @@ type Config struct {
 	// (RECEPTIONIST_ORGS, comma-separated ids). Everywhere else it does not
 	// appear at all. There is no way to say "all".
 	Orgs map[uuid.UUID]bool
+	// VoiceURL is where voice-service answers, with the name and password it
+	// expects (VOICE_USER and VOICE_PASSWORD there). Only talking from the
+	// dashboard needs them; phone calls reach voice-service by themselves.
+	VoiceURL, VoiceUser, VoicePassword string
 }
 
 // DefaultModel did best of the small self-hosted models on the receptionist
 // rules (30/30) and was the quickest.
 const DefaultModel = "llama3.2:3b"
+
+// EmbedModel is the self-hosted model that compares questions with FAQs.
+// minLikeness was measured with it.
+const EmbedModel = "nomic-embed-text"
 
 // LoadConfig reads RECEPTIONIST_*.
 func LoadConfig() Config {
@@ -40,11 +48,18 @@ func LoadConfig() Config {
 		Model:        strings.TrimSpace(os.Getenv("RECEPTIONIST_MODEL")),
 		ReplyTimeout: 4 * time.Second,
 		Orgs:         map[uuid.UUID]bool{},
+
+		VoiceURL:      strings.TrimSpace(os.Getenv("RECEPTIONIST_VOICE_URL")),
+		VoiceUser:     strings.TrimSpace(os.Getenv("RECEPTIONIST_VOICE_USER")),
+		VoicePassword: strings.TrimSpace(os.Getenv("RECEPTIONIST_VOICE_PASSWORD")),
 	}
 	for _, v := range strings.Split(os.Getenv("RECEPTIONIST_ORGS"), ",") {
 		if id, err := uuid.Parse(strings.TrimSpace(v)); err == nil && id != uuid.Nil {
 			c.Orgs[id] = true
 		}
+	}
+	if c.VoiceUser == "" {
+		c.VoiceUser = "asterisk"
 	}
 	if c.Model == "" {
 		c.Model = DefaultModel
@@ -57,6 +72,9 @@ func LoadConfig() Config {
 
 // Enabled reports whether calls can be answered at all.
 func (c Config) Enabled() bool { return c.On && len(c.VoiceSecret) >= minSecret }
+
+// CanTalk reports whether people can call from the dashboard.
+func (c Config) CanTalk() bool { return c.Enabled() && c.VoiceURL != "" && c.VoicePassword != "" }
 
 const minSecret = 32
 

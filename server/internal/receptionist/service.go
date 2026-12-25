@@ -33,6 +33,9 @@ type Service struct {
 	log   *zap.Logger
 	now   func() time.Time
 
+	// match finds FAQs by meaning; nil until UseEmbedder.
+	match *matcher
+
 	// Set by UseCRM and UseAlerts; nil means that part is not set up.
 	crm      CRM
 	channels Channels
@@ -103,7 +106,8 @@ func (s *Service) EnsureAgents(ctx context.Context, agents Agents) {
 
 // Status is what the Workspace tab needs to know before anything else.
 func (s *Service) Status() map[string]any {
-	return map[string]any{"enabled": s.cfg.Enabled(), "model": s.cfg.Model, "self_hosted": true, "recording": false}
+	return map[string]any{"enabled": s.cfg.Enabled(), "model": s.cfg.Model, "self_hosted": true, "recording": false,
+		"talk": s.cfg.CanTalk()}
 }
 
 // ─── Settings ───────────────────────────────────────────────────────────────
@@ -289,6 +293,8 @@ type StartResponse struct {
 	SilentBye      string    `json:"silent_bye"`
 	TimeUp         string    `json:"time_up"`
 	Trouble        string    `json:"trouble"`
+	// Hint is words to expect, for the speech recogniser.
+	Hint string `json:"hint,omitempty"`
 }
 
 // StartCall answers a call: the dialled number picks the business.
@@ -326,7 +332,11 @@ func (s *Service) StartCall(ctx context.Context, req StartRequest) (*StartRespon
 		return nil, err
 	}
 	go s.warm(context.WithoutCancel(ctx), b, c)
-	return &StartResponse{CallID: c.ID, Token: token, Greeting: greeting, Voice: b.Voice, MaxCallSeconds: b.MaxCallSeconds,
+	entries, err := s.store.ListEntries(ctx, b.Scope())
+	if err != nil {
+		s.log.Warn("receptionist: no hint for the speech recogniser", zap.String("call_id", c.ID.String()), zap.Error(err))
+	}
+	return &StartResponse{Hint: hint(b, entries), CallID: c.ID, Token: token, Greeting: greeting, Voice: b.Voice, MaxCallSeconds: b.MaxCallSeconds,
 		StillThere: sayStillThere, SilentBye: saySilentBye, TimeUp: sayTimeUp,
 		Trouble: "Sorry, something went wrong at our end. Please call back in a few minutes. Goodbye."}, nil
 }
@@ -347,6 +357,11 @@ func (s *Service) warm(ctx context.Context, b *Business, c *Call) {
 	if err != nil && ctx.Err() == nil {
 		s.log.Warn("receptionist: the model could not be warmed", zap.String("call_id", c.ID.String()), zap.Error(err))
 	}
+	if s.match != nil {
+		if err := s.match.learn(ctx, entries); err != nil && ctx.Err() == nil {
+			s.log.Warn("receptionist: FAQs could not be readied for matching", zap.String("call_id", c.ID.String()), zap.Error(err))
+		}
+	}
 }
 
 // KeepWarm keeps the model loaded, so that a call after a quiet hour is not
@@ -360,6 +375,11 @@ func (s *Service) KeepWarm(ctx context.Context) {
 		_, err := s.llm.Complete(c, []llm.Message{{Role: llm.RoleUser, Content: "Hello"}}, func(string) {})
 		if err != nil && c.Err() == nil {
 			s.log.Warn("receptionist: the model is not answering", zap.Error(err))
+		}
+		if s.match != nil {
+			if _, err := s.match.one(c, "Hello"); err != nil && c.Err() == nil {
+				s.log.Warn("receptionist: the matching model is not answering", zap.Error(err))
+			}
 		}
 		cancel()
 		select {
@@ -423,7 +443,7 @@ func (s *Service) Turn(ctx context.Context, sc Scope, callID uuid.UUID, req Turn
 	if err := s.store.SaveTurn(ctx, sc, callID, Turn{Turn: req.Turn, Role: RoleCaller, Content: said}); err != nil {
 		return err
 	}
-	x := &exchange{biz: b, entries: entries, transfers: transfers, call: c, history: history, llm: s.llm, timeout: s.cfg.ReplyTimeout, now: s.now(), emit: emit,
+	x := &exchange{biz: b, entries: entries, transfers: transfers, call: c, history: history, llm: s.llm, match: s.match, log: s.log, timeout: s.cfg.ReplyTimeout, now: s.now(), emit: emit,
 		save: func(m Message) error {
 			m.CallID = callID
 			// The caller hanging up now must not lose what they agreed.
@@ -557,7 +577,7 @@ func (s *Service) Try(ctx context.Context, orgID uuid.UUID, business, question s
 		return "", err
 	}
 	c := &Call{ID: uuid.New(), Scope: b.Scope(), StartedAt: s.now()}
-	x := &exchange{biz: b, entries: entries, transfers: transfers, call: c, llm: s.llm, timeout: 20 * time.Second, now: s.now(),
+	x := &exchange{biz: b, entries: entries, transfers: transfers, call: c, llm: s.llm, match: s.match, log: s.log, timeout: 20 * time.Second, now: s.now(),
 		emit: func(Event) error { return nil }, save: func(Message) error { return nil }}
 	if err := x.answer(s.traced(ctx, c), question, ""); err != nil {
 		return "", err

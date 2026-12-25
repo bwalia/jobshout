@@ -12,6 +12,7 @@ import { Knowledge } from "./Knowledge";
 import { Leads } from "./Leads";
 import { Notifications } from "./Notifications";
 import { Setup } from "./Setup";
+import { Talk } from "./Talk";
 import { Badge, buttonPrimary, buttonSecondary, Field, inputClass, Loaded } from "./ui";
 
 type Tab = "calls" | "leads" | "knowledge" | "setup" | "notifications";
@@ -46,6 +47,7 @@ function BusinessView({ b }: { b: Business }) {
           {b.enabled ? "Stop answering" : "Start answering"}
         </button>
       </div>
+      <Talk b={b} />
       <div role="tablist" aria-label="Receptionist" className="flex gap-1 overflow-x-auto border-b border-border pb-2 text-sm">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" id={`rcp-tab-${t.id}`} aria-controls="rcp-panel" aria-selected={tab === t.id} onClick={() => setTab(t.id)}

@@ -88,7 +88,7 @@ func newTalk(t *testing.T, reply string) *talk {
 
 func (tk *talk) says(text string) string {
 	tk.t.Helper()
-	tk.x.said, tk.events = nil, nil
+	tk.x.said, tk.x.asked, tk.events = nil, nil, nil
 	if err := tk.x.answer(context.Background(), text, ""); err != nil {
 		tk.t.Fatalf("%q: %v", text, err)
 	}

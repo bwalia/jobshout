@@ -1,6 +1,9 @@
 package receptionist
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // Each sentence the model writes is checked before the caller hears it: here
 // for things it may never say, and in ground.go against the approved facts.
@@ -37,4 +40,23 @@ func forbidden(s string) string {
 func negated(s string, re *regexp.Regexp) bool {
 	i := re.FindStringIndex(s)
 	return i != nil && regexp.MustCompile(`(?i)\b(not|cannot|can'?t|unable|don'?t|isn'?t|haven'?t|n't)\b`).MatchString(s[:i[1]])
+}
+
+// verbatim reports whether s is, word for word, part of an approved entry: "we
+// never store your card number" is not asking for one. Someone has read and
+// approved those words, so forbidden does not apply to them.
+func verbatim(entries []Entry, s string) bool {
+	plain := func(s string) string {
+		return " " + strings.Join(strings.Fields(strings.ReplaceAll(s, "’", "'")), " ") + " "
+	}
+	s = plain(s)
+	if len(strings.Fields(s)) < 4 {
+		return false
+	}
+	for i := range entries {
+		if entries[i].Approved && strings.Contains(plain(entries[i].Body), s) {
+			return true
+		}
+	}
+	return false
 }

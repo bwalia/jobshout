@@ -1152,6 +1152,9 @@ func main() {
 		receptionistLLM = receptionist.ModelClient{Client: c, Model: receptionistCfg.Model}
 	}
 	receptionistSvc := receptionist.NewService(receptionist.NewRepo(pool), receptionistLLM, receptionistCfg, logger)
+	if receptionistLLM != nil {
+		receptionistSvc.UseEmbedder(llm.NewOllamaEmbedderWithAuth(cfg.OllamaBaseURL, receptionist.EmbedModel, 768, cfg.OllamaJWTSecret))
+	}
 	receptionistHandler := receptionist.NewHandler(receptionistSvc)
 	go receptionistSvc.KeepWarm(ctx)
 	logger.Info("ai receptionist initialised",

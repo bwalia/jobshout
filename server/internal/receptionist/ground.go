@@ -274,6 +274,16 @@ func saysNoInfo(s, question string, later bool) bool {
 	return at != nil && (reAsksPrice.MatchString(question) || !later && !reBut.MatchString(s[:at[0]]))
 }
 
+// reLack is "we do not have a showroom": a statement about the business, not
+// the model saying it has no answer.
+var reLack = regexp.MustCompile(`(?i)\b(we|there) (\w+ly )?(don'?t|do not|haven'?t|have not|(is|are) (no|not)) (\w+ly )?(have|got)\b`)
+
+// denies reports whether c says the business lacks something no item mentions.
+func (g *ground) denies(c string) bool {
+	c = strings.ReplaceAll(c, "’", "'")
+	return reLack.MatchString(c) && !reNoInfo.MatchString(c) && !reNoPrice.MatchString(c) && !g.supports(c, "")
+}
+
 // check returns the part of the model's sentence that may be spoken: all of
 // it, all but a leading "yes" or "no" the items do not support, or nothing.
 func (g *ground) check(s, question string) string {
@@ -284,7 +294,7 @@ func (g *ground) check(s, question string) string {
 	clauses := splitClauses(s)
 	bare := false
 	for i, c := range clauses {
-		if reRefusal.MatchString(c) {
+		if reRefusal.MatchString(c) && !g.denies(c) {
 			continue
 		}
 		q := ""
@@ -310,6 +320,36 @@ func (g *ground) check(s, question string) string {
 		return "" // "No, we don't": nothing left to stand on
 	}
 	return g.check(strings.ToUpper(rest[:1])+rest[1:], question)
+}
+
+// faq is the approved answer to q, word for word, or "". It is for when the
+// model has put a question we do have an answer to in words that did not pass.
+func (g *ground) faq(entries []Entry, q string) string {
+	need := g.needs(q, false)
+	if len(need) == 0 || timed(q) || len(numbersIn(q)) > 0 {
+		return ""
+	}
+	for i := range entries {
+		e := &entries[i]
+		if !e.Approved || e.Kind != KindFAQ {
+			continue
+		}
+		title, all := map[string]bool{}, map[string]bool{}
+		for _, w := range words(e.Title) {
+			title[w], all[w] = true, true
+		}
+		for _, w := range words(e.Body) {
+			all[w] = true
+		}
+		same, covered := false, true
+		for _, w := range need {
+			same, covered = same || title[w], covered && all[w]
+		}
+		if same && covered {
+			return e.Body
+		}
+	}
+	return ""
 }
 
 func splitClauses(s string) []string {
