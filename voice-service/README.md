@@ -67,6 +67,14 @@ Talking from the browser also needs `RECEPTIONIST_VOICE_URL` and
 `RECEPTIONIST_VOICE_PASSWORD` (this service's `VOICE_PASSWORD`) on the API, and
 `RECEPTIONIST_VOICE_USER` if it is not `asterisk`. Without them the button is hidden.
 
+## On a server
+
+`Dockerfile` puts this service, whisper-server and every model in one image, and
+the chart's `voice` block runs it (`deploy/helm/jobshout/templates/voice.yaml`).
+It has no phone line: people talk to it with **Start talking**. The secret
+`jobshout-receptionist` must be synced first, or the pod cannot start and the
+whole deploy fails. It needs amd64 with AVX2; `voice.nodes` says where it may run.
+
 ## Setting up a business
 
 All under `/api/v1/receptionist/businesses`, for people who may edit agents.

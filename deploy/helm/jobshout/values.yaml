@@ -540,6 +540,25 @@ pythonRuntime:
     requests: { cpu: 500m, memory: 512Mi }
     limits: { cpu: "2", memory: 2Gi }
 
+# AI Receptionist speech (voice-service/README.md). Turn it on only once
+# secretName is synced: without it the pod cannot start and the deploy fails.
+# nodes: where it may run. They must be amd64 with AVX2; on 25 Dec 2026
+# debian008 and k3s-worker-08 were not.
+voice:
+  enabled: false
+  secretName: jobshout-receptionist
+  whisperModel: small.en   # or base.en: quicker, less accurate
+  threads: 4               # for each of the two containers
+  maxCalls: 1
+  nodes: []
+  tolerations: []
+  resources:
+    requests: { cpu: "1", memory: 1Gi }
+    limits: { cpu: "4", memory: 3Gi }
+  whisperResources:
+    requests: { cpu: "1", memory: 768Mi }
+    limits: { cpu: "4", memory: 2Gi }
+
 postgres:
   enabled: true
   port: 5432

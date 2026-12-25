@@ -1,6 +1,7 @@
 """The speech models. All run on our own machine."""
 
 import asyncio
+import os
 import re
 import threading
 from collections.abc import AsyncIterator
@@ -10,6 +11,9 @@ import numpy as np
 
 from app import audio, config
 from app.spoken import spoken
+
+# onnxruntime reports its use to Microsoft unless this is set before it loads.
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 
 # What Whisper writes for noise and silence.
 _NOISE = re.compile(r"[\[(*♪][^\])*♪]*[\])*♪]")
