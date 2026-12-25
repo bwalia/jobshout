@@ -5,7 +5,7 @@ import { signIn, world } from "./model-access-fixtures";
  *  other, and nothing shown where the server refuses. Fixtures only. */
 const biz = (id: string, name: string) => ({
   id, name, enabled: false, greeting: "", timezone: "Europe/London", hours: [], special_days: [], emergency_info: "", voice: "",
-  max_call_seconds: 600, transcript_days: 30, call_days: 90, crm_website: "", alerts: { channels: [], on: ["message", "urgent"], details: false },
+  max_call_seconds: 600, transcript_days: 30, call_days: 90, crm_website: "", alerts: { channels: [], on: ["message", "urgent"], details: false }, greet_by_name: true,
 });
 const entry = (id: string, title: string, approved: boolean) => ({ id, kind: "service", title, body: "", offered: true, price_pence: 8550, price_kind: "fixed", approved, updated_at: "2026-12-01T00:00:00Z" });
 
@@ -30,6 +30,10 @@ async function open(page: Page, refuse?: number) {
       if (part === "entries") entries[id] = entries[id].map((e) => (e.id === item ? { ...e, ...body } : e));
       return r.fulfill({ json: body });
     }
+    if (r.request().method() === "POST") {
+      puts.push({ url: path, body: r.request().postDataJSON() });
+      return r.fulfill({ json: {} });
+    }
     if (part === "entries") return r.fulfill({ json: entries[id] });
     if (part === "setup") {
       const on = entries[id].filter((e) => e.approved);
@@ -43,7 +47,7 @@ async function open(page: Page, refuse?: number) {
 
 test("drafts and approved entries are separate, and approving is a choice", async ({ page }) => {
   const puts = await open(page);
-  await page.getByRole("tab", { name: /Services and FAQs/ }).click();
+  await page.getByRole("tab", { name: /Services, FAQs and quotes/ }).click();
   const drafts = page.getByRole("region", { name: "Drafts" });
   const approved = page.getByRole("region", { name: "Approved" });
   const told = page.getByRole("region", { name: "Everything callers can be told" });
@@ -67,7 +71,7 @@ test("choosing another business shows none of the first one's", async ({ page })
   await page.getByRole("combobox", { name: "Business" }).selectOption({ label: "Second Shop" });
   await page.getByRole("tab", { name: "Setup" }).click();
   await expect(page.getByLabel(/What to tell a caller/)).toHaveValue("");
-  await page.getByRole("tab", { name: /Services and FAQs/ }).click();
+  await page.getByRole("tab", { name: /Services, FAQs and quotes/ }).click();
   await expect(page.getByText("No drafts.")).toBeVisible();
   await expect(page.getByText("Boiler service")).toHaveCount(0);
 });
@@ -79,3 +83,32 @@ for (const [status, says] of [[404, /not switched on/], [403, /personal data/]] 
     await expect(page.getByRole("tab", { name: "Calls" })).toHaveCount(0);
   });
 }
+
+test("a quote is saved as typed, in pence, and only approved by choice", async ({ page }) => {
+  const sent = await open(page);
+  await page.getByRole("tab", { name: /Services, FAQs and quotes/ }).click();
+  await page.getByRole("button", { name: "Add a quote" }).click();
+  const form = page.getByRole("form", { name: "Add a quote" });
+  await form.getByLabel("What is it for?").fill("Move-out clean");
+  await form.getByLabel("Starting price in pounds").fill("200");
+  const save = form.getByRole("button", { name: "Save as draft" });
+  await expect(save).toBeDisabled(); // nothing to ask yet
+  await form.getByLabel("Question 1: name").fill("bedroom");
+  await form.getByLabel("Question 1: pounds for each").fill("30.5x");
+  await expect(save).toBeDisabled();
+  await form.getByLabel("Question 1: pounds for each").fill("30.50");
+  await form.getByRole("button", { name: "Add a question" }).click();
+  await form.getByLabel("Question 2: kind").selectOption("discount");
+  await form.getByLabel("Question 2: name").fill("weekly visits");
+  await form.getByLabel("Question 2: percent off").fill("10");
+  await expect(save).toBeDisabled(); // a discount needs its question
+  await form.getByLabel("Question 2: what to ask").fill("Would you like us every week?");
+  await save.click();
+  expect(sent).toEqual([{ url: "businesses/b1/quotes", body: {
+    title: "Move-out clean", base_pence: 20000, plus_vat: false, approved: false,
+    items: [
+      { kind: "count", label: "bedroom", ask: "", pence: 3050, included: 0, most: 20 },
+      { kind: "discount", label: "weekly visits", ask: "Would you like us every week?", percent: 10 },
+    ],
+  } }]);
+});

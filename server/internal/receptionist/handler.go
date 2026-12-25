@@ -49,6 +49,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/entries", h.saveEntry)
 		r.Put("/entries/{id}", h.saveEntry)
 		r.Delete("/entries/{id}", h.deleteEntry)
+		r.Get("/quotes", h.listQuotes)
+		r.Post("/quotes", h.saveQuote)
+		r.Put("/quotes/{id}", h.saveQuote)
+		r.Delete("/quotes/{id}", h.deleteQuote)
 		r.Get("/calls", h.listCalls)
 		r.Get("/calls/{id}", h.getCall)
 		r.Delete("/calls/{id}", h.deleteCall)
@@ -214,7 +218,7 @@ func (h *Handler) createBusiness(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	var b Business
+	b := Business{GreetByName: true}
 	if !decode(w, r, &b) {
 		return
 	}
@@ -374,6 +378,37 @@ func (h *Handler) deleteEntry(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return map[string]bool{"deleted": true}, h.svc.store.DeleteEntry(r.Context(), s, id)
+	})
+}
+
+func (h *Handler) listQuotes(w http.ResponseWriter, r *http.Request) {
+	h.inBusiness(w, r, func(s Scope) (any, error) { return h.svc.store.ListQuotes(r.Context(), s) })
+}
+
+// saveQuote serves POST (no id in the path) and PUT. Like an entry, a quote is
+// replaced whole, and is approved only when the request says so.
+func (h *Handler) saveQuote(w http.ResponseWriter, r *http.Request) {
+	var q Quote
+	if !decode(w, r, &q) {
+		return
+	}
+	h.inBusiness(w, r, func(s Scope) (any, error) {
+		id, err := optionalID(r)
+		if err != nil {
+			return nil, err
+		}
+		q.ID = id
+		return &q, h.svc.SaveQuote(r.Context(), s, &q, userID(r))
+	})
+}
+
+func (h *Handler) deleteQuote(w http.ResponseWriter, r *http.Request) {
+	h.inBusiness(w, r, func(s Scope) (any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"deleted": true}, h.svc.store.DeleteQuote(r.Context(), s, id)
 	})
 }
 

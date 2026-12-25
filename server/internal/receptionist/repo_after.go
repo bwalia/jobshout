@@ -119,6 +119,14 @@ func (r *Repo) ListLeads(ctx context.Context, s Scope, status string, limit int)
 	return collect(rows, err, scanLead)
 }
 
+// LeadName is the name of the business's lead with this number.
+func (r *Repo) LeadName(ctx context.Context, s Scope, phone string) (string, error) {
+	var name string
+	err := r.pool.QueryRow(ctx, `SELECT name FROM receptionist_leads WHERE org_id=$1 AND business_id=$2 AND phone=$3 AND phone<>''`,
+		s.OrgID, s.BusinessID, phone).Scan(&name)
+	return name, wrap("lead name", err)
+}
+
 func (r *Repo) GetLead(ctx context.Context, s Scope, id uuid.UUID) (*Lead, error) {
 	return scanLead(r.pool.QueryRow(ctx, leadSelect+`AND l.id=$3`, s.OrgID, s.BusinessID, id))
 }

@@ -47,7 +47,7 @@ function Checklist({ business }: { business: string }) {
 function About({ b }: { b: Business }) {
   const from = (x: Business) => ({
     name: x.name, greeting: x.greeting, emergency_info: x.emergency_info, timezone: x.timezone,
-    max_call_seconds: x.max_call_seconds, transcript_days: x.transcript_days, call_days: x.call_days,
+    max_call_seconds: x.max_call_seconds, transcript_days: x.transcript_days, call_days: x.call_days, greet_by_name: x.greet_by_name,
   });
   const [stored, setStored] = useState(from(b));
   const [f, setF] = useState(stored);
@@ -64,6 +64,10 @@ function About({ b }: { b: Business }) {
           <Field className="sm:col-span-2" label="Greeting (optional)" hint="Callers are always told they are speaking to an AI, whatever you write.">
             <input maxLength={300} className={cn(inputClass, "w-full")} value={f.greeting} onChange={(e) => set({ greeting: e.target.value })} />
           </Field>
+          <div className="sm:col-span-2">
+            <Tick label="Greet callers we know by name" hint="When their number is one of your leads: “Hi Jen.” Nothing else about them is said, as phones are shared and numbers can be faked."
+              checked={f.greet_by_name} onChange={(greet_by_name) => set({ greet_by_name })} />
+          </div>
           <Field className="sm:col-span-2" label="What to tell a caller with an emergency" hint="Said exactly as written. Leave it empty and the receptionist says it does not know; it never makes something up.">
             <textarea maxLength={400} rows={2} className={cn(inputClass, "w-full")} value={f.emergency_info} onChange={(e) => set({ emergency_info: e.target.value })} />
           </Field>

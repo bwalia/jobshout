@@ -199,7 +199,7 @@ func TestPG_IsolationBetweenBusinessesAndOrgs(t *testing.T) {
 	}
 
 	// Another org's admin, and the right org with the wrong business.
-	for _, p := range []string{"", "/numbers", "/entries", "/transfers", "/setup", "/calls", "/messages", "/calls/" + c1.CallID.String()} {
+	for _, p := range []string{"", "/numbers", "/entries", "/quotes", "/transfers", "/setup", "/calls", "/messages", "/calls/" + c1.CallID.String()} {
 		if w := g.call(&adminB, "", "GET", "/receptionist/businesses/"+a1.ID.String()+p, nil); w.Code != 404 {
 			t.Errorf("other org GET %s: %d %s", p, w.Code, w.Body)
 		}
@@ -212,6 +212,11 @@ func TestPG_IsolationBetweenBusinessesAndOrgs(t *testing.T) {
 	}
 	ctx := context.Background()
 	entries, _ := g.svc.store.ListEntries(ctx, a1.Scope())
+	q := moveOut()
+	q.ID = uuid.Nil
+	if err := g.svc.SaveQuote(ctx, a1.Scope(), &q, nil); err != nil {
+		t.Fatal(err)
+	}
 	line := &Transfer{Label: "Office", Number: "200"}
 	if err := g.svc.SaveTransfer(ctx, a1.Scope(), line); err != nil {
 		t.Fatal(err)
@@ -224,6 +229,7 @@ func TestPG_IsolationBetweenBusinessesAndOrgs(t *testing.T) {
 		for path, body := range map[string]any{
 			base + "/entries/" + entries[0].ID.String(): Entry{Kind: KindFact, Body: "changed", Approved: true},
 			base + "/transfers/" + line.ID.String():     Transfer{Label: "Mine", Number: "999"},
+			base + "/quotes/" + q.ID.String():           moveOut(),
 		} {
 			for _, method := range []string{"PUT", "DELETE"} {
 				if w := g.call(c.who, "", method, path, body); w.Code != 404 {
@@ -234,6 +240,9 @@ func TestPG_IsolationBetweenBusinessesAndOrgs(t *testing.T) {
 	}
 	entries, _ = g.svc.store.ListEntries(ctx, a1.Scope())
 	lines, _ := g.svc.store.ListTransfers(ctx, a1.Scope())
+	if quotes, _ := g.svc.store.ListQuotes(ctx, a1.Scope()); len(quotes) != 1 || quotes[0].BasePence != 20000 || len(quotes[0].Items) != 5 {
+		t.Errorf("One's quotes changed: %+v", quotes)
+	}
 	if len(entries) != 1 || entries[0].Body != "secret-one" || len(lines) != 1 || lines[0].Number != "200" {
 		t.Errorf("One's setup changed: %+v %+v", entries, lines)
 	}
@@ -259,6 +268,7 @@ func TestPG_IsolationBetweenBusinessesAndOrgs(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO receptionist_entries (org_id, business_id, kind, body) VALUES ($1,$2,'fact','x')`,
 		`INSERT INTO receptionist_transfers (org_id, business_id, label, number) VALUES ($1,$2,'x','1')`,
+		`INSERT INTO receptionist_quotes (org_id, business_id, title) VALUES ($1,$2,'x')`,
 	} {
 		if _, err := g.pool.Exec(context.Background(), q, orgB, a1.ID); err == nil {
 			t.Error("the database let a row name another org's business")
@@ -300,7 +310,7 @@ func TestPG_Permissions(t *testing.T) {
 	want := map[string]int{model.RoleAdmin: 200, model.RoleOperator: 200, model.RoleFinance: 403, model.RoleViewer: 403}
 	for role, code := range want {
 		who := g.user(org, role)
-		for _, p := range []string{"/receptionist/status", "/receptionist/usage", "/receptionist/businesses", base, base + "/calls", base + "/messages", base + "/entries", base + "/transfers", base + "/setup", base + "/numbers"} {
+		for _, p := range []string{"/receptionist/status", "/receptionist/usage", "/receptionist/businesses", base, base + "/calls", base + "/messages", base + "/entries", base + "/quotes", base + "/transfers", base + "/setup", base + "/numbers"} {
 			if w := g.call(&who, "", "GET", p, nil); w.Code != code {
 				t.Errorf("%s GET %s = %d; want %d", role, p, w.Code, code)
 			}

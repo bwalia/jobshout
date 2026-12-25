@@ -236,7 +236,7 @@ func TestAskedIfHuman_alwaysSaysAI(t *testing.T) {
 			t.Errorf("%q -> %q", q, got)
 		}
 	}
-	if o := opening(plumber(), false); !strings.Contains(o, "AI assistant") {
+	if o := opening(plumber(), false, ""); !strings.Contains(o, "AI assistant") {
 		t.Errorf("greeting hides that it is an AI: %q", o)
 	}
 }

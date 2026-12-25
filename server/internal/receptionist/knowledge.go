@@ -93,10 +93,7 @@ func (e *Entry) validate() error {
 }
 
 func (e *Entry) price() string {
-	p := fmt.Sprintf("£%d", *e.PricePence/100)
-	if r := *e.PricePence % 100; r != 0 {
-		p += fmt.Sprintf(".%02d", r)
-	}
+	p := money(*e.PricePence)
 	switch e.PriceKind {
 	case PriceFrom:
 		p = "from " + p
@@ -333,8 +330,8 @@ type Setup struct {
 	Greeting string   `json:"greeting"`
 }
 
-func setupOf(b *Business, entries []Entry, numbers []Number, transfers []Transfer, now time.Time) Setup {
-	s := Setup{Knows: []string{}, Greeting: opening(b, len(transfers) > 0)}
+func setupOf(b *Business, entries []Entry, quotes []Quote, numbers []Number, transfers []Transfer, now time.Time) Setup {
+	s := Setup{Knows: []string{}, Greeting: opening(b, len(transfers) > 0, "")}
 	services, prices := 0, 0
 	for i := range entries {
 		e := &entries[i]
@@ -351,6 +348,13 @@ func setupOf(b *Business, entries []Entry, numbers []Number, transfers []Transfe
 	}
 	for _, it := range items(b, entries, now) {
 		s.Knows = append(s.Knows, it.text)
+	}
+	for i := range quotes {
+		if quotes[i].Approved {
+			s.Knows = append(s.Knows, quotes[i].line())
+		} else {
+			s.Drafts++
+		}
 	}
 	holidays := false
 	for i := range b.SpecialDays {

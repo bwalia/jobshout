@@ -35,6 +35,10 @@ type Store interface {
 	SaveEntry(ctx context.Context, s Scope, e *Entry) error
 	DeleteEntry(ctx context.Context, s Scope, id uuid.UUID) error
 
+	ListQuotes(ctx context.Context, s Scope) ([]Quote, error)
+	SaveQuote(ctx context.Context, s Scope, q *Quote) error
+	DeleteQuote(ctx context.Context, s Scope, id uuid.UUID) error
+
 	CreateCall(ctx context.Context, c *Call) error
 	GetCall(ctx context.Context, s Scope, id uuid.UUID) (*Call, error)
 	SetCallState(ctx context.Context, s Scope, id uuid.UUID, st State) error
@@ -53,6 +57,7 @@ type Store interface {
 	CallMessages(ctx context.Context, s Scope, callID uuid.UUID) ([]Message, error)
 
 	ListLeads(ctx context.Context, s Scope, status string, limit int) ([]Lead, error)
+	LeadName(ctx context.Context, s Scope, phone string) (string, error)
 	GetLead(ctx context.Context, s Scope, id uuid.UUID) (*Lead, error)
 	SaveLead(ctx context.Context, s Scope, l *Lead) error
 	DeleteLead(ctx context.Context, s Scope, id uuid.UUID) error
@@ -103,12 +108,12 @@ func (r *Repo) one(ctx context.Context, what, sql string, args ...any) error {
 }
 
 const businessCols = `b.id, b.org_id, b.name, b.enabled, b.greeting, b.timezone, b.hours, b.special_days, b.emergency_info, b.voice,
-	b.max_call_seconds, b.recording_enabled, b.transcript_days, b.call_days, b.crm_website, b.alerts, b.created_at, b.updated_at`
+	b.max_call_seconds, b.recording_enabled, b.transcript_days, b.call_days, b.crm_website, b.alerts, b.greet_by_name, b.created_at, b.updated_at`
 
 func scanBusiness(row pgx.Row) (*Business, error) {
 	var b Business
 	err := row.Scan(&b.ID, &b.OrgID, &b.Name, &b.Enabled, &b.Greeting, &b.Timezone, &b.Hours, &b.SpecialDays, &b.EmergencyInfo, &b.Voice,
-		&b.MaxCallSeconds, &b.RecordingEnabled, &b.TranscriptDays, &b.CallDays, &b.CRMWebsite, &b.Alerts, &b.CreatedAt, &b.UpdatedAt)
+		&b.MaxCallSeconds, &b.RecordingEnabled, &b.TranscriptDays, &b.CallDays, &b.CRMWebsite, &b.Alerts, &b.GreetByName, &b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
 		return nil, wrap("business", err)
 	}
@@ -156,17 +161,17 @@ func (r *Repo) SaveBusiness(ctx context.Context, b *Business, createdBy *uuid.UU
 		b.ID = uuid.New()
 		return wrap("create business", r.pool.QueryRow(ctx, `INSERT INTO receptionist_businesses
 			(id, org_id, name, enabled, greeting, timezone, hours, voice, max_call_seconds,
-			 recording_enabled, transcript_days, call_days, crm_website, created_by, special_days, emergency_info, alerts)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING created_at, updated_at`,
+			 recording_enabled, transcript_days, call_days, crm_website, created_by, special_days, emergency_info, alerts, greet_by_name)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING created_at, updated_at`,
 			b.ID, b.OrgID, b.Name, b.Enabled, b.Greeting, b.Timezone, hours, b.Voice, b.MaxCallSeconds,
-			b.RecordingEnabled, b.TranscriptDays, b.CallDays, b.CRMWebsite, createdBy, days, b.EmergencyInfo, alerts).Scan(&b.CreatedAt, &b.UpdatedAt))
+			b.RecordingEnabled, b.TranscriptDays, b.CallDays, b.CRMWebsite, createdBy, days, b.EmergencyInfo, alerts, b.GreetByName).Scan(&b.CreatedAt, &b.UpdatedAt))
 	}
 	return wrap("update business", r.pool.QueryRow(ctx, `UPDATE receptionist_businesses SET
 		name=$3, enabled=$4, greeting=$5, timezone=$6, hours=$7, voice=$8, max_call_seconds=$9,
-		recording_enabled=$10, transcript_days=$11, call_days=$12, crm_website=$13, special_days=$14, emergency_info=$15, alerts=$16, updated_at=NOW()
+		recording_enabled=$10, transcript_days=$11, call_days=$12, crm_website=$13, special_days=$14, emergency_info=$15, alerts=$16, greet_by_name=$17, updated_at=NOW()
 		WHERE org_id=$1 AND id=$2 RETURNING created_at, updated_at`,
 		b.OrgID, b.ID, b.Name, b.Enabled, b.Greeting, b.Timezone, hours, b.Voice, b.MaxCallSeconds,
-		b.RecordingEnabled, b.TranscriptDays, b.CallDays, b.CRMWebsite, days, b.EmergencyInfo, alerts).Scan(&b.CreatedAt, &b.UpdatedAt))
+		b.RecordingEnabled, b.TranscriptDays, b.CallDays, b.CRMWebsite, days, b.EmergencyInfo, alerts, b.GreetByName).Scan(&b.CreatedAt, &b.UpdatedAt))
 }
 
 func (r *Repo) DeleteBusiness(ctx context.Context, s Scope) error {
@@ -244,6 +249,37 @@ func (r *Repo) SaveEntry(ctx context.Context, s Scope, e *Entry) error {
 
 func (r *Repo) DeleteEntry(ctx context.Context, s Scope, id uuid.UUID) error {
 	return r.one(ctx, "delete entry", `DELETE FROM receptionist_entries WHERE org_id=$1 AND business_id=$2 AND id=$3`, s.OrgID, s.BusinessID, id)
+}
+
+func (r *Repo) ListQuotes(ctx context.Context, s Scope) ([]Quote, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, title, base_pence, plus_vat, items, approved, approved_by, approved_at, updated_at
+		FROM receptionist_quotes WHERE org_id=$1 AND business_id=$2 ORDER BY created_at, id`, s.OrgID, s.BusinessID)
+	return collect(rows, err, func(row pgx.Row) (*Quote, error) {
+		var q Quote
+		return &q, row.Scan(&q.ID, &q.Title, &q.BasePence, &q.PlusVAT, &q.Items, &q.Approved, &q.ApprovedBy, &q.ApprovedAt, &q.UpdatedAt)
+	})
+}
+
+func (r *Repo) SaveQuote(ctx context.Context, s Scope, q *Quote) error {
+	items, err := json.Marshal(q.Items)
+	if err != nil {
+		return err
+	}
+	if q.ID == uuid.Nil {
+		q.ID = uuid.New()
+		return wrap("add quote", r.pool.QueryRow(ctx, `INSERT INTO receptionist_quotes
+			(id, org_id, business_id, title, base_pence, plus_vat, items, approved, approved_by, approved_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING updated_at`,
+			q.ID, s.OrgID, s.BusinessID, q.Title, q.BasePence, q.PlusVAT, items, q.Approved, q.ApprovedBy, q.ApprovedAt).Scan(&q.UpdatedAt))
+	}
+	return wrap("update quote", r.pool.QueryRow(ctx, `UPDATE receptionist_quotes SET title=$4, base_pence=$5, plus_vat=$6, items=$7,
+		approved=$8, approved_by=$9, approved_at=$10, updated_at=NOW()
+		WHERE org_id=$1 AND business_id=$2 AND id=$3 RETURNING updated_at`,
+		s.OrgID, s.BusinessID, q.ID, q.Title, q.BasePence, q.PlusVAT, items, q.Approved, q.ApprovedBy, q.ApprovedAt).Scan(&q.UpdatedAt))
+}
+
+func (r *Repo) DeleteQuote(ctx context.Context, s Scope, id uuid.UUID) error {
+	return r.one(ctx, "delete quote", `DELETE FROM receptionist_quotes WHERE org_id=$1 AND business_id=$2 AND id=$3`, s.OrgID, s.BusinessID, id)
 }
 
 func (r *Repo) CreateCall(ctx context.Context, c *Call) error {

@@ -225,6 +225,28 @@ func (s *Service) SaveEntry(ctx context.Context, sc Scope, e *Entry, by *uuid.UU
 	return s.store.SaveEntry(ctx, sc, e)
 }
 
+// SaveQuote adds or edits a quote. by is who approved it.
+func (s *Service) SaveQuote(ctx context.Context, sc Scope, q *Quote, by *uuid.UUID) error {
+	if err := q.validate(); err != nil {
+		return err
+	}
+	q.ApprovedBy, q.ApprovedAt = nil, nil
+	if q.Approved {
+		now := s.now()
+		q.ApprovedBy, q.ApprovedAt = by, &now
+	}
+	if q.ID == uuid.Nil {
+		all, err := s.store.ListQuotes(ctx, sc)
+		if err != nil {
+			return err
+		}
+		if len(all) >= maxQuotes {
+			return invalid(fmt.Sprintf("a business can have up to %d quotes", maxQuotes))
+		}
+	}
+	return s.store.SaveQuote(ctx, sc, q)
+}
+
 // SaveTransfer adds or edits someone callers can be put through to.
 func (s *Service) SaveTransfer(ctx context.Context, sc Scope, t *Transfer) error {
 	if err := t.validate(); err != nil {
@@ -251,7 +273,11 @@ func (s *Service) SetupOf(ctx context.Context, sc Scope) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := setupOf(b, entries, numbers, transfers, s.now())
+	quotes, err := s.store.ListQuotes(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	out := setupOf(b, entries, quotes, numbers, transfers, s.now())
 	return &out, nil
 }
 
@@ -327,7 +353,14 @@ func (s *Service) StartCall(ctx context.Context, req StartRequest) (*StartRespon
 	if err != nil {
 		return nil, err
 	}
-	greeting := opening(b, len(transfers) > 0)
+	c.State.Known = s.callerName(ctx, b, c)
+	if c.State.Known != "" {
+		// Without it they are only asked their name, so the call goes on.
+		if err := s.store.SetCallState(ctx, c.Scope, c.ID, c.State); err != nil {
+			s.log.Warn("receptionist: saving who is calling", zap.String("call_id", c.ID.String()), zap.Error(err))
+		}
+	}
+	greeting := opening(b, len(transfers) > 0, c.State.Known)
 	if err := s.store.SaveTurn(ctx, c.Scope, c.ID, Turn{Turn: 0, Role: RoleAgent, Content: greeting}); err != nil {
 		return nil, err
 	}
@@ -336,7 +369,11 @@ func (s *Service) StartCall(ctx context.Context, req StartRequest) (*StartRespon
 	if err != nil {
 		s.log.Warn("receptionist: no hint for the speech recogniser", zap.String("call_id", c.ID.String()), zap.Error(err))
 	}
-	return &StartResponse{Hint: hint(b, entries), CallID: c.ID, Token: token, Greeting: greeting, Voice: b.Voice, MaxCallSeconds: b.MaxCallSeconds,
+	quotes, err := s.store.ListQuotes(ctx, b.Scope())
+	if err != nil {
+		s.log.Warn("receptionist: no quotes in the hint", zap.String("call_id", c.ID.String()), zap.Error(err))
+	}
+	return &StartResponse{Hint: hint(b, entries, quotes), CallID: c.ID, Token: token, Greeting: greeting, Voice: b.Voice, MaxCallSeconds: b.MaxCallSeconds,
 		StillThere: sayStillThere, SilentBye: saySilentBye, TimeUp: sayTimeUp,
 		Trouble: "Sorry, something went wrong at our end. Please call back in a few minutes. Goodbye."}, nil
 }
@@ -426,6 +463,10 @@ func (s *Service) Turn(ctx context.Context, sc Scope, callID uuid.UUID, req Turn
 	if err != nil {
 		return err
 	}
+	quotes, err := s.store.ListQuotes(ctx, sc)
+	if err != nil {
+		return err
+	}
 	history, err := s.store.ListTurns(ctx, sc, callID)
 	if err != nil {
 		return err
@@ -443,7 +484,7 @@ func (s *Service) Turn(ctx context.Context, sc Scope, callID uuid.UUID, req Turn
 	if err := s.store.SaveTurn(ctx, sc, callID, Turn{Turn: req.Turn, Role: RoleCaller, Content: said}); err != nil {
 		return err
 	}
-	x := &exchange{biz: b, entries: entries, transfers: transfers, call: c, history: history, llm: s.llm, match: s.match, log: s.log, timeout: s.cfg.ReplyTimeout, now: s.now(), emit: emit,
+	x := &exchange{biz: b, entries: entries, transfers: transfers, quotes: quotes, call: c, history: history, llm: s.llm, match: s.match, log: s.log, timeout: s.cfg.ReplyTimeout, now: s.now(), emit: emit,
 		save: func(m Message) error {
 			m.CallID = callID
 			// The caller hanging up now must not lose what they agreed.
@@ -576,8 +617,12 @@ func (s *Service) Try(ctx context.Context, orgID uuid.UUID, business, question s
 	if err != nil {
 		return "", err
 	}
+	quotes, err := s.store.ListQuotes(ctx, b.Scope())
+	if err != nil {
+		return "", err
+	}
 	c := &Call{ID: uuid.New(), Scope: b.Scope(), StartedAt: s.now()}
-	x := &exchange{biz: b, entries: entries, transfers: transfers, call: c, llm: s.llm, match: s.match, log: s.log, timeout: 20 * time.Second, now: s.now(),
+	x := &exchange{biz: b, entries: entries, transfers: transfers, quotes: quotes, call: c, llm: s.llm, match: s.match, log: s.log, timeout: 20 * time.Second, now: s.now(),
 		emit: func(Event) error { return nil }, save: func(Message) error { return nil }}
 	if err := x.answer(s.traced(ctx, c), question, ""); err != nil {
 		return "", err

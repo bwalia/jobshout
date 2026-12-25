@@ -31,6 +31,11 @@ type State struct {
 	Closing bool `json:"closing,omitempty"`
 	// Maybe is the title of the FAQ the caller was just asked if they meant.
 	Maybe string `json:"maybe,omitempty"`
+	// Known is the name on file for the number they rang from.
+	Known string `json:"known,omitempty"`
+	// Quote is the price being worked out, and Quoted those already given.
+	Quote  *Quoting `json:"quote,omitempty"`
+	Quoted []string `json:"quoted,omitempty"`
 	// Messages counts those saved on this call.
 	Messages int `json:"messages,omitempty"`
 	// What happened, for the call's record: the turns that asked something,
@@ -88,6 +93,7 @@ type exchange struct {
 	// entries are filtered to approved ones by items.
 	entries   []Entry
 	transfers []Transfer
+	quotes    []Quote
 	call      *Call
 	history   []Turn
 	llm       Completer
@@ -141,7 +147,11 @@ func (x *exchange) answer(ctx context.Context, text, key string) error {
 		st.Offered, st.Closing, st.Maybe = offered, closing, maybe
 		return x.say(sayNotHeard)
 	}
-	if st.Step != "" {
+	switch st.Step {
+	case "":
+	case stepQuote, stepQuotePick:
+		return x.quoting(ctx, text)
+	default:
 		return x.message(ctx, text)
 	}
 	if maybe != "" && !reBye.MatchString(text) {
@@ -209,16 +219,23 @@ func (x *exchange) person(asked string) error {
 	if to == nil {
 		return x.start(sayNoTransfer)
 	}
-	x.call.State.Step, x.call.State.PutThrough = "", to.Label
+	x.dropQuote()
+	x.call.State.PutThrough = to.Label
 	if err := x.say(sayTransfer); err != nil {
 		return err
 	}
 	return x.emit(Event{Type: "transfer", Number: to.Number})
 }
 
+// start asks for the caller's name, or whether they are who their number says.
 func (x *exchange) start(line string) error {
+	x.dropQuote()
 	x.call.State.Step, x.call.State.Tries = stepName, 0
 	x.call.State.Name, x.call.State.Phone, x.call.State.Body, x.call.State.Digits = "", "", "", ""
+	if ask, ok := strings.CutSuffix(line, askForName); ok && x.call.State.Known != "" {
+		x.call.State.Step = stepKnown
+		return x.say(ask + "Am I speaking to " + short(x.call.State.Known) + "?")
+	}
 	return x.say(line)
 }
 
@@ -236,7 +253,7 @@ func (x *exchange) message(ctx context.Context, text string) error {
 	}
 	// A question while being asked for details is answered, then asked again.
 	asks := reQuestion.MatchString(text) || reOverview.MatchString(text)
-	if (st.Step == stepName || st.Step == stepPhone || st.Step == stepConfirm) && asks && parsePhone(text) == "" {
+	if (st.Step == stepName || st.Step == stepKnown || st.Step == stepPhone || st.Step == stepConfirm) && asks && parsePhone(text) == "" {
 		if err := x.question(ctx, text); err != nil {
 			return err
 		}
@@ -244,6 +261,9 @@ func (x *exchange) message(ctx context.Context, text string) error {
 			st.Offered = false
 			if st.Step == stepName {
 				return x.say("And could I take your name, please?")
+			}
+			if st.Step == stepKnown {
+				return x.say("And am I speaking to " + short(st.Known) + "?")
 			}
 			if st.Step == stepConfirm {
 				return x.say("And is your message right? You can say yes or no.")
@@ -253,19 +273,18 @@ func (x *exchange) message(ctx context.Context, text string) error {
 		return nil
 	}
 	switch st.Step {
+	case stepKnown:
+		return x.known(text)
 	case stepName:
-		st.Name = parseName(text)
-		if st.Name == "" {
+		name := parseName(text)
+		if name == "" {
 			if st.Tries++; st.Tries < 2 {
 				return x.say(sayAskNameMore)
 			}
 			// Better an odd name than a caller stuck on one question.
-			st.Name = clip(strings.Trim(text, " .,!?"), 80)
+			name = clip(strings.Trim(text, " .,!?"), 80)
 		}
-		if len(x.call.Caller) >= 11 {
-			return x.goTo(stepCallerID, fmt.Sprintf("Thanks, %s. Is the number you're calling from the best one to call you back on?", st.Name))
-		}
-		return x.goTo(stepPhone, fmt.Sprintf("Thanks, %s. %s", st.Name, sayAskPhone))
+		return x.gotName(name)
 	case stepCallerID:
 		if p := parsePhone(text); p != "" {
 			st.Phone = p
@@ -320,6 +339,15 @@ func (x *exchange) message(ctx context.Context, text string) error {
 	return x.question(ctx, text)
 }
 
+// gotName moves on from the name to the number.
+func (x *exchange) gotName(name string) error {
+	x.call.State.Name = name
+	if len(x.call.Caller) >= 11 {
+		return x.goTo(stepCallerID, fmt.Sprintf("Thanks, %s. Is the number you're calling from the best one to call you back on?", name))
+	}
+	return x.goTo(stepPhone, fmt.Sprintf("Thanks, %s. %s", name, sayAskPhone))
+}
+
 func (x *exchange) readBack() string {
 	st := &x.call.State
 	s := "So that's " + st.Name
@@ -334,7 +362,11 @@ func (x *exchange) readBack() string {
 
 func (x *exchange) store(confirmed bool) error {
 	st := &x.call.State
-	err := x.save(Message{CallerName: st.Name, Phone: st.Phone, Body: st.Body, Confirmed: confirmed})
+	body := st.Body
+	if len(st.Quoted) > 0 { // whoever rings back needs to know what was said
+		body += "\n(Quoted on this call: " + strings.Join(st.Quoted, "; ") + ")"
+	}
+	err := x.save(Message{CallerName: st.Name, Phone: st.Phone, Body: body, Confirmed: confirmed})
 	st.Step = ""
 	if err != nil {
 		if serr := x.say(saySaveFailed); serr != nil {
@@ -377,6 +409,9 @@ var errBlocked = errors.New("reply stopped by the guard")
 func (x *exchange) question(ctx context.Context, text string) error {
 	x.call.State.Asked = append(x.call.State.Asked, x.call.State.Turn)
 	its := items(x.biz, x.entries, x.call.StartedAt)
+	for _, q := range x.call.State.Quoted {
+		its = append(its, item{text: "Price given on this call, an estimate: " + q + "."})
+	}
 	g := newGround(x.biz, its)
 	urgent := danger(x.biz, x.entries, text)
 	if urgent != "" || reUrgent.MatchString(text) {
@@ -392,6 +427,9 @@ func (x *exchange) question(ctx context.Context, text string) error {
 			return x.say(sayOffer)
 		}
 		return x.unknown()
+	}
+	if done, err := x.startQuote(text); done || err != nil {
+		return err
 	}
 	if reOverview.MatchString(text) && !reParticular.MatchString(text) && len(g.needs(text, false)) == 0 {
 		if s := overview(x.biz, x.entries); s != "" {

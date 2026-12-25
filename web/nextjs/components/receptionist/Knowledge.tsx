@@ -6,6 +6,7 @@ import { deleteEntry, saveEntry } from "@/lib/api/receptionist";
 import { receptionistKeys, useEntries, useReceptionistAction, useSetup } from "@/lib/hooks/useReceptionist";
 import { cn } from "@/lib/utils/cn";
 import type { Entry, EntryInput, EntryKind, PriceKind } from "@/lib/types/receptionist";
+import { Quotes } from "./Quotes";
 import { Badge, buttonDanger, buttonPrimary, buttonSecondary, Card, Empty, Field, inputClass, Loaded, Tick } from "./ui";
 
 const KINDS: { kind: EntryKind; label: string; title: string; body: string }[] = [
@@ -195,6 +196,7 @@ export function Knowledge({ business }: { business: string }) {
           </Card>
         </div>
       </Loaded>
+      <Quotes business={business} />
       <Card title="Everything callers can be told" hint="Word for word what the receptionist knows, including your hours and emergency instructions. Drafts are not in it.">
         <Loaded query={setup}>
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">

@@ -19,7 +19,7 @@ type Tab = "calls" | "leads" | "knowledge" | "setup" | "notifications";
 const TABS: { id: Tab; label: string }[] = [
   { id: "calls", label: "Calls" },
   { id: "leads", label: "Leads" },
-  { id: "knowledge", label: "Services and FAQs" },
+  { id: "knowledge", label: "Services, FAQs and quotes" },
   { id: "setup", label: "Setup" },
   { id: "notifications", label: "Notifications" },
 ];

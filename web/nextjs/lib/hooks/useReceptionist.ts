@@ -27,6 +27,7 @@ export const useNumbers = (b: string) => useQuery({ queryKey: keys.part(b, "numb
 export const useTransfers = (b: string) =>
   useQuery({ queryKey: keys.part(b, "transfers"), queryFn: () => api.listTransfers(b) });
 export const useEntries = (b: string) => useQuery({ queryKey: keys.part(b, "entries"), queryFn: () => api.listEntries(b) });
+export const useQuotes = (b: string) => useQuery({ queryKey: keys.part(b, "quotes"), queryFn: () => api.listQuotes(b) });
 
 const unfinished = (c: Call) => !c.wrapped_at;
 

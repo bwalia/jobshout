@@ -82,6 +82,13 @@ All under `/api/v1/receptionist/businesses`, for people who may edit agents.
 Entries are drafts until saved with `"approved": true`, and any later change
 without it makes them drafts again. Drafts are never used.
 
+`/{business}/quotes` holds quote calculators: a starting price plus counted
+extras, add-ons and percentage discounts. The caller is asked for each part and
+the API does the sum, never the model. Like entries, only approved ones are used.
+
+A caller whose number is on a lead with a name is greeted by first name. Turn it
+off with `greet_by_name` on the business.
+
 The receptionist does not guess. Each sentence from the model is compared with
 the approved entries before it is spoken; times and prices must come from a
 single entry. Emergencies never go to the model: callers hear

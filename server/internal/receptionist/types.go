@@ -65,10 +65,12 @@ type Business struct {
 	CallDays         int  `json:"call_days"`
 	// CRMWebsite names the org's OpsAPI website whose CRM gets this
 	// business's leads. Empty means none: it is never guessed.
-	CRMWebsite string    `json:"crm_website"`
-	Alerts     Alerts    `json:"alerts"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	CRMWebsite string `json:"crm_website"`
+	Alerts     Alerts `json:"alerts"`
+	// GreetByName: a caller whose number is on file is greeted by name.
+	GreetByName bool      `json:"greet_by_name"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Scope is the business's own scope.

@@ -36,6 +36,8 @@ export interface Business {
   call_days: number;
   crm_website: string;
   alerts: Alerts;
+  /** Greet a caller whose number is on file by their name. */
+  greet_by_name: boolean;
 }
 
 export type EntryKind = "service" | "faq" | "fact";
@@ -56,6 +58,33 @@ export interface EntryInput {
 export interface Entry extends EntryInput {
   id: string;
   approved_at?: string;
+  updated_at: string;
+}
+
+export type QuoteItemKind = "count" | "extra" | "discount";
+
+/** One question in a quote, and what its answer adds or takes off. */
+export interface QuoteItem {
+  kind: QuoteItemKind;
+  label: string;
+  ask: string;
+  pence?: number;
+  included?: number;
+  most?: number;
+  percent?: number;
+}
+
+export interface QuoteInput {
+  title: string;
+  base_pence: number;
+  plus_vat: boolean;
+  items: QuoteItem[];
+  /** Only an approved quote is ever given to a caller. */
+  approved: boolean;
+}
+
+export interface Quote extends QuoteInput {
+  id: string;
   updated_at: string;
 }
 

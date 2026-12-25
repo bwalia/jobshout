@@ -52,6 +52,7 @@ const (
 	sayAskNameMore = "Sorry, I didn't catch your name. Could you say it again?"
 	sayNoTransfer  = "There's nobody I can put you through to right now, but I can take a message. Could I take your name, please?"
 	sayTransfer    = "Of course. I'll put you through now."
+	sayEstimate    = "That's an estimate, and the team will confirm it."
 	sayAskPhone    = "What's the best number to call you back on?"
 	sayAskPhoneBad = "Sorry, I didn't get all of that number. Could you say it once more, slowly?"
 	sayAskBody     = "And what would you like me to pass on?"
@@ -66,7 +67,9 @@ const (
 	sayTimeUp      = "I'm sorry, we've reached the longest a call can last. Please call back if you need anything else. Goodbye."
 )
 
-func opening(b *Business, person bool) string {
+// opening is the first thing a caller hears. name is theirs, when it is on
+// file; a business's own greeting is never changed.
+func opening(b *Business, person bool, name string) string {
 	g := strings.TrimSpace(b.Greeting)
 	if g == "" {
 		g = fmt.Sprintf("Hello, you've reached %s.", b.Name)
@@ -78,7 +81,11 @@ func opening(b *Business, person bool) string {
 	if person {
 		zero = "speak to a person"
 	}
-	return g + " I'm an AI assistant. You can press zero at any time to " + zero + ". How can I help?"
+	hi := ""
+	if name != "" {
+		hi = " Hi " + short(name) + "."
+	}
+	return g + hi + " I'm an AI assistant. You can press zero at any time to " + zero + ". How can I help?"
 }
 
 func (b *Business) location() *time.Location {

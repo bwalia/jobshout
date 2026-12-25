@@ -15,8 +15,13 @@ var reNamed = regexp.MustCompile(`[a-z0-9,] ((?:[A-Z][\w-]+)(?: [A-Z][\w-]+)*)`)
 // hint is what callers of b are likely to say, for the speech recogniser: the
 // titles of what it has approved, and the names in them. Without it "Dell" is
 // heard as "their" and "VAT" as "bat".
-func hint(b *Business, entries []Entry) string {
+func hint(b *Business, entries []Entry, quotes []Quote) string {
 	out := b.Name + "."
+	for i := range quotes {
+		if t := " " + quotes[i].Title + "."; quotes[i].Approved && len(out)+len(t) < maxHint/3 {
+			out += t
+		}
+	}
 	var names []string
 	for i := range entries {
 		e := &entries[i]

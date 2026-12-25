@@ -8,6 +8,8 @@ import type {
   EntryInput,
   Lead,
   PhoneNumber,
+  Quote,
+  QuoteInput,
   Setup,
   Transfer,
   TransferInput,
@@ -49,6 +51,11 @@ export const listEntries = (b: string) => get<Entry[]>(at(b, "/entries"));
 export const saveEntry = (b: string, e: EntryInput, id?: string) =>
   id ? apiClient.put(at(b, `/entries/${id}`), e) : apiClient.post(at(b, "/entries"), e);
 export const deleteEntry = (b: string, id: string) => apiClient.delete(at(b, `/entries/${id}`));
+
+export const listQuotes = (b: string) => get<Quote[]>(at(b, "/quotes"));
+export const saveQuote = (b: string, q: QuoteInput, id?: string) =>
+  id ? apiClient.put(at(b, `/quotes/${id}`), q) : apiClient.post(at(b, "/quotes"), q);
+export const deleteQuote = (b: string, id: string) => apiClient.delete(at(b, `/quotes/${id}`));
 
 export const CALLS_PAGE = 25;
 export const listCalls = (b: string, outcome: string, before?: string) =>

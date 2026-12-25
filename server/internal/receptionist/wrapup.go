@@ -116,6 +116,9 @@ func summary(c *Call, msgs []Message, missed int) string {
 		}
 		out = append(out, s+".")
 	}
+	for _, q := range c.State.Quoted {
+		out = append(out, "Quoted: "+q+".")
+	}
 	if len(out) == 0 {
 		out = append(out, "Nothing was asked.")
 	}

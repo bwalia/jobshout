@@ -74,12 +74,19 @@ extraSecretRefs:
   # FCM_SERVICE_ACCOUNT_JSON: Firebase service account for Android push (Vault
   # jobshout/int/push). Optional until that path exists; push stays off.
   - jobshout-push
+  # AI Receptionist: RECEPTIONIST_VOICE_SECRET (32+ characters) and
+  # RECEPTIONIST_VOICE_PASSWORD, shared with voice-service. Without the first
+  # the receptionist stays off, whatever extraConfig says.
+  - jobshout-receptionist
 
 # ExternalSecrets → WSL Vault (ClusterSecretStore wslvault-backend). Each entry
 # materialises every key under `key` into a Secret of the same `name`. Keys in
 # Vault must match env names exactly (GEMINI_API_KEY, not geminiApiKey).
 # cms must hold CMS-only keys (OPSAPI_API_KEY) — not gateway/Gemini overlays.
 vaultSecrets:
+  - name: jobshout-receptionist
+    store: wslvault-backend
+    key: jobshout/int/receptionist
   - name: jobshout-billing
     store: wslvault-backend
     key: jobshout/int/billing
@@ -233,6 +240,11 @@ extraConfig:
   AGENT_PROVIDER__JOBSHOUT_COM_WRITER: ollama
   AGENT_PROVIDER__RESEARCHER: ollama
   AGENT_PROVIDER__COURSE_GENERATOR: ollama
+  # AI Receptionist, only in the workspaces listed (ids, comma separated).
+  # voice-service is not deployed here yet, so this gives the dashboard and
+  # setup but no calls: "Start talking" needs RECEPTIONIST_VOICE_URL too.
+  RECEPTIONIST_ENABLED: "true"
+  RECEPTIONIST_ORGS: "f0317675-a71b-4dd7-ab63-56d46e1a132a"
 
 # Penetration testing against the workstation strix-service. int is the proving
 # ring — other rings stay off until a scan has been watched end-to-end here,
