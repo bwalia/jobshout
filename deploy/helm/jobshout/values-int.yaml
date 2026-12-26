@@ -235,14 +235,18 @@ ai:
 # key hits its quota under their load (HTTP 429 storms seen 5 Oct), which failed
 # Article Writer and Research runs. The per-agent scheme (AGENT_PROVIDER__<BUILTIN>,
 # added in #242) repoints them without disturbing the global default.
+voice:
+  enabled: true
+  nodes: [debian001, debian002]
+
 extraConfig:
   AGENT_PROVIDER__ARTICLE_WRITER: ollama
   AGENT_PROVIDER__JOBSHOUT_COM_WRITER: ollama
   AGENT_PROVIDER__RESEARCHER: ollama
   AGENT_PROVIDER__COURSE_GENERATOR: ollama
   # AI Receptionist, only in the workspaces listed (ids, comma separated).
-  # voice-service is not deployed here yet, so this gives the dashboard and
-  # setup but no calls: "Start talking" needs RECEPTIONIST_VOICE_URL too.
+  # With voice (below), people there can talk to it from the browser. There is
+  # no phone line.
   RECEPTIONIST_ENABLED: "true"
   RECEPTIONIST_ORGS: "f0317675-a71b-4dd7-ab63-56d46e1a132a"
 

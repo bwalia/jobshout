@@ -1,0 +1,6 @@
+.venv
+.run
+.pytest_cache
+**/__pycache__
+local
+tests

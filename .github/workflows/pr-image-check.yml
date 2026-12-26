@@ -117,6 +117,8 @@ jobs:
           pids="$pids $!"
           bx jobshout-com-api -t jobshout-com/api:pr -f jobshout-com/deploy/docker/Dockerfile.api jobshout-com &
           pids="$pids $!"
+          bx voice -t jobshout/voice:pr -f voice-service/Dockerfile voice-service &
+          pids="$pids $!"
           for pid in $pids; do
             wait "$pid" || fail=1
           done
@@ -131,7 +133,7 @@ jobs:
             -t jobshout-com/web:pr -f jobshout-com/deploy/docker/Dockerfile.web jobshout-com/web/nextjs
 
           for img in jobshout/server:pr jobshout/web:pr jobshout/python-sidecar:pr jobshout/review-bot:pr \
-                     jobshout-com/api:pr jobshout-com/web:pr; do
+                     jobshout/voice:pr jobshout-com/api:pr jobshout-com/web:pr; do
             arch=$(docker image inspect --format '{{.Architecture}}' "$img")
             echo "$img architecture=$arch"
             [ "$arch" = "amd64" ]
@@ -145,6 +147,8 @@ jobs:
             -c 'uname -m | grep -qx x86_64'
           docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout/review-bot:pr \
             -c 'uname -m | grep -qx x86_64 && command -v opencode >/dev/null && command -v git >/dev/null'
+          docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout/voice:pr \
+            -c 'uname -m | grep -qx x86_64 && test -x /usr/local/bin/whisper-server && test -s /models/ggml-small.en.bin'
           docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout-com/api:pr \
             -c 'test -x /usr/local/bin/jobshout-api && uname -m | grep -qx x86_64'
           docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout-com/web:pr \

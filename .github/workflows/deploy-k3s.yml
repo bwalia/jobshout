@@ -333,7 +333,7 @@ jobs:
           print(f"reused {want} credentials for {', '.join(hosts)}")
           PY
 
-      - name: Build & push server, web, python-sidecar, review-bot (linux/amd64)
+      - name: Build & push server, web, python-sidecar, review-bot, voice (linux/amd64)
         env:
           PUSH_REGISTRY: ${{ steps.push_host.outputs.host }}
         run: |
@@ -455,7 +455,9 @@ jobs:
           push_sidecar() { bx python-sidecar -f python-sidecar/Dockerfile -t "$NS/python-sidecar:$VERSION" -t "$NS/python-sidecar:latest" python-sidecar; }
           push_reviewbot() { bx review-bot -f review-bot/Dockerfile -t "$NS/review-bot:$VERSION" -t "$NS/review-bot:latest" review-bot; }
 
-          # Build all four in parallel — they share the BuildKit builder but use
+          push_voice() { bx voice -f voice-service/Dockerfile -t "$NS/voice:$VERSION" -t "$NS/voice:latest" voice-service; }
+
+          # Build all five in parallel — they share the BuildKit builder but use
           # independent cache dirs/refs. Wall-clock drops from sum(images) toward
           # max(images); review-bot (QEMU apt+node) is usually the long pole.
           fail=0
@@ -466,6 +468,8 @@ jobs:
           retry_reg push_sidecar &
           pids="$pids $!"
           retry_reg push_reviewbot &
+          pids="$pids $!"
+          retry_reg push_voice &
           pids="$pids $!"
           for pid in $pids; do
             wait "$pid" || fail=1
@@ -562,6 +566,7 @@ jobs:
           retry_reg load_lan "web:$VERSION" jobshout/web:smoke
           retry_reg load_lan "python-sidecar:$VERSION" jobshout/python-sidecar:smoke
           retry_reg load_lan "review-bot:$VERSION" jobshout/review-bot:smoke
+          retry_reg load_lan "voice:$VERSION" jobshout/voice:smoke
           docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout/server:smoke \
             -c 'test -x /app/jobshout-server && uname -m | grep -qx x86_64'
           docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout/web:smoke \
@@ -570,12 +575,14 @@ jobs:
             -c 'uname -m | grep -qx x86_64'
           docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout/review-bot:smoke \
             -c 'uname -m | grep -qx x86_64 && command -v opencode >/dev/null && command -v git >/dev/null'
+          docker run --rm --platform=linux/amd64 --entrypoint /bin/sh jobshout/voice:smoke \
+            -c 'uname -m | grep -qx x86_64 && test -x /usr/local/bin/whisper-server'
 
           # Best-effort belt-and-suspenders: reject an accidental multi-arch /
           # attestation index. One rotation over the hosts (no long retry) — the
           # runtime smoke above already proved amd64, so a registry blip on the
           # host-network inspect path is a warning, not a release blocker.
-          for img in "server:$VERSION" "web:$VERSION" "python-sidecar:$VERSION" "review-bot:$VERSION"; do
+          for img in "server:$VERSION" "web:$VERSION" "python-sidecar:$VERSION" "review-bot:$VERSION" "voice:$VERSION"; do
             RETRY_MAX=1 retry_reg assert_not_multiarch_junk "$img" \
               || echo "::warning::index check skipped for $img (registry unreachable over host network); runtime smoke already proved linux/amd64"
           done

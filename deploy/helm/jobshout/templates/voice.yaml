@@ -1,0 +1,130 @@
+{{- if .Values.voice.enabled }}
+{{- /* The AI Receptionist's ears and mouth. In-cluster only: the browser's
+"Start talking" reaches it through the API. */}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jobshout-voice
+  labels:
+    {{- include "jobshout.labels" . | nindent 4 }}
+    {{- include "jobshout.selector" (dict "name" "voice") | nindent 4 }}
+spec:
+  replicas: 1
+  # Two at once would need twice the CPU, which the nodes may not have free.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "jobshout.selector" (dict "name" "voice") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "jobshout.selector" (dict "name" "voice") | nindent 8 }}
+    spec:
+      {{- include "jobshout.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      {{- with .Values.voice.nodes }}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: {{- toYaml . | nindent 22 }}
+      {{- end }}
+      {{- with .Values.voice.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: voice
+          image: {{ include "jobshout.image" (dict "ctx" . "repo" "voice") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8775
+              name: http
+          env:
+            - name: RECEPTIONIST_API_URL
+              value: "http://jobshout-api:{{ .Values.api.port }}/api/v1/receptionist-voice"
+            - name: RECEPTIONIST_VOICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.voice.secretName }}
+                  key: RECEPTIONIST_VOICE_SECRET
+            - name: VOICE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.voice.secretName }}
+                  key: RECEPTIONIST_VOICE_PASSWORD
+            - name: VOICE_MAX_CALLS
+              value: {{ .Values.voice.maxCalls | quote }}
+            - name: TTS_THREADS
+              value: {{ .Values.voice.threads | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            {{- toYaml .Values.voice.resources | nindent 12 }}
+          # It loads the voices before it listens.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+        - name: whisper
+          image: {{ include "jobshout.image" (dict "ctx" . "repo" "voice") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Listens inside the pod only.
+          command: ["whisper-server"]
+          args:
+            - -m
+            - /models/ggml-{{ .Values.voice.whisperModel }}.bin
+            - --host
+            - 127.0.0.1
+            - --port
+            - "8178"
+            - -t
+            - {{ .Values.voice.threads | quote }}
+            - -l
+            - en
+            - -nt
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            {{- toYaml .Values.voice.whisperResources | nindent 12 }}
+          startupProbe:
+            exec:
+              command: ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8178), 2)"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jobshout-voice
+  labels:
+    {{- include "jobshout.labels" . | nindent 4 }}
+    {{- include "jobshout.selector" (dict "name" "voice") | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8775
+      targetPort: http
+      name: http
+  selector:
+    {{- include "jobshout.selector" (dict "name" "voice") | nindent 4 }}
+{{- end }}
