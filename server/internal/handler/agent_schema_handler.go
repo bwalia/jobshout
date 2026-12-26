@@ -2,9 +2,13 @@ package handler
 
 import (
 	"net/http"
+	"slices"
+
+	"github.com/google/uuid"
 
 	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/agentschema"
+	"github.com/jobshout/server/internal/middleware"
 )
 
 // AgentSchemaHandler exposes the agent input contract so the Task Manager
@@ -18,7 +22,11 @@ func NewAgentSchemaHandler() *AgentSchemaHandler { return &AgentSchemaHandler{} 
 // All specialists are wired this way: schema on the module, this API, web
 // consumes it. A new agent does not need a TypeScript SCHEMAS map — register it.
 func (h *AgentSchemaHandler) List(w http.ResponseWriter, r *http.Request) {
-	out := agentschema.All()
+	org, _ := uuid.Parse(middleware.GetOrgID(r.Context()))
+	hidden := agentmodule.Hidden(org)
+	out := slices.DeleteFunc(agentschema.All(), func(ws agentschema.WireSchema) bool {
+		return slices.Contains(hidden, ws.Builtin)
+	})
 	for i, ws := range out {
 		m, ok := agentmodule.Lookup(ws.Builtin)
 		if !ok {

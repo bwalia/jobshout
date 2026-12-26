@@ -38,6 +38,10 @@ type TraceInfo struct {
 	// WithTraceName leaves it alone, so a nested engine (research inside a
 	// blog run) still reports which run its calls belong to.
 	RunKind string
+	// Private keeps what was said out of the trace: timings, model and token
+	// counts are exported, the messages and the reply are not. For content
+	// that must be deleted on a schedule, which a trace store would outlive.
+	Private bool
 }
 
 type ctxKey struct{}

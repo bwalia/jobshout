@@ -32,6 +32,7 @@ import (
 	"github.com/jobshout/server/internal/projectbreakdown"
 	"github.com/jobshout/server/internal/proposalgen"
 	"github.com/jobshout/server/internal/prreview"
+	"github.com/jobshout/server/internal/receptionist"
 	"github.com/jobshout/server/internal/research"
 	"github.com/jobshout/server/internal/secretsrot"
 	"github.com/jobshout/server/internal/seo"
@@ -71,6 +72,7 @@ type Deps struct {
 	MarketingEmail   marketingemail.Runner
 	Marketing        *marketingmanager.Service
 	MetaLead         metalead.Runner
+	Receptionist     receptionist.Runner
 	ProposalGen      proposalgen.Runner
 	ProjectBreakdown projectbreakdown.Runner
 	TalentMatch      talentmatch.Runner
@@ -118,6 +120,7 @@ func Register(d Deps) {
 	agentmodule.Register(marketingemail.Module(d.MarketingEmail))
 	agentmodule.Register(marketingmanager.Module(d.Marketing))
 	agentmodule.Register(metalead.Module(d.MetaLead))
+	agentmodule.Register(receptionist.Module(d.Receptionist))
 	agentmodule.Register(proposalgen.Module(d.ProposalGen))
 	agentmodule.Register(projectbreakdown.Module(d.ProjectBreakdown))
 	agentmodule.Register(talentmatch.Module(d.TalentMatch))

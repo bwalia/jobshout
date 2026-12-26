@@ -12,9 +12,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"sort"
 	"sync/atomic"
 	"time"
+
+	"github.com/jobshout/server/internal/secretbox"
 )
 
 // protocolVersion is the MCP revision this client negotiates during initialize.
@@ -32,6 +35,7 @@ type Client struct {
 	url        string
 	authHeader string            // Authorization value when set (e.g. "Bearer …")
 	extraHdr   map[string]string // additional headers (e.g. X-MCP-API-Key for wslproxy)
+	secrets    []string          // what redact hides from errors and replies
 	httpClient *http.Client
 	nextID     atomic.Int64
 }
@@ -40,11 +44,13 @@ type Client struct {
 // non-empty it is sent verbatim as the Authorization header on every request
 // (e.g. "Bearer <token>").
 func NewClient(url, authHeader string) *Client {
-	return &Client{
+	c := &Client{
 		url:        url,
 		authHeader: authHeader,
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		secrets:    secretsIn(url, authHeader),
 	}
+	c.httpClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: c.checkRedirect}
+	return c
 }
 
 // NewClientWithHeaders creates a client that sends the given extra HTTP headers
@@ -56,6 +62,7 @@ func NewClientWithHeaders(url string, headers map[string]string) *Client {
 		c.extraHdr = make(map[string]string, len(headers))
 		for k, v := range headers {
 			c.extraHdr[k] = v
+			c.secrets = append(c.secrets, secretsIn("", v)...)
 		}
 	}
 	return c
@@ -87,10 +94,13 @@ func (c *Client) DisallowRedirects() *Client {
 		if loc == "" {
 			loc = req.URL.String()
 		}
-		return fmt.Errorf("refusing redirect to %s (MCP path may be proxied to a login UI — ensure /mcp is served by OpenResty, not Next.js)", loc)
+		return fmt.Errorf("refusing redirect to %s (MCP path may be proxied to a login UI — ensure /mcp is served by OpenResty, not Next.js)", c.redactLocation(loc))
 	}
 	return c
 }
+
+// errSealed: the store left the value sealed because it could not decrypt it.
+var errSealed = errors.New("mcp: this server's saved credential cannot be decrypted (check SECRETS_ENCRYPTION_KEY), or enter its address and auth_header again")
 
 // rpcRequest is a JSON-RPC 2.0 request envelope.
 type rpcRequest struct {
@@ -122,6 +132,9 @@ type rpcResponse struct {
 // result into out (when out is non-nil). The Streamable HTTP transport may reply
 // with either application/json or a text/event-stream SSE frame; both are handled.
 func (c *Client) call(ctx context.Context, method string, params any, out any) error {
+	if secretbox.IsSealed(c.url) || secretbox.IsSealed(c.authHeader) {
+		return errSealed
+	}
 	reqBody, err := json.Marshal(rpcRequest{
 		JSONRPC: "2.0",
 		ID:      c.nextID.Add(1),
@@ -134,7 +147,7 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(reqBody))
 	if err != nil {
-		return fmt.Errorf("mcp: build request: %w", err)
+		return errors.New("mcp: the server address is not valid") // err quotes the address
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json, text/event-stream")
@@ -149,6 +162,10 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		var ue *neturl.Error // quotes the whole address, which may hold a key
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return fmt.Errorf("mcp: %s: %w", method, err)
 	}
 	defer resp.Body.Close()
@@ -159,10 +176,10 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		loc := resp.Header.Get("Location")
-		return fmt.Errorf("mcp: %s: unexpected redirect %d to %s (OpenResty /mcp location missing on this host?)", method, resp.StatusCode, loc)
+		return fmt.Errorf("mcp: %s: unexpected redirect %d to %s (OpenResty /mcp location missing on this host?)", method, resp.StatusCode, c.redactLocation(loc))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := string(raw)
+		snippet := string(c.redact(raw))
 		if len(snippet) > 200 {
 			snippet = snippet[:200] + "…"
 		}
@@ -172,7 +189,7 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 		return fmt.Errorf("mcp: %s: unexpected status %d: %s", method, resp.StatusCode, snippet)
 	}
 
-	payload := extractJSONPayload(raw)
+	payload := c.redact(extractJSONPayload(raw))
 
 	var rpcResp rpcResponse
 	if err := json.Unmarshal(payload, &rpcResp); err != nil {

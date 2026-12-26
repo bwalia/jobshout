@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -24,6 +25,53 @@ func NewRBACHandler(svc service.RBACService) *RBACHandler {
 	return &RBACHandler{svc: svc, validate: validator.New()}
 }
 
+// Routes mounts /rbac. Changing roles takes roles:manage; the service checks it
+// again, along with who may give what to whom. Reading stays open to members.
+func (h *RBACHandler) Routes(rbac middleware.RBACService) func(chi.Router) {
+	return func(r chi.Router) {
+		r.Get("/me/permissions", h.MyPermissions)
+		r.Get("/roles", h.ListRoles)
+		r.Get("/users/{userID}/roles", h.ListUserRoles)
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequirePermission(rbac, model.PermRolesManage))
+			r.Post("/roles", h.CreateRole)
+			r.Delete("/roles/{roleID}", h.DeleteRole)
+			r.Post("/assignments", h.AssignRole)
+			r.Delete("/assignments/{userID}/{roleID}", h.RemoveRole)
+		})
+	}
+}
+
+func respondRoleError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrNotRoleManager), errors.Is(err, service.ErrOwnRole), errors.Is(err, service.ErrBeyondOwn):
+		RespondError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, service.ErrRoleNotFound):
+		RespondError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, service.ErrLastRoleManager):
+		RespondError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, service.ErrInvalidRole), errors.Is(err, service.ErrSystemRole):
+		RespondError(w, http.StatusBadRequest, err.Error())
+	default:
+		RespondError(w, http.StatusInternalServerError, "failed to change roles")
+	}
+}
+
+// whoAndWhere is the caller and their workspace, from the token.
+func whoAndWhere(w http.ResponseWriter, r *http.Request) (orgID, userID uuid.UUID, ok bool) {
+	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
+		return uuid.Nil, uuid.Nil, false
+	}
+	userID, err = uuid.Parse(middleware.GetUserID(r.Context()))
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, "invalid user_id in token")
+		return uuid.Nil, uuid.Nil, false
+	}
+	return orgID, userID, true
+}
+
 // ListRoles handles GET /rbac/roles
 func (h *RBACHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
 	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
@@ -45,9 +93,8 @@ func (h *RBACHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
 
 // CreateRole handles POST /rbac/roles
 func (h *RBACHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
-	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
+	orgID, by, ok := whoAndWhere(w, r)
+	if !ok {
 		return
 	}
 
@@ -60,9 +107,9 @@ func (h *RBACHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	role, err := h.svc.CreateRole(r.Context(), orgID, req)
+	role, err := h.svc.CreateRole(r.Context(), orgID, by, req)
 	if err != nil {
-		RespondError(w, http.StatusInternalServerError, "failed to create role: "+err.Error())
+		respondRoleError(w, err)
 		return
 	}
 	RespondJSON(w, http.StatusCreated, role)
@@ -70,14 +117,18 @@ func (h *RBACHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
 
 // DeleteRole handles DELETE /rbac/roles/{roleID}
 func (h *RBACHandler) DeleteRole(w http.ResponseWriter, r *http.Request) {
+	orgID, by, ok := whoAndWhere(w, r)
+	if !ok {
+		return
+	}
 	roleID, err := uuid.Parse(chi.URLParam(r, "roleID"))
 	if err != nil {
 		RespondError(w, http.StatusBadRequest, "invalid role ID")
 		return
 	}
 
-	if err := h.svc.DeleteRole(r.Context(), roleID); err != nil {
-		RespondError(w, http.StatusBadRequest, err.Error())
+	if err := h.svc.DeleteRole(r.Context(), orgID, by, roleID); err != nil {
+		respondRoleError(w, err)
 		return
 	}
 	RespondJSON(w, http.StatusNoContent, nil)
@@ -85,14 +136,8 @@ func (h *RBACHandler) DeleteRole(w http.ResponseWriter, r *http.Request) {
 
 // AssignRole handles POST /rbac/assignments
 func (h *RBACHandler) AssignRole(w http.ResponseWriter, r *http.Request) {
-	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
-		return
-	}
-	grantedBy, err := uuid.Parse(middleware.GetUserID(r.Context()))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid user_id in token")
+	orgID, by, ok := whoAndWhere(w, r)
+	if !ok {
 		return
 	}
 
@@ -105,8 +150,8 @@ func (h *RBACHandler) AssignRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.AssignRole(r.Context(), orgID, grantedBy, req); err != nil {
-		RespondError(w, http.StatusInternalServerError, "failed to assign role: "+err.Error())
+	if err := h.svc.AssignRole(r.Context(), orgID, by, req); err != nil {
+		respondRoleError(w, err)
 		return
 	}
 	RespondJSON(w, http.StatusOK, map[string]string{"status": "assigned"})
@@ -114,9 +159,8 @@ func (h *RBACHandler) AssignRole(w http.ResponseWriter, r *http.Request) {
 
 // RemoveRole handles DELETE /rbac/assignments/{userID}/{roleID}
 func (h *RBACHandler) RemoveRole(w http.ResponseWriter, r *http.Request) {
-	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
+	orgID, by, ok := whoAndWhere(w, r)
+	if !ok {
 		return
 	}
 	userID, err := uuid.Parse(chi.URLParam(r, "userID"))
@@ -130,8 +174,8 @@ func (h *RBACHandler) RemoveRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.RemoveRole(r.Context(), userID, roleID, orgID); err != nil {
-		RespondError(w, http.StatusInternalServerError, "failed to remove role: "+err.Error())
+	if err := h.svc.RemoveRole(r.Context(), orgID, by, userID, roleID); err != nil {
+		respondRoleError(w, err)
 		return
 	}
 	RespondJSON(w, http.StatusNoContent, nil)

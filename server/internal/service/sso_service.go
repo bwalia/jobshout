@@ -19,10 +19,10 @@ import (
 
 // SSOService manages SSO/OIDC authentication flows.
 type SSOService interface {
-	CreateConfig(ctx context.Context, orgID uuid.UUID, req model.CreateSSOConfigRequest) (*model.SSOConfig, error)
+	CreateConfig(ctx context.Context, orgID, by uuid.UUID, req model.CreateSSOConfigRequest) (*model.SSOConfig, error)
 	GetConfig(ctx context.Context, orgID uuid.UUID, provider string) (*model.SSOConfig, error)
 	ListConfigs(ctx context.Context, orgID uuid.UUID) ([]model.SSOConfig, error)
-	DeleteConfig(ctx context.Context, id uuid.UUID) error
+	DeleteConfig(ctx context.Context, orgID, id uuid.UUID) error
 	// GetAuthorizationURL returns the OIDC authorization URL for redirect.
 	GetAuthorizationURL(ctx context.Context, orgID uuid.UUID, provider, state string) (string, error)
 	// ExchangeCode exchanges an authorization code for user info and returns/creates a user.
@@ -56,7 +56,21 @@ func NewSSOService(
 	}
 }
 
-func (s *ssoService) CreateConfig(ctx context.Context, orgID uuid.UUID, req model.CreateSSOConfigRequest) (*model.SSOConfig, error) {
+// CreateConfig points the workspace's sign-in at an identity server. Whoever
+// runs that server can sign in as any member, and picks the role new members
+// get, so it takes everything an admin holds.
+func (s *ssoService) CreateConfig(ctx context.Context, orgID, by uuid.UUID, req model.CreateSSOConfigRequest) (*model.SSOConfig, error) {
+	roles, err := s.rbacRepo.ListUserRoles(ctx, by, orgID)
+	if err != nil {
+		return nil, err
+	}
+	var mine []string
+	for _, r := range roles {
+		mine = append(mine, r.Permissions...)
+	}
+	if !holdsAll(mine, model.SystemRolePermissions[model.RoleAdmin]) {
+		return nil, ErrNeedsFullControl
+	}
 	cfg := &model.SSOConfig{
 		OrgID:         orgID,
 		Provider:      req.Provider,
@@ -91,8 +105,8 @@ func (s *ssoService) ListConfigs(ctx context.Context, orgID uuid.UUID) ([]model.
 	return s.ssoRepo.ListByOrg(ctx, orgID)
 }
 
-func (s *ssoService) DeleteConfig(ctx context.Context, id uuid.UUID) error {
-	return s.ssoRepo.Delete(ctx, id)
+func (s *ssoService) DeleteConfig(ctx context.Context, orgID, id uuid.UUID) error {
+	return s.ssoRepo.Delete(ctx, orgID, id)
 }
 
 func (s *ssoService) GetAuthorizationURL(ctx context.Context, orgID uuid.UUID, provider, state string) (string, error) {
@@ -205,6 +219,11 @@ func (s *ssoService) ExchangeCode(ctx context.Context, orgID uuid.UUID, provider
 	if err != nil {
 		return nil, fmt.Errorf("sso: lookup user: %w", err)
 	}
+	// A workspace's identity server speaks for its own members only: without
+	// this it could name, and sign in as, anyone on the platform.
+	if user != nil && (user.OrgID == nil || *user.OrgID != orgID) {
+		return nil, fmt.Errorf("sso: this email belongs to an account outside this workspace")
+	}
 
 	if user == nil {
 		if !cfg.AutoProvision {
@@ -230,6 +249,12 @@ func (s *ssoService) ExchangeCode(ctx context.Context, orgID uuid.UUID, provider
 		}
 	}
 
+	// The token and the reply say what they hold now, not the legacy field.
+	roles, err := s.rbacRepo.ListUserRoles(ctx, user.ID, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("sso: look up roles: %w", err)
+	}
+	user.Role = model.EffectiveRole(roles)
 	return user, nil
 }
 

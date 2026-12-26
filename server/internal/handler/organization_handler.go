@@ -56,16 +56,12 @@ func (h *OrganizationHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	RespondJSON(w, http.StatusOK, org)
 }
 
+// Update renames the org or changes its settings. The route takes org:manage.
 func (h *OrganizationHandler) Update(w http.ResponseWriter, r *http.Request) {
 	id, ok := ownOrg(w, r)
 	if !ok {
 		return
 	}
-	if role := middleware.GetRole(r.Context()); role != "owner" && role != "admin" {
-		RespondError(w, http.StatusForbidden, "Only an owner or admin can change the organisation.")
-		return
-	}
-
 	org, err := h.repo.FindByID(r.Context(), id)
 	if err != nil || org == nil {
 		RespondError(w, http.StatusNotFound, "organization not found")

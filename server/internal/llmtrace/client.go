@@ -104,7 +104,7 @@ func (c *tracedClient) record(span trace.Span, info TraceInfo, req llm.GenerateR
 	if c.environment != "" {
 		attrs = append(attrs, attribute.String("langfuse.environment", c.environment))
 	}
-	if input, merr := json.Marshal(req.Messages); merr == nil {
+	if input, merr := json.Marshal(req.Messages); merr == nil && !info.Private {
 		attrs = append(attrs, attribute.String("langfuse.observation.input", string(input)))
 	}
 	if resp != nil {
@@ -118,7 +118,9 @@ func (c *tracedClient) record(span trace.Span, info TraceInfo, req llm.GenerateR
 				output += "\n[tool_calls] " + string(calls)
 			}
 		}
-		attrs = append(attrs, attribute.String("langfuse.observation.output", output))
+		if !info.Private {
+			attrs = append(attrs, attribute.String("langfuse.observation.output", output))
+		}
 	}
 	span.SetAttributes(attrs...)
 

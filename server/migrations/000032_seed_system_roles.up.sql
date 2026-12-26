@@ -34,11 +34,18 @@ CROSS JOIN (VALUES
 ) AS r(name, permissions)
 ON CONFLICT (org_id, name) DO NOTHING;
 
--- Grant admin to each org's admin users (users.role is the legacy column the
--- REST layer trusts; RBAC now agrees with it).
+-- Grant admin to an org's admin users, but only where nobody can manage roles:
+-- an org from before RBAC, or one whose registration failed to seed it. This
+-- replays on every boot, and users.role is a legacy column, so without that
+-- condition it gave the role back to everyone it had been taken from.
 INSERT INTO user_roles (user_id, role_id, org_id)
 SELECT u.id, r.id, u.org_id
 FROM users u
 JOIN roles r ON r.org_id = u.org_id AND r.name = 'admin' AND r.is_system
 WHERE u.role = 'admin' AND u.org_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_roles ur
+    JOIN roles held ON held.id = ur.role_id AND held.org_id = ur.org_id
+    JOIN users holder ON holder.id = ur.user_id AND holder.org_id = ur.org_id
+    WHERE ur.org_id = u.org_id AND 'roles:manage' = ANY(held.permissions))
 ON CONFLICT (user_id, role_id, org_id) DO NOTHING;

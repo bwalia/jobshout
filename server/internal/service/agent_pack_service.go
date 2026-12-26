@@ -339,7 +339,8 @@ func (s *agentPackService) dest(ctx context.Context, orgID uuid.UUID, pkg *agent
 	if builtin == "" {
 		return d, nil
 	}
-	_, d.ModuleOK = agentmodule.Lookup(builtin)
+	mod, found := agentmodule.Lookup(builtin)
+	d.ModuleOK = found && mod.AvailableTo(orgID)
 	d.DestFieldKeys = agentpack.DestFieldKeys(builtin)
 	if s.agents != nil && d.ModuleOK {
 		existing, err := s.agents.FindBuiltin(ctx, orgID, builtin)

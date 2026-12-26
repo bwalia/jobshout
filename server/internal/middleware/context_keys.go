@@ -11,4 +11,6 @@ const (
 	ContextKeyOrgID contextKey = "org_id"
 	// ContextKeyRole stores the authenticated user's role in the request context.
 	ContextKeyRole contextKey = "role"
+	// contextKeyLiveRole stores LiveRole's lookup; GetRole prefers it.
+	contextKeyLiveRole contextKey = "live_role"
 )

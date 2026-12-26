@@ -1,0 +1,8 @@
+aiohttp>=3.10,<4
+numpy>=1.26
+onnxruntime>=1.18
+pocket-tts
+# pocket-tts 4.0.1 allows any newer one, but cannot start with 1.0.
+tokenizers<1
+PyJWT>=2.8,<3
+silero-vad>=5.1

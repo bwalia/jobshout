@@ -30,7 +30,7 @@ func RequireAuth(jwtSvc service.JWTService) func(http.Handler) http.Handler {
 			ctx = context.WithValue(ctx, ContextKeyUserID, claims.UserID)
 			ctx = context.WithValue(ctx, ContextKeyEmail, claims.Email)
 			ctx = context.WithValue(ctx, ContextKeyOrgID, claims.OrgID)
-			ctx = context.WithValue(ctx, ContextKeyRole, claims.Role)
+			// Not claims.Role: it is as old as the token. See LiveRole.
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -68,9 +68,12 @@ func respondUnauthorized(w http.ResponseWriter, msg string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-// GetRole extracts the caller's role ("admin", "member", ...) from the request
-// context; empty when the token carried none.
+// GetRole is the caller's role ("admin", "member", ...): what they hold now, as
+// LiveRole looks it up, or "service" for an API key. Empty without LiveRole.
 func GetRole(ctx context.Context) string {
+	if live, ok := ctx.Value(contextKeyLiveRole).(func() string); ok {
+		return live()
+	}
 	val, _ := ctx.Value(ContextKeyRole).(string)
 	return val
 }

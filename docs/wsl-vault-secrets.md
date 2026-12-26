@@ -38,6 +38,7 @@ implement HashiCorp `auth/token/create` or `sys/policies`.
 | `jobshout-gateways` | `jobshout/<ring>/gateways` | `OLLAMA_JWT_SECRET`, `IMAGE_JWT_SECRET` |
 | `jobshout-strix` | `jobshout/<ring>/strix` | `STRIX_JWT_SECRET` (separate from gateways on purpose) |
 | `jobshout-push` | `jobshout/<ring>/push` | `FCM_SERVICE_ACCOUNT_JSON`: the whole Firebase service account key file (JSON, one value), for Android push. Unset leaves push off. Int only so far; see `docs/plans/09-android-app.md` |
+| `jobshout-receptionist` | `jobshout/<ring>/receptionist` | `RECEPTIONIST_VOICE_SECRET` (32+ characters), `RECEPTIONIST_VOICE_PASSWORD`; both shared with voice-service. Int only so far; see `voice-service/README.md` |
 | `jobshout-marketing` | `jobshout/<ring>/marketing` | `OPSAPI_MARKETING_API_KEY` (marketing-profile key, never the CMS key), `OPSAPI_MARKETING_NAMESPACE`, `OPSAPI_MARKETING_ORG_IDS`, `MARKETING_TEST_RECIPIENTS`. Int only so far; see `docs/marketing-manager.md` |
 
 `<ring>` is `int`, `test`, `acc`, or `prod`. Keys must match env names exactly
@@ -106,9 +107,10 @@ merge so ExternalSecrets can sync on deploy.
 
 The API seals tenant secrets with AES-256-GCM using `SECRETS_ENCRYPTION_KEY`
 from `jobshout/<ring>/core`. These are org LLM provider keys, webhook signing
-secrets and integration credentials (e.g. the OpsAPI key the Article Writer
-saves for a website namespace). Without it the API logs
-`SECRETS_ENCRYPTION_KEY not set` at boot and **refuses new integration
+secrets, integration credentials (e.g. the OpsAPI key the Article Writer
+saves for a website namespace) and MCP server credentials (`auth_header`, and
+an address with more than a host in it). Without it the API logs
+`SECRETS_ENCRYPTION_KEY not set` at boot and **refuses new integration and MCP
 credentials**. In the UI that shows as "This server can't store keys encrypted
 yet" in the Article Writer's website field.
 
@@ -118,7 +120,9 @@ yet" in the Article Writer's website field.
   sealed with it unreadable, and users must re-enter them. Keep the Vault entry
   as the only copy of record and don't share a key across rings.
 - Setting it on a ring that ran without one is safe: plaintext rows still read
-  and are sealed the next time they are saved.
+  and are sealed the next time they are saved. MCP credentials are all sealed at
+  the next boot. A release from before MCP encryption can't use sealed MCP
+  credentials, so those connections fail after a rollback until you roll forward.
 - After adding it, sync `jobshout-core` and restart `jobshout-api` (below).
   Verify with `SECRETS_ENCRYPTION_KEY` in the step 4 loop.
 

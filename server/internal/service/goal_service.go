@@ -65,6 +65,9 @@ func (s *goalService) CreateGoal(ctx context.Context, orgID, agentID uuid.UUID, 
 	if err != nil {
 		return nil, fmt.Errorf("goal_svc: agent not found: %w", err)
 	}
+	if agent == nil || agent.OrgID != orgID {
+		return nil, ErrAgentNotFound
+	}
 
 	maxIter := req.MaxIter
 	if maxIter <= 0 {

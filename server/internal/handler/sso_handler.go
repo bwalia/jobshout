@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -24,6 +25,21 @@ func NewSSOHandler(svc service.SSOService, jwtSvc service.JWTService) *SSOHandle
 	return &SSOHandler{svc: svc, jwtSvc: jwtSvc, validate: validator.New()}
 }
 
+// Routes mounts /sso. Its settings decide who can sign in, and as what.
+func (h *SSOHandler) Routes(rbac middleware.RBACService) func(chi.Router) {
+	return func(r chi.Router) {
+		r.Route("/configs", func(r chi.Router) {
+			r.Use(middleware.RequirePermission(rbac, model.PermSSOManage))
+			r.Get("/", h.ListConfigs)
+			r.Post("/", h.CreateConfig)
+			r.Delete("/{configID}", h.DeleteConfig)
+		})
+		r.Get("/authorize", h.Authorize)
+		r.Post("/callback", h.Callback)
+		r.Get("/login-audit", h.ListLoginAudit)
+	}
+}
+
 // ListConfigs handles GET /sso/configs
 func (h *SSOHandler) ListConfigs(w http.ResponseWriter, r *http.Request) {
 	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
@@ -45,9 +61,8 @@ func (h *SSOHandler) ListConfigs(w http.ResponseWriter, r *http.Request) {
 
 // CreateConfig handles POST /sso/configs
 func (h *SSOHandler) CreateConfig(w http.ResponseWriter, r *http.Request) {
-	orgID, err := uuid.Parse(middleware.GetOrgID(r.Context()))
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, "invalid org_id in token")
+	orgID, by, ok := whoAndWhere(w, r)
+	if !ok {
 		return
 	}
 
@@ -60,7 +75,11 @@ func (h *SSOHandler) CreateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg, err := h.svc.CreateConfig(r.Context(), orgID, req)
+	cfg, err := h.svc.CreateConfig(r.Context(), orgID, by, req)
+	if errors.Is(err, service.ErrNeedsFullControl) {
+		RespondError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, "failed to create SSO config: "+err.Error())
 		return
@@ -70,13 +89,17 @@ func (h *SSOHandler) CreateConfig(w http.ResponseWriter, r *http.Request) {
 
 // DeleteConfig handles DELETE /sso/configs/{configID}
 func (h *SSOHandler) DeleteConfig(w http.ResponseWriter, r *http.Request) {
+	orgID, _, ok := whoAndWhere(w, r)
+	if !ok {
+		return
+	}
 	configID, err := uuid.Parse(chi.URLParam(r, "configID"))
 	if err != nil {
 		RespondError(w, http.StatusBadRequest, "invalid config ID")
 		return
 	}
 
-	if err := h.svc.DeleteConfig(r.Context(), configID); err != nil {
+	if err := h.svc.DeleteConfig(r.Context(), orgID, configID); err != nil {
 		RespondError(w, http.StatusInternalServerError, "failed to delete SSO config")
 		return
 	}

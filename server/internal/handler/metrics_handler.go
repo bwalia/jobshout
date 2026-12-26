@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/middleware"
 )
 
@@ -41,16 +43,18 @@ func (h *MetricsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var summary dashboardSummary
+	org, _ := uuid.Parse(orgID)
+	hidden := agentmodule.Hidden(org)
 
 	err := h.pool.QueryRow(r.Context(),
-		`SELECT COUNT(*) FROM agents WHERE org_id = $1`, orgID,
+		`SELECT COUNT(*) FROM agents WHERE org_id = $1 AND NOT (COALESCE(metadata->>'builtin', '') = ANY($2))`, orgID, hidden,
 	).Scan(&summary.TotalAgents)
 	if err != nil {
 		h.logger.Error("failed to count agents", zap.Error(err))
 	}
 
 	err = h.pool.QueryRow(r.Context(),
-		`SELECT COUNT(*) FROM agents WHERE org_id = $1 AND status = 'active'`, orgID,
+		`SELECT COUNT(*) FROM agents WHERE org_id = $1 AND status = 'active' AND NOT (COALESCE(metadata->>'builtin', '') = ANY($2))`, orgID, hidden,
 	).Scan(&summary.ActiveAgents)
 	if err != nil {
 		h.logger.Error("failed to count active agents", zap.Error(err))

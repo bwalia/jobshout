@@ -146,6 +146,7 @@ type CreatePolicyRequest struct {
 
 // UsageQueryParams controls usage analytics queries.
 type UsageQueryParams struct {
+	OrgID       uuid.UUID  `json:"-"` // always the caller's workspace
 	AgentID     *uuid.UUID `json:"agent_id"`
 	Provider    string     `json:"provider"`
 	Model       string     `json:"model"`

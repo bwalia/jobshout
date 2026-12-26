@@ -17,7 +17,7 @@ type SSORepository interface {
 	Create(ctx context.Context, cfg *model.SSOConfig) (*model.SSOConfig, error)
 	GetByOrgAndProvider(ctx context.Context, orgID uuid.UUID, provider string) (*model.SSOConfig, error)
 	ListByOrg(ctx context.Context, orgID uuid.UUID) ([]model.SSOConfig, error)
-	Delete(ctx context.Context, id uuid.UUID) error
+	Delete(ctx context.Context, orgID, id uuid.UUID) error
 }
 
 type ssoRepository struct {
@@ -109,7 +109,7 @@ func (r *ssoRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([]model
 	return configs, rows.Err()
 }
 
-func (r *ssoRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `DELETE FROM sso_configs WHERE id = $1`, id)
+func (r *ssoRepository) Delete(ctx context.Context, orgID, id uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM sso_configs WHERE id = $1 AND org_id = $2`, id, orgID)
 	return err
 }

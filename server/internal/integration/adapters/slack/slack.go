@@ -1,12 +1,8 @@
 package slack
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 
 	"github.com/jobshout/server/internal/integration"
 	"github.com/jobshout/server/internal/model"
@@ -25,7 +21,6 @@ type adapter struct {
 	channel    string
 	username   string
 	iconEmoji  string
-	client     *http.Client
 }
 
 // NewAdapter creates a Slack NotificationAdapter from a notification config.
@@ -47,7 +42,6 @@ func NewAdapter(cfg model.NotificationConfig) integration.NotificationAdapter {
 		channel:    channel,
 		username:   username,
 		iconEmoji:  iconEmoji,
-		client:     &http.Client{},
 	}
 }
 
@@ -103,7 +97,7 @@ func (a *adapter) Send(ctx context.Context, msg integration.NotificationMessage)
 		payload["channel"] = a.channel
 	}
 
-	return a.post(ctx, payload)
+	return integration.PostWebhook(ctx, "slack", a.webhookURL, payload)
 }
 
 func (a *adapter) Test(ctx context.Context) error {
@@ -115,32 +109,7 @@ func (a *adapter) Test(ctx context.Context) error {
 	if a.channel != "" {
 		payload["channel"] = a.channel
 	}
-	return a.post(ctx, payload)
-}
-
-func (a *adapter) post(ctx context.Context, payload any) error {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", a.webhookURL, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("slack webhook: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("slack webhook: status %d: %s", resp.StatusCode, string(body))
-	}
-	return nil
+	return integration.PostWebhook(ctx, "slack", a.webhookURL, payload)
 }
 
 func formatEvent(eventType string) string {

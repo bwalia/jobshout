@@ -47,6 +47,11 @@ type Module struct {
 	// PromptRoute handles a chat shortcut before Launch (e.g. mail "drafts").
 	PromptRoute *PromptRoute
 
+	// Available limits the specialist to some workspaces, for a feature that
+	// is not finished or not for everyone. Elsewhere it is neither created
+	// nor listed, and nothing mentions it. Nil means every workspace.
+	Available func(orgID uuid.UUID) bool
+
 	// InstallTools registers extra chat tools. Signature is untyped so this
 	// package does not import platformtools; the chat registry passes (reg, deps).
 	InstallTools func(reg, deps any)
@@ -378,13 +383,48 @@ func Lookup(builtin string) (Module, bool) {
 	return modules[i], true
 }
 
-// ChatHints is the specialist section of the chat system prompt.
+// AvailableTo reports whether orgID may see and use the specialist.
+func (m Module) AvailableTo(orgID uuid.UUID) bool { return m.Available == nil || m.Available(orgID) }
+
+// AllFor lists the specialists orgID may see, in registration order.
+func AllFor(orgID uuid.UUID) []Module {
+	out := All()
+	kept := out[:0]
+	for _, m := range out {
+		if m.AvailableTo(orgID) {
+			kept = append(kept, m)
+		}
+	}
+	return kept
+}
+
+// Hidden lists the builtins orgID must not see. Never nil, for SQL ANY.
+func Hidden(orgID uuid.UUID) []string {
+	out := []string{}
+	for _, m := range All() {
+		if !m.AvailableTo(orgID) {
+			out = append(out, m.Builtin)
+		}
+	}
+	return out
+}
+
+// ChatHints is the specialist section of the chat system prompt: the
+// specialists every workspace has. LimitedChatHints adds the rest.
 func ChatHints() string {
-	mu.RLock()
-	defer mu.RUnlock()
+	return chatHints(func(m Module) bool { return m.Available == nil })
+}
+
+// LimitedChatHints are the hints of specialists only some workspaces have,
+// for one that has them.
+func LimitedChatHints(orgID uuid.UUID) string {
+	return chatHints(func(m Module) bool { return m.Available != nil && m.Available(orgID) })
+}
+
+func chatHints(use func(Module) bool) string {
 	var b string
-	for _, m := range modules {
-		if m.ChatHint == "" {
+	for _, m := range All() {
+		if m.ChatHint == "" || !use(m) {
 			continue
 		}
 		b += "- " + m.ChatHint + "\n"

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jobshout/server/internal/agentmodule"
 	"github.com/jobshout/server/internal/model"
 )
 
@@ -263,10 +264,10 @@ func (r *multiAgentRepository) BoardEntries(ctx context.Context, orgID uuid.UUID
 		       c.kind, c.source_id, c.status, c.step_key, c.detail, c.job_role, c.created_at, c.task_id
 		FROM agents a
 		LEFT JOIN combined c ON c.agent_id = a.id AND c.rn = 1
-		WHERE a.org_id = $1
+		WHERE a.org_id = $1 AND NOT (COALESCE(a.metadata->>'builtin', '') = ANY($2))
 		ORDER BY a.name`
 
-	rows, err := r.pool.Query(ctx, sql, orgID)
+	rows, err := r.pool.Query(ctx, sql, orgID, agentmodule.Hidden(orgID))
 	if err != nil {
 		return nil, fmt.Errorf("multi_agent_repo: board: %w", err)
 	}
