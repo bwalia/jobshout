@@ -552,11 +552,13 @@ voice:
   maxCalls: 1
   nodes: []
   tolerations: []
+  # Small CPU requests so the pod fits: the nodes' CPU is mostly reserved but
+  # little used, and a pod left Pending fails the deploy. A call may use more.
   resources:
-    requests: { cpu: "1", memory: 1Gi }
+    requests: { cpu: 250m, memory: 1Gi }
     limits: { cpu: "4", memory: 3Gi }
   whisperResources:
-    requests: { cpu: "1", memory: 768Mi }
+    requests: { cpu: 250m, memory: 768Mi }
     limits: { cpu: "4", memory: 2Gi }
 
 postgres:
