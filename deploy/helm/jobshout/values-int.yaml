@@ -250,6 +250,10 @@ extraConfig:
   # no phone line.
   RECEPTIONIST_ENABLED: "true"
   RECEPTIONIST_ORGS: "*"
+  # Internet phone: calls between people of a workspace in the browser, and a
+  # link for customers to call the receptionist (off until a business makes one).
+  # Between two people the sound only gets through on one network: no TURN yet.
+  PHONE_ENABLED: "true"
 
 # Penetration testing against the workstation strix-service. int is the proving
 # ring — other rings stay off until a scan has been watched end-to-end here,

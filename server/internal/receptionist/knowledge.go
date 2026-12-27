@@ -139,6 +139,8 @@ type Transfer struct {
 	ID     uuid.UUID `json:"id"`
 	Label  string    `json:"label"`
 	Number string    `json:"number"`
+	// UserID is set instead of Number for someone who answers in JobShout.
+	UserID *uuid.UUID `json:"user_id,omitempty"`
 	// Always: also outside opening hours.
 	Always   bool `json:"always"`
 	Position int  `json:"position"`
@@ -148,6 +150,10 @@ func (t *Transfer) validate() error {
 	t.Label = strings.Join(strings.Fields(t.Label), " ")
 	if t.Label == "" || len(t.Label) > 60 {
 		return invalid("say who the number is for, in up to 60 characters")
+	}
+	if t.UserID != nil {
+		t.Number = ""
+		return nil
 	}
 	n, err := NormaliseNumber(t.Number)
 	if err != nil {

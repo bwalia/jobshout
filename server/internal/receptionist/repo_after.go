@@ -302,3 +302,12 @@ func (r *Repo) DeleteOldLeads(ctx context.Context) (int, error) {
 			AND NOT EXISTS (SELECT 1 FROM receptionist_calls c WHERE c.lead_id=l.id)`)
 	return int(tag.RowsAffected()), wrap("delete leads", err)
 }
+
+// DeleteOldGuestNames takes the names customers gave on a business's link out
+// of the internet phone's history once the business no longer keeps its calls,
+// or is gone. That there was a call, and how it ended, stays.
+func (r *Repo) DeleteOldGuestNames(ctx context.Context) (int, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE phone_calls c SET guest_name='' WHERE c.guest_name<>'' AND NOT EXISTS (
+		SELECT 1 FROM receptionist_businesses b WHERE b.id=c.business_id AND c.started_at >= NOW()-make_interval(days => b.call_days))`)
+	return int(tag.RowsAffected()), wrap("delete guest names", err)
+}

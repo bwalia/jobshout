@@ -13,7 +13,7 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: "*",
       allow: "/",
       // The app itself sits behind sign-in; shared views are links, not pages.
-      disallow: ["/api/", "/panel/", "/v/"],
+      disallow: ["/api/", "/panel/", "/v/", "/call/"],
     },
     sitemap: `${CANONICAL_ORIGIN}/sitemap.xml`,
     host: CANONICAL_ORIGIN,

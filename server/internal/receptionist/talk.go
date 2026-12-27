@@ -24,9 +24,9 @@ const ticketTTL = 30 * time.Second
 
 // mintTicket lets a browser, which cannot send headers with a WebSocket, start
 // one call to one business. Its login token never goes in a URL.
-func mintTicket(secret string, s Scope, now time.Time) (string, error) {
+func mintTicket(secret string, s Scope, user uuid.UUID, guest string, now time.Time) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, callClaims{
-		Org: s.OrgID, Business: s.BusinessID, Call: uuid.New(),
+		Org: s.OrgID, Business: s.BusinessID, Call: uuid.New(), User: user, Guest: guest,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Audience: jwt.ClaimStrings{audTalk}, IssuedAt: jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(ticketTTL)),
@@ -72,7 +72,11 @@ func (h *Handler) talkTicket(w http.ResponseWriter, r *http.Request) {
 		if _, _, err := h.svc.talkNumber(r.Context(), s); err != nil {
 			return nil, err
 		}
-		t, err := mintTicket(h.svc.cfg.VoiceSecret, s, h.svc.now())
+		var user uuid.UUID
+		if u := userID(r); u != nil {
+			user = *u
+		}
+		t, err := mintTicket(h.svc.cfg.VoiceSecret, s, user, "", h.svc.now())
 		return map[string]string{"ticket": t}, err
 	})
 }
@@ -94,6 +98,14 @@ func (h *Handler) talk(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	if c.Guest != "" {
+		leave, err := h.svc.guests.enter(c.Business)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		defer leave()
+	}
 	browser, err := talkUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade has answered
@@ -103,14 +115,23 @@ func (h *Handler) talk(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Duration(b.MaxCallSeconds)*time.Second+time.Minute)
 	defer cancel()
 	// A channel is used once, so a ticket is too.
-	outcome := h.svc.relay(ctx, browser, number, "web-"+c.Call.String())
+	channel := webChannel + c.Call.String()
+	h.svc.webCallers.Store(channel, c.User)
+	defer h.svc.webCallers.Delete(channel)
+	outcome, to, _ := strings.Cut(h.svc.relay(ctx, browser, number, channel), ":"+personTarget)
+	ended := map[string]string{"event": "ended", "outcome": outcome, "to": to}
+	if person, err := uuid.Parse(to); err == nil && c.Guest != "" && h.svc.phone != nil {
+		// A guest is not told who it is, only given a way to ring them.
+		ended["to"], ended["line"] = "", h.svc.phone.GuestTicket(c.Org, c.Business, person, c.Guest)
+	}
 	_ = browser.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	_ = browser.WriteJSON(map[string]string{"event": "ended", "outcome": outcome})
+	_ = browser.WriteJSON(ended)
 	_ = browser.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 }
 
 // relay carries sound both ways until either side leaves, and says how it
-// ended: done, transfer, busy or failed.
+// ended: done, transfer, busy or failed. A transfer to someone in JobShout says
+// who, for the browser to ring.
 func (s *Service) relay(ctx context.Context, browser *websocket.Conn, number, channel string) string {
 	base, err := url.Parse(s.cfg.VoiceURL)
 	if err != nil {
@@ -188,8 +209,12 @@ func (s *Service) voiceOutcome(ctx context.Context, base *url.URL, channel strin
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 256))
-	// The number they would be put through to stays here.
-	switch o, _, _ := strings.Cut(string(body), ":"); o {
+	// A number they would be put through to stays here.
+	o, to, _ := strings.Cut(string(body), ":")
+	if o == "transfer" && strings.HasPrefix(to, personTarget) {
+		return string(body)
+	}
+	switch o {
 	case "done", "transfer":
 		return o
 	}

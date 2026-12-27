@@ -87,6 +87,7 @@ import (
 	"github.com/jobshout/server/internal/modelerr"
 	"github.com/jobshout/server/internal/modelselect"
 	"github.com/jobshout/server/internal/orgroute"
+	"github.com/jobshout/server/internal/phone"
 	"github.com/jobshout/server/internal/platformtools"
 	"github.com/jobshout/server/internal/projectbreakdown"
 	"github.com/jobshout/server/internal/propertypa"
@@ -1143,6 +1144,17 @@ func main() {
 		zap.String("graph_version", metaLeadCfg.GraphVersion),
 	)
 
+	// ─── Internet phone ─────────────────────────────────────────────────────
+	// Off unless PHONE_ENABLED is true.
+	phoneStore := phone.NewRepo(pool)
+	phoneOn := strings.EqualFold(os.Getenv("PHONE_ENABLED"), "true")
+	phoneHandler := phone.NewHandler(phoneOn, phoneStore, phone.NewHub(phoneStore, 25*time.Second, logger), logger)
+	if phoneOn {
+		if err := phoneStore.CloseLost(ctx); err != nil {
+			logger.Warn("phone: closing calls left open", zap.Error(err))
+		}
+	}
+
 	// ─── AI Receptionist ────────────────────────────────────────────────────
 	// Off unless RECEPTIONIST_ENABLED is true and RECEPTIONIST_VOICE_SECRET is
 	// set, and then only in the workspaces RECEPTIONIST_ORGS names ("*" is all). Only our own Ollama may answer callers, whatever the org routes to.
@@ -1154,6 +1166,9 @@ func main() {
 	receptionistSvc := receptionist.NewService(receptionist.NewRepo(pool), receptionistLLM, receptionistCfg, logger)
 	if receptionistLLM != nil {
 		receptionistSvc.UseEmbedder(llm.NewOllamaEmbedderWithAuth(cfg.OllamaBaseURL, receptionist.EmbedModel, 768, cfg.OllamaJWTSecret))
+	}
+	if phoneOn {
+		receptionistSvc.UsePhone(phoneHandler)
 	}
 	receptionistHandler := receptionist.NewHandler(receptionistSvc)
 	go receptionistSvc.KeepWarm(ctx)
@@ -1590,6 +1605,10 @@ func main() {
 	r.Route("/api/v1", func(r chi.Router) {
 		// Live phone calls, from voice-service/ (its own signed tokens).
 		r.Route("/receptionist-voice", receptionistHandler.VoiceRoutes)
+		// A customer's page, with the link a business gave them.
+		r.Route("/call-link", receptionistHandler.LinkRoutes)
+		// A browser's phone line, with a single-use ticket.
+		r.Get("/phone-line", phoneHandler.Socket)
 
 		// Public auth routes
 		r.Post("/auth/register", authHandler.Register)
@@ -2076,6 +2095,11 @@ func main() {
 			r.Route("/receptionist", func(r chi.Router) {
 				r.Use(middleware.RequirePermission(rbacSvc, model.PermAgentsUpdate))
 				receptionistHandler.Routes(r)
+			})
+
+			r.Route("/phone", func(r chi.Router) {
+				r.Use(middleware.RequirePermission(rbacSvc, model.PermAgentsUpdate))
+				phoneHandler.Routes(r)
 			})
 
 			r.Route("/meta-leads", func(r chi.Router) {

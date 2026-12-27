@@ -7,6 +7,7 @@ import { ThroughputCard } from "@/components/dashboard/ThroughputCard";
 import { ProjectsPanel } from "@/components/panels/ProjectsPanel";
 import { JobsView } from "@/components/jobs/JobsView";
 import { RunsView } from "@/components/runs/RunsView";
+import { PhonePanel } from "@/components/phone/PhonePanel";
 import { UsagePanel } from "@/components/panels/UsagePanel";
 import { LegacyTaskRedirect } from "@/components/tasks/LegacyTaskRedirect";
 import { ArtifactsPanel } from "@/components/panels/ArtifactsPanel";
@@ -91,6 +92,12 @@ function PanelBody({ panel }: { panel: Exclude<PanelId, "chat"> }) {
           <div className="min-h-0 flex-1">
             <RunsView />
           </div>
+        </div>
+      );
+    case "phone":
+      return (
+        <div className="p-6">
+          <PhonePanel />
         </div>
       );
     case "usage":

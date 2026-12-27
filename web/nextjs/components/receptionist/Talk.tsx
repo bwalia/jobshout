@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Mic, PhoneOff } from "lucide-react";
 import { apiErrorMessage } from "@/lib/api/client";
+import { getTalkTicket } from "@/lib/api/receptionist";
 import { receptionistKeys, useReceptionistStatus } from "@/lib/hooks/useReceptionist";
+import { phone } from "@/lib/phone/client";
 import { callReceptionist, MicError, type CallEnd, type PhoneCall } from "@/lib/receptionist/phone";
 import type { Business } from "@/lib/types/receptionist";
 import { buttonPrimary, buttonSecondary, Card, Tick } from "./ui";
@@ -44,9 +46,12 @@ export function Talk({ b }: { b: Business }) {
     setState("calling");
     try {
       call.current = await callReceptionist(
-        b.id,
+        () => getTalkTicket(b.id),
         headphones,
-        { speaking: (it) => setState(it ? "speaking" : "listening"), ended: (how) => finish(ENDED[how]) },
+        { speaking: (it) => setState(it ? "speaking" : "listening"), ended: (how, to) => {
+          finish(to ? "You are being put through." : ENDED[how]);
+          if (to) void phone.call({ id: to, name: "" }, true);
+        } },
         mine.signal
       );
     } catch (e) {

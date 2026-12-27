@@ -1,5 +1,4 @@
 import { API_BASE_URL } from "@/lib/api/client";
-import { getTalkTicket } from "@/lib/api/receptionist";
 
 export type CallEnd = "done" | "transfer" | "busy" | "failed" | "dropped";
 
@@ -26,11 +25,15 @@ async function microphone(): Promise<MediaStream> {
   }
 }
 
-/** Calls the receptionist with this computer's microphone and speakers. */
+/**
+ * Calls the receptionist with this computer's microphone and speakers. On a
+ * transfer to someone in JobShout, ended says who to ring (to), or gives a
+ * customer without an account a line on which to ring them (line).
+ */
 export async function callReceptionist(
-  business: string,
+  getTicket: () => Promise<string>,
   headphones: boolean,
-  on: { speaking: (receptionist: boolean) => void; ended: (how: CallEnd) => void },
+  on: { speaking: (receptionist: boolean) => void; ended: (how: CallEnd, to?: string, line?: string) => void },
   signal: AbortSignal
 ): Promise<PhoneCall> {
   const mic = await microphone();
@@ -48,7 +51,7 @@ export async function callReceptionist(
     signal.throwIfAborted();
     await ctx.audioWorklet.addModule("/receptionist/phone-worklet.js");
     await ctx.resume();
-    const ticket = await getTalkTicket(business);
+    const ticket = await getTicket();
     signal.throwIfAborted();
 
     const phone = new AudioWorkletNode(ctx, "phone", {
@@ -68,21 +71,21 @@ export async function callReceptionist(
       if (typeof data === "boolean") on.speaking(data);
       else if (socket.readyState === WebSocket.OPEN) socket.send(data);
     };
-    const end = (how: CallEnd) => {
+    const end = (how: CallEnd, to?: string, line?: string) => {
       if (over) return;
       over = true;
       // The last word may still be playing.
       setTimeout(close, 600);
-      on.ended(how);
+      on.ended(how, to, line);
     };
     socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
       if (typeof data !== "string") {
         phone.port.postMessage(data, [data]);
         return;
       }
-      const m = JSON.parse(data) as { command?: string; event?: string; outcome?: CallEnd };
+      const m = JSON.parse(data) as { command?: string; event?: string; outcome?: CallEnd; to?: string; line?: string };
       if (m.command === "FLUSH_MEDIA") phone.port.postMessage("flush");
-      if (m.event === "ended") end(m.outcome ?? "failed");
+      if (m.event === "ended") end(m.outcome ?? "failed", m.to, m.line);
     };
     socket.onclose = () => end("dropped");
     return {

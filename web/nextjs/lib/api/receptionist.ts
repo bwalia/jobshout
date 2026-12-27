@@ -33,6 +33,10 @@ export const deleteBusiness = (id: string) => apiClient.delete(at(id));
 
 export const getStatus = () => get<{ talk: boolean }>(`${ROOT}/status`);
 /** Lets this browser start one spoken call, within 30 seconds. */
+/** The secret part of the customer link; empty while there is none. */
+export const getLink = async (b: string) => (await apiClient.get<{ link: string }>(at(b, "/link"))).data.link;
+export const createLink = async (b: string) => (await apiClient.post<{ link: string }>(at(b, "/link"))).data.link;
+export const deleteLink = (b: string) => apiClient.delete(at(b, "/link"));
 export const getTalkTicket = async (b: string) => (await apiClient.post<{ ticket: string }>(at(b, "/talk"))).data.ticket;
 
 export const getSetup = (b: string) => get<Setup>(at(b, "/setup"));

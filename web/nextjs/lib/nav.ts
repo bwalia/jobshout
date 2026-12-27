@@ -14,6 +14,7 @@ import {
   Kanban,
   MessageSquare,
   Network,
+  Phone,
   Puzzle,
   Settings,
   Store,
@@ -49,6 +50,8 @@ export interface NavItem {
   /** Failures, shown in red in place of the count. */
   badge?: NavBadge;
   count?: NavCount;
+  /** Shown only once the server has said this person can use it. */
+  needs?: "phone";
 }
 
 export interface NavSection {
@@ -79,6 +82,15 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: MessageSquare,
         match: ["/chat"],
         keywords: ["ask ai", "assistant", "conversation", "new chat"],
+      },
+      {
+        id: "phone",
+        label: "Phone",
+        href: "/panel/phone",
+        icon: Phone,
+        match: ["/panel/phone"],
+        keywords: ["call", "calls", "ring", "dial", "voice"],
+        needs: "phone",
       },
       {
         id: "projects",

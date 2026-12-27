@@ -1,8 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { CheckCircle2, Circle, Plus, X } from "lucide-react";
-import { addNumber, deleteBusiness, deleteNumber, deleteTransfer, saveTransfer, updateBusiness } from "@/lib/api/receptionist";
+import { addNumber, createLink, deleteBusiness, deleteLink, deleteNumber, getLink, deleteTransfer, saveTransfer, updateBusiness } from "@/lib/api/receptionist";
+import { listPeople } from "@/lib/api/phone";
+import { usePhone } from "@/lib/phone/store";
 import { receptionistKeys, useNumbers, useReceptionistAction, useSetup, useTransfers } from "@/lib/hooks/useReceptionist";
 import { cn } from "@/lib/utils/cn";
 import type { Business, Period, SpecialDay, Transfer, TransferInput } from "@/lib/types/receptionist";
@@ -181,15 +185,34 @@ function Numbers({ business }: { business: string }) {
   );
 }
 
+/** Who can be rung in JobShout: nobody while the internet phone is off. */
+function useTransferPeople() {
+  const on = usePhone((s) => s.line !== "off");
+  return useQuery({ queryKey: ["phone", "people"], queryFn: listPeople, enabled: on }).data ?? [];
+}
+
 function TransferForm({ business, value, position, onDone }: { business: string; value?: Transfer; position: number; onDone: () => void }) {
-  const [t, setT] = useState<TransferInput>({ label: value?.label ?? "", number: value?.number ?? "", always: value?.always ?? false, position: value?.position ?? position });
+  const [t, setT] = useState<TransferInput>({ label: value?.label ?? "", number: value?.number ?? "", always: value?.always ?? false, position: value?.position ?? position, user_id: value?.user_id });
+  const people = useTransferPeople();
   const save = useReceptionistAction(() => saveTransfer(business, t, value?.id), { done: "Saved", failed: "Could not save this number" }, [receptionistKeys.business(business)]);
   return (
     <form aria-label={value ? `Edit ${value.label}` : "Add a transfer number"} className="space-y-3 rounded-lg border border-border bg-background p-3"
       onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: onDone }); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Who is it?"><input required maxLength={60} placeholder="Office" className={cn(inputClass, "w-full")} value={t.label} onChange={(e) => setT({ ...t, label: e.target.value })} /></Field>
-        <Field label="Their number"><input required className={cn(inputClass, "w-full")} value={t.number} onChange={(e) => setT({ ...t, number: e.target.value })} /></Field>
+        {(people.length > 0 || t.user_id) && (
+          <Field label="How are they reached?" hint={t.user_id ? "Rings in their JobShout while it is open. Only callers using a browser can be put through this way." : undefined}>
+            <select className={cn(inputClass, "w-full")} value={t.user_id ?? ""}
+              onChange={(e) => {
+                const p = people.find((x) => x.id === e.target.value);
+                setT({ ...t, user_id: p?.id, number: "", label: t.label || p?.name.slice(0, 60) || "" });
+              }}>
+              <option value="">A phone number</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.me ? " (you)" : ""}, in JobShout</option>)}
+            </select>
+          </Field>
+        )}
+        {!t.user_id && <Field label="Their number"><input required className={cn(inputClass, "w-full")} value={t.number} onChange={(e) => setT({ ...t, number: e.target.value })} /></Field>}
       </div>
       <Tick label="Also outside working hours" checked={t.always} onChange={(always) => setT({ ...t, always })} />
       <div className="flex gap-2">
@@ -214,7 +237,7 @@ function Transfers({ business }: { business: string }) {
             ) : (
               <li key={t.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">{t.label}</span>
-                <span className="tabular-nums text-muted-foreground">{t.number}</span>
+                <span className="tabular-nums text-muted-foreground">{t.user_id ? "in JobShout" : t.number}</span>
                 <Badge tone="quiet">{t.always ? "Any time" : "Working hours"}</Badge>
                 <span className="ml-auto flex gap-1">
                   <button type="button" className={buttonSecondary} onClick={() => setOpen(t.id)}>Edit</button>
@@ -235,6 +258,39 @@ function Transfers({ business }: { business: string }) {
   );
 }
 
+/** A page for people without an account. Only there where the internet phone is on. */
+function CustomerLink({ b }: { b: Business }) {
+  const on = usePhone((s) => s.line !== "off");
+  const link = useQuery({ queryKey: receptionistKeys.part(b.id, "link"), queryFn: () => getLink(b.id), enabled: on });
+  const touches = [receptionistKeys.business(b.id)];
+  const make = useReceptionistAction(() => createLink(b.id), { done: "Link ready", failed: "Could not make the link" }, touches);
+  const remove = useReceptionistAction(() => deleteLink(b.id), { done: "Link turned off", failed: "Could not turn off the link" }, touches);
+  if (!on) return null;
+  const url = link.data ? `${window.location.origin}/call/${link.data}` : "";
+  return (
+    <Card title="Customer link" hint={`Anyone with this link can call your AI Receptionist from their browser, without an account. It can put them through to the people below who are reached in JobShout. The names they give are deleted from the phone's history after ${b.call_days} days, as set above.`}>
+      <Loaded query={link}>
+        {url ? (
+          <div className="space-y-3">
+            <input readOnly aria-label="Customer link" className={cn(inputClass, "w-full")} value={url} onFocus={(e) => e.target.select()} />
+            {!b.enabled && <p className="text-xs text-muted-foreground">It will work once you press Start answering.</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={buttonPrimary}
+                onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success("Link copied"), () => toast.error("Could not copy. Select the link and copy it."))}>Copy link</button>
+              <button type="button" className={buttonSecondary} disabled={make.isPending}
+                onClick={() => window.confirm("Make a new link? The old one will stop working.") && make.mutate(undefined)}>New link</button>
+              <button type="button" className={buttonDanger} disabled={remove.isPending}
+                onClick={() => window.confirm("Turn off the link? Customers who have it can no longer call.") && remove.mutate(undefined)}>Turn off</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className={buttonSecondary} disabled={make.isPending} onClick={() => make.mutate(undefined)}><Plus className="h-3.5 w-3.5" /> Make a link</button>
+        )}
+      </Loaded>
+    </Card>
+  );
+}
+
 export function Setup({ b }: { b: Business }) {
   const remove = useReceptionistAction(() => deleteBusiness(b.id), { done: "Business deleted", failed: "Could not delete the business" });
   return (
@@ -242,6 +298,7 @@ export function Setup({ b }: { b: Business }) {
       <Checklist business={b.id} />
       <About b={b} />
       <Hours b={b} />
+      <CustomerLink b={b} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Numbers business={b.id} />
         <Transfers business={b.id} />
