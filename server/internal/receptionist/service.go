@@ -78,8 +78,10 @@ func (m ModelClient) Complete(ctx context.Context, msgs []llm.Message, onToken f
 }
 
 // Allowed reports whether the receptionist is switched on for a workspace. It
-// is off everywhere until the server names the workspace in RECEPTIONIST_ORGS.
-func (s *Service) Allowed(orgID uuid.UUID) bool { return s.cfg.Enabled() && s.cfg.Orgs[orgID] }
+// is off everywhere until RECEPTIONIST_ORGS names the workspace, or is "*".
+func (s *Service) Allowed(orgID uuid.UUID) bool {
+	return s.cfg.Enabled() && orgID != uuid.Nil && (s.cfg.AllOrgs || s.cfg.Orgs[orgID])
+}
 
 // Agents is what EnsureAgents needs of the agent repository.
 type Agents interface {
@@ -90,10 +92,12 @@ type Agents interface {
 // EnsureAgents gives each workspace the receptionist is switched on for its
 // agent. No other workspace gets one.
 func (s *Service) EnsureAgents(ctx context.Context, agents Agents) {
-	for id := range s.cfg.Orgs {
-		if !s.Allowed(id) {
-			continue
-		}
+	ids, err := s.orgs(ctx, s.store.OrgsWithoutAgent)
+	if err != nil {
+		s.log.Error("receptionist: listing workspaces", zap.Error(err))
+		return
+	}
+	for _, id := range ids {
 		have, err := agents.FindBuiltin(ctx, id, model.BuiltinReceptionist)
 		if err == nil && have == nil {
 			err = agents.Create(ctx, Seed(id))

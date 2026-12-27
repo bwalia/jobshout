@@ -11,12 +11,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jobshout/server/internal/model"
 )
 
 // Store is the receptionist's persistence. Everything that belongs to a
 // business takes a Scope; only BusinessByNumber looks across orgs, because a
 // ringing phone knows nothing but the number that was dialled.
 type Store interface {
+	OrgsWithBusiness(ctx context.Context) ([]uuid.UUID, error)
+	OrgsWithoutAgent(ctx context.Context) ([]uuid.UUID, error)
+
 	ListBusinesses(ctx context.Context, orgID uuid.UUID) ([]Business, error)
 	GetBusiness(ctx context.Context, s Scope) (*Business, error)
 	SaveBusiness(ctx context.Context, b *Business, createdBy *uuid.UUID) error
@@ -76,6 +81,25 @@ type Store interface {
 
 // Repo is Store on Postgres.
 type Repo struct{ pool *pgxpool.Pool }
+
+// OrgsWithBusiness are the workspaces that can have calls to look after.
+func (r *Repo) OrgsWithBusiness(ctx context.Context) ([]uuid.UUID, error) {
+	return r.orgIDs(ctx, `SELECT DISTINCT org_id FROM receptionist_businesses`)
+}
+
+// OrgsWithoutAgent are the workspaces that do not have the agent yet.
+func (r *Repo) OrgsWithoutAgent(ctx context.Context) ([]uuid.UUID, error) {
+	return r.orgIDs(ctx, `SELECT o.id FROM organizations o WHERE NOT EXISTS (
+		SELECT 1 FROM agents a WHERE a.org_id = o.id AND a.metadata->>'builtin' = $1)`, model.BuiltinReceptionist)
+}
+
+func (r *Repo) orgIDs(ctx context.Context, sql string, args ...any) ([]uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
 
 // NewRepo builds a Repo.
 func NewRepo(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool} }
