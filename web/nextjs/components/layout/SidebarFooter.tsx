@@ -6,6 +6,7 @@ import { LogOut, Moon, Sun, User, ChevronUp } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { clearTokens } from "@/lib/auth/auth";
+import { stopRingingHere } from "@/lib/phone/push";
 import { cn } from "@/lib/utils/cn";
 import { useHealth } from "@/lib/hooks/useHealth";
 import { formatDeployIdentity } from "@/lib/deploy-identity";
@@ -53,7 +54,10 @@ export function SidebarFooter({ collapsed }: { collapsed: boolean }) {
   const isDark = mounted && resolvedTheme === "dark";
   const health = useHealth();
 
-  function handleLogout() {
+  async function handleLogout() {
+    // First: it needs the login, and calls must not ring for someone signed out.
+    // Without a connection it must not keep them from signing out.
+    await Promise.race([stopRingingHere().catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]);
     clearTokens();
     logout();
     router.replace("/login");

@@ -2,6 +2,7 @@ package phone
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -22,8 +23,12 @@ func (h *Handler) GuestTicket(orgID, business, to uuid.UUID, name string) string
 	return h.issue(ticket{org: orgID, user: uuid.New(), guest: &guest{name: name, business: business, to: to}}, ticketTTL)
 }
 
-// Free reports whether someone can be rung now: JobShout open, not in a call.
+// Free reports whether someone can be rung now: not in a call, and JobShout
+// open or able to ring them closed.
 func (h *Handler) Free(orgID, userID uuid.UUID) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	wakes := h.hub.canWake(ctx, orgID, userID)
 	h.hub.mu.Lock()
 	defer h.hub.mu.Unlock()
 	if h.hub.busy[userID] != nil {
@@ -34,7 +39,7 @@ func (h *Handler) Free(orgID, userID uuid.UUID) bool {
 			return true
 		}
 	}
-	return false
+	return wakes
 }
 
 // CanUse reports whether someone of this workspace has the phone.

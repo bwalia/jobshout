@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import { useBusinesses, useReceptionistStatus } from "@/lib/hooks/useReceptionist";
 import { phone } from "@/lib/phone/client";
+import { keepRingingHere } from "@/lib/phone/push";
 import { setPhone, usePhone, type Phase } from "@/lib/phone/store";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { cn } from "@/lib/utils/cn";
@@ -107,6 +108,9 @@ export function PhoneDock() {
     phone.start();
     return () => phone.stop();
   }, [user]);
+  useEffect(() => {
+    if (line === "ready") void keepRingingHere();
+  }, [line]);
   // The history is written as a call starts and ends.
   const talking = !!call;
   useEffect(() => {

@@ -60,6 +60,10 @@ type call struct {
 	timer          *time.Timer
 	answered       *time.Time
 	over           bool
+	// in is what the person being rung is told, on tabs opened later as well.
+	in message
+	// wakes: they are also rung where JobShout is closed.
+	wakes bool
 }
 
 // Hub knows who is signed in and connects calls. Everything a tab may do is
@@ -71,6 +75,8 @@ type Hub struct {
 	// keep is how long an answered call waits for someone whose line was lost.
 	keep time.Duration
 	turn *TURN
+	// waker reaches people whose JobShout is closed. Nil is nobody.
+	waker Waker
 	// again makes a ticket with which a guest can come back to their call.
 	again func(*line) string
 
@@ -100,6 +106,10 @@ func (h *Hub) join(l *line) {
 		h.lines[l.user] = map[*line]bool{}
 	}
 	h.lines[l.user][l] = true
+	// Opened because it was ringing.
+	if c := h.busy[l.user]; c != nil && c.wakes && c.to == nil && c.callee == l.user {
+		h.tell(l, c.in)
+	}
 }
 
 // leave is a line that is gone. If it was closed, as by leaving the page, its
@@ -129,7 +139,7 @@ func (h *Hub) leave(l *line, closed bool) {
 		})
 	case c.to == nil && c.from == l:
 		h.finish(c, statusMissed, reasonCancelled)
-	case c.to == nil && c.callee == l.user && len(h.lines[l.user]) == 0:
+	case c.to == nil && c.callee == l.user && len(h.lines[l.user]) == 0 && !c.wakes:
 		h.finish(c, statusMissed, reasonOffline)
 	}
 }
@@ -210,6 +220,13 @@ func (h *Hub) finish(c *call, status, reason string) {
 			h.tell(l, m)
 		}
 	}
+	if c.to == nil {
+		if status == statusMissed {
+			h.wake(c, noticeMissed, 24*time.Hour)
+		} else {
+			h.wake(c, noticeOver, wakeRing)
+		}
+	}
 	at := time.Now()
 	h.save("finish", func(ctx context.Context) error { return h.store.Finish(ctx, c.id, status, reason, c.answered, at) })
 }
@@ -264,6 +281,7 @@ func (h *Hub) handle(ctx context.Context, l *line, m message) {
 		}
 		h.connected("accepted", c, l)
 		h.connected("accepted", c, c.from)
+		h.wake(c, noticeOver, wakeRing)
 		h.save("answer", func(ctx context.Context) error { return h.store.Answer(ctx, c.id, now) })
 	case "resume":
 		h.resume(c, l)
@@ -343,6 +361,7 @@ func (h *Hub) dial(ctx context.Context, l *line, to uuid.UUID, fromAI bool) {
 	h.busy[l.user] = c // holds the caller's place while the call is written down
 	h.mu.Unlock()
 
+	wakes := h.canWake(ctx, c.org, to)
 	err = h.store.Start(ctx, c.id, c.org, c.caller, c.callee, l.guest, fromAI)
 
 	h.mu.Lock()
@@ -366,11 +385,18 @@ func (h *Hub) dial(ctx context.Context, l *line, to uuid.UUID, fromAI bool) {
 	switch {
 	case h.busy[to] != nil:
 		h.finish(c, statusMissed, reasonBusy)
-	case len(h.lines[to]) == 0:
+	case len(h.lines[to]) == 0 && !wakes:
 		h.finish(c, statusMissed, reasonOffline)
 	default:
 		h.busy[to] = c
-		c.timer = time.AfterFunc(h.ring, func() {
+		c.in = message{Type: "incoming", Call: c.id, With: &Person{ID: me[0].ID, Name: me[0].Name, Guest: me[0].Guest}, AI: fromAI}
+		c.wakes = wakes
+		ring := h.ring
+		if len(h.lines[to]) == 0 {
+			ring = wakeRing
+		}
+		h.wake(c, noticeCall, ring)
+		c.timer = time.AfterFunc(ring, func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			if c.to == nil {
@@ -378,7 +404,7 @@ func (h *Hub) dial(ctx context.Context, l *line, to uuid.UUID, fromAI bool) {
 			}
 		})
 		for other := range h.lines[to] {
-			h.tell(other, message{Type: "incoming", Call: c.id, With: &Person{ID: me[0].ID, Name: me[0].Name, Guest: me[0].Guest}, AI: fromAI})
+			h.tell(other, c.in)
 		}
 	}
 }

@@ -33,6 +33,8 @@ type Person struct {
 	Name   string    `json:"name"`
 	Online bool      `json:"online"`
 	Me     bool      `json:"me,omitempty"`
+	// Reachable: they can be rung while JobShout is closed.
+	Reachable bool `json:"reachable,omitempty"`
 	// Guest is a customer without an account. The name is what they
 	// typed, and empty once it is no longer kept.
 	Guest bool `json:"guest,omitempty"`

@@ -1160,6 +1160,12 @@ func main() {
 		phoneHub.UseTURN(turn)
 	}
 	phoneHandler := phone.NewHandler(phoneOn, phoneStore, phoneHub, logger)
+	// PHONE_WEB_PUSH_ENABLED: calls also ring browsers in which JobShout is closed.
+	if push, err := phone.LoadWebPush(pool, logger); err != nil {
+		logger.Error("phone: ringing closed browsers is misconfigured and stays off", zap.Error(err))
+	} else {
+		phoneHandler.UseWebPush(push)
+	}
 	if phoneOn {
 		if err := phoneStore.CloseLost(ctx); err != nil {
 			logger.Warn("phone: closing calls left open", zap.Error(err))

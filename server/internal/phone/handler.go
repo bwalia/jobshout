@@ -40,6 +40,7 @@ type Handler struct {
 	on    bool
 	store Store
 	hub   *Hub
+	push  *WebPush
 	log   *zap.Logger
 
 	mu      sync.Mutex
@@ -62,6 +63,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/people", h.people)
 	r.Get("/calls", h.calls)
 	r.Post("/calls/{id}/ai", h.toAI)
+	r.Get("/push", h.pushOnly(h.pushKey))
+	r.Post("/push", h.pushOnly(h.addBrowser))
+	r.Delete("/push", h.pushOnly(h.removeBrowser))
 }
 
 func (h *Handler) onOnly(next http.Handler) http.Handler {
@@ -80,6 +84,8 @@ func (h *Handler) reply(w http.ResponseWriter, v any, err error) {
 		status, v = http.StatusInternalServerError, map[string]string{"error": "something went wrong"}
 		if errors.Is(err, ErrNotFound) {
 			status, v = http.StatusNotFound, map[string]string{"error": "not found"}
+		} else if errors.Is(err, errBrowser) {
+			status, v = http.StatusBadRequest, map[string]string{"error": err.Error()}
 		} else {
 			h.log.Error("phone: request failed", zap.Error(err))
 		}
@@ -141,9 +147,13 @@ func (h *Handler) people(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all, err := h.store.People(r.Context(), org, nil)
+	var reach map[uuid.UUID]bool
+	if err == nil && h.hub.waker != nil {
+		reach, err = h.hub.waker.Reachable(r.Context(), org)
+	}
 	list := []Person{}
 	for _, p := range all {
-		p.Online, p.Me = h.hub.online(p.ID), p.ID == user
+		p.Online, p.Me, p.Reachable = h.hub.online(p.ID), p.ID == user, reach[p.ID]
 		list = append(list, p)
 	}
 	h.reply(w, list, err)
