@@ -84,6 +84,7 @@ func newRig(t *testing.T) *rig {
 	rbac := service.NewRBACService(repository.NewRBACRepository(pool), zap.NewNop())
 	r := chi.NewRouter()
 	r.Route("/voice", h.VoiceRoutes)
+	r.Route("/call-link", h.LinkRoutes)
 	r.Route("/receptionist", func(r chi.Router) {
 		r.Use(middleware.RequirePermission(rbac, model.PermAgentsUpdate))
 		h.Routes(r)

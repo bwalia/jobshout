@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +41,12 @@ type Service struct {
 	crm      CRM
 	channels Channels
 	adapter  AdapterFor
+
+	// phone is set by UsePhone. webCallers is who is on each live call from a
+	// browser, by channel, so nobody is put through to themselves.
+	phone      Phone
+	webCallers sync.Map
+	guests     guests
 }
 
 // NewService builds the service. model is nil when no self-hosted model is
@@ -256,6 +263,18 @@ func (s *Service) SaveTransfer(ctx context.Context, sc Scope, t *Transfer) error
 	if err := t.validate(); err != nil {
 		return err
 	}
+	if t.UserID != nil {
+		ok := false
+		if s.phone != nil {
+			var err error
+			if ok, err = s.phone.CanUse(ctx, sc.OrgID, *t.UserID); err != nil {
+				return err
+			}
+		}
+		if !ok {
+			return invalid("choose someone in this workspace who can use the phone")
+		}
+	}
 	return s.store.SaveTransfer(ctx, sc, t)
 }
 
@@ -350,6 +369,7 @@ func (s *Service) StartCall(ctx context.Context, req StartRequest) (*StartRespon
 	// A withheld or odd caller number is no reason not to answer.
 	caller, _ := NormaliseNumber(req.Caller)
 	c := &Call{Scope: b.Scope(), ChannelID: req.ChannelID, Caller: caller, Dialled: dialled}
+	transfers = s.reachable(c, transfers)
 	if err := s.store.CreateCall(ctx, c); err != nil {
 		return nil, err
 	}
@@ -467,6 +487,7 @@ func (s *Service) Turn(ctx context.Context, sc Scope, callID uuid.UUID, req Turn
 	if err != nil {
 		return err
 	}
+	transfers = s.reachable(c, transfers)
 	quotes, err := s.store.ListQuotes(ctx, sc)
 	if err != nil {
 		return err

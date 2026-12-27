@@ -41,6 +41,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Delete("/numbers/{id}", h.deleteNumber)
 		r.Get("/setup", h.setup)
 		r.Post("/talk", h.talkTicket)
+		r.Get("/link", h.getLink)
+		r.Post("/link", h.newLink)
+		r.Delete("/link", h.deleteLink)
 		r.Get("/transfers", h.listTransfers)
 		r.Post("/transfers", h.saveTransfer)
 		r.Put("/transfers/{id}", h.saveTransfer)
@@ -110,6 +113,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		status, msg = http.StatusConflict, "that name or number is already in use"
 	case errors.Is(err, ErrCallEnded):
 		status, msg = http.StatusConflict, ErrCallEnded.Error()
+	case errors.Is(err, errBusy):
+		status, msg = http.StatusTooManyRequests, errBusy.Error()
 	case errors.Is(err, errToken):
 		status, msg = http.StatusUnauthorized, errToken.Error()
 	default:

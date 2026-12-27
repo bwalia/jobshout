@@ -97,6 +97,8 @@ export interface PhoneNumber {
 export interface TransferInput {
   label: string;
   number: string;
+  /** Someone who answers in JobShout, instead of a number. */
+  user_id?: string;
   always: boolean;
   position: number;
 }

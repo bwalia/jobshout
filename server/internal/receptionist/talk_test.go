@@ -16,7 +16,7 @@ import (
 func TestTicket_isOnlyATicket(t *testing.T) {
 	secret, now := strings.Repeat("s", minSecret), time.Now()
 	sc := Scope{OrgID: uuid.New(), BusinessID: uuid.New()}
-	ticket, err := mintTicket(secret, sc, now)
+	ticket, err := mintTicket(secret, sc, uuid.New(), "", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestTicket_isOnlyATicket(t *testing.T) {
 	if _, err := parseTicket(secret, call); err == nil {
 		t.Error("a call token was accepted as a ticket")
 	}
-	old, _ := mintTicket(secret, sc, now.Add(-time.Minute))
+	old, _ := mintTicket(secret, sc, uuid.New(), "", now.Add(-time.Minute))
 	if _, err := parseTicket(secret, old); err == nil {
 		t.Error("an old ticket was accepted")
 	}
@@ -46,6 +46,7 @@ func TestRelay(t *testing.T) {
 	}{
 		{"finished", "done", "done", false},
 		{"put through, number kept back", "transfer:07700900123", "transfer", false},
+		{"put through to someone in JobShout", "transfer:user:1", "transfer:user:1", false},
 		{"broke", "failed", "failed", false},
 		{"no line free", "", "busy", true},
 	} {

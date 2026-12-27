@@ -224,7 +224,7 @@ func (x *exchange) person(asked string) error {
 	if err := x.say(sayTransfer); err != nil {
 		return err
 	}
-	return x.emit(Event{Type: "transfer", Number: to.Number})
+	return x.emit(Event{Type: "transfer", Number: to.target()})
 }
 
 // start asks for the caller's name, or whether they are who their number says.

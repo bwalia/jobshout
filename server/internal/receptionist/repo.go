@@ -16,7 +16,7 @@ import (
 )
 
 // Store is the receptionist's persistence. Everything that belongs to a
-// business takes a Scope; only BusinessByNumber looks across orgs, because a
+// business takes a Scope; BusinessByNumber looks across orgs, because a
 // ringing phone knows nothing but the number that was dialled.
 type Store interface {
 	OrgsWithBusiness(ctx context.Context) ([]uuid.UUID, error)
@@ -27,6 +27,10 @@ type Store interface {
 	SaveBusiness(ctx context.Context, b *Business, createdBy *uuid.UUID) error
 	DeleteBusiness(ctx context.Context, s Scope) error
 	BusinessByNumber(ctx context.Context, number string) (*Business, error)
+	// BusinessByLink also looks across orgs: a customer has only the link.
+	BusinessByLink(ctx context.Context, link string) (*Business, error)
+	Link(ctx context.Context, s Scope) (string, error)
+	SetLink(ctx context.Context, s Scope, link string) error // "" removes it
 
 	ListNumbers(ctx context.Context, s Scope) ([]Number, error)
 	AddNumber(ctx context.Context, s Scope, n *Number) error
@@ -77,6 +81,7 @@ type Store interface {
 	DeleteOldTranscripts(ctx context.Context) (int, error)
 	DeleteOldCalls(ctx context.Context) (int, error)
 	DeleteOldLeads(ctx context.Context) (int, error)
+	DeleteOldGuestNames(ctx context.Context) (int, error)
 }
 
 // Repo is Store on Postgres.
@@ -162,6 +167,19 @@ func (r *Repo) BusinessByNumber(ctx context.Context, number string) (*Business, 
 		WHERE n.number=$1 AND b.enabled`, number))
 }
 
+func (r *Repo) BusinessByLink(ctx context.Context, link string) (*Business, error) {
+	return scanBusiness(r.pool.QueryRow(ctx, `SELECT `+businessCols+` FROM receptionist_businesses b WHERE b.link=$1 AND b.enabled`, link))
+}
+
+func (r *Repo) Link(ctx context.Context, s Scope) (link string, err error) {
+	err = r.pool.QueryRow(ctx, `SELECT COALESCE(link, '') FROM receptionist_businesses WHERE org_id=$1 AND id=$2`, s.OrgID, s.BusinessID).Scan(&link)
+	return link, wrap("link", err)
+}
+
+func (r *Repo) SetLink(ctx context.Context, s Scope, link string) error {
+	return r.one(ctx, "set link", `UPDATE receptionist_businesses SET link=NULLIF($3, '') WHERE org_id=$1 AND id=$2`, s.OrgID, s.BusinessID, link)
+}
+
 func (r *Repo) SaveBusiness(ctx context.Context, b *Business, createdBy *uuid.UUID) error {
 	if b.Hours == nil {
 		b.Hours = Hours{}
@@ -222,22 +240,22 @@ func (r *Repo) DeleteNumber(ctx context.Context, s Scope, id uuid.UUID) error {
 }
 
 func (r *Repo) ListTransfers(ctx context.Context, s Scope) ([]Transfer, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id, label, number, always, position FROM receptionist_transfers
+	rows, err := r.pool.Query(ctx, `SELECT id, label, number, user_id, always, position FROM receptionist_transfers
 		WHERE org_id=$1 AND business_id=$2 ORDER BY position, created_at`, s.OrgID, s.BusinessID)
 	return collect(rows, err, func(row pgx.Row) (*Transfer, error) {
 		var t Transfer
-		return &t, row.Scan(&t.ID, &t.Label, &t.Number, &t.Always, &t.Position)
+		return &t, row.Scan(&t.ID, &t.Label, &t.Number, &t.UserID, &t.Always, &t.Position)
 	})
 }
 
 func (r *Repo) SaveTransfer(ctx context.Context, s Scope, t *Transfer) error {
 	if t.ID == uuid.Nil {
 		t.ID = uuid.New()
-		return r.one(ctx, "add transfer", `INSERT INTO receptionist_transfers (id, org_id, business_id, label, number, always, position)
-			VALUES ($1,$2,$3,$4,$5,$6,$7)`, t.ID, s.OrgID, s.BusinessID, t.Label, t.Number, t.Always, t.Position)
+		return r.one(ctx, "add transfer", `INSERT INTO receptionist_transfers (id, org_id, business_id, label, number, always, position, user_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, t.ID, s.OrgID, s.BusinessID, t.Label, t.Number, t.Always, t.Position, t.UserID)
 	}
-	return r.one(ctx, "update transfer", `UPDATE receptionist_transfers SET label=$4, number=$5, always=$6, position=$7
-		WHERE org_id=$1 AND business_id=$2 AND id=$3`, s.OrgID, s.BusinessID, t.ID, t.Label, t.Number, t.Always, t.Position)
+	return r.one(ctx, "update transfer", `UPDATE receptionist_transfers SET label=$4, number=$5, always=$6, position=$7, user_id=$8
+		WHERE org_id=$1 AND business_id=$2 AND id=$3`, s.OrgID, s.BusinessID, t.ID, t.Label, t.Number, t.Always, t.Position, t.UserID)
 }
 
 func (r *Repo) DeleteTransfer(ctx context.Context, s Scope, id uuid.UUID) error {

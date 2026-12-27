@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { ALL_NAV_ITEMS } from "@/lib/nav";
+import { usePhone } from "@/lib/phone/store";
 import { agentHref } from "@/lib/agents/links";
 import { hasAgentClient } from "@/lib/agents/specialist";
 import {
@@ -58,6 +59,7 @@ export function CommandPalette() {
   const { data: runsResp } = useOrgTaskRuns({ per_page: 50 }, open);
   const { data: blogRuns } = useBlogRuns({ per_page: 40 });
   const { data: images } = useGeneratedImages(40);
+  const phoneOn = usePhone((s) => s.line !== "off");
 
   const items = useMemo<Item[]>(() => {
     const q = query.trim().toLowerCase();
@@ -72,7 +74,7 @@ export function CommandPalette() {
       { kind: "action", group: "Actions", id: "run-workflow", label: "Run a workflow", keywords: "automation start", run: () => router.push("/panel/workflows") },
       { kind: "action", group: "Actions", id: "open-usage", label: "Open Usage", keywords: "cost spend tokens observability", run: () => router.push("/panel/usage") },
       { kind: "action", group: "Actions", id: "failed-runs", label: "Runs with failures", keywords: "failed error retry debug", run: () => router.push(runsHubHref({ failed: true })) },
-      ...ALL_NAV_ITEMS.map((n): Item => ({
+      ...ALL_NAV_ITEMS.filter((n) => !n.needs || phoneOn).map((n): Item => ({
         kind: "link",
         group: "Pages",
         id: n.id,
@@ -173,6 +175,7 @@ export function CommandPalette() {
     runsResp,
     blogRuns,
     images,
+    phoneOn,
     openRunDialog,
   ]);
 

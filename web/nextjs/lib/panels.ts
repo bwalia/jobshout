@@ -20,6 +20,7 @@ import {
   Bot,
   Activity,
   BarChart3,
+  Phone,
 } from "lucide-react";
 
 export type PanelId =
@@ -30,6 +31,7 @@ export type PanelId =
   | "tasks"
   | "runs"
   | "usage"
+  | "phone"
   | "task-board"
   | "task-manager"
   | "security-tester"
@@ -63,6 +65,7 @@ export const PANELS: PanelDef[] = [
   { id: "dashboard", label: "Dashboard", href: "/panel/dashboard", icon: LayoutDashboard },
   { id: "projects", label: "Projects", href: "/panel/projects", icon: FolderKanban },
   { id: "tasks", label: "Jobs", href: "/panel/tasks", icon: Kanban },
+  { id: "phone", label: "Phone", href: "/panel/phone", icon: Phone },
   { id: "runs", label: "Runs", href: "/panel/runs", icon: Activity },
   { id: "usage", label: "Usage", href: "/panel/usage", icon: BarChart3, hidden: true },
   // Folded into Tasks; kept as a redirect for old links.

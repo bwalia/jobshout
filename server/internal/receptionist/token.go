@@ -21,6 +21,10 @@ type callClaims struct {
 	Org      uuid.UUID `json:"org"`
 	Business uuid.UUID `json:"biz"`
 	Call     uuid.UUID `json:"call"`
+	// User is who asked for a ticket. Tokens of phone calls have none.
+	User uuid.UUID `json:"user,omitzero"`
+	// Guest is the name a customer gave on the business's link.
+	Guest string `json:"guest,omitempty"`
 	jwt.RegisteredClaims
 }
 

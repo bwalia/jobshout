@@ -4,6 +4,7 @@ import { Suspense, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import { JobToasts } from "@/components/jobs/JobToasts";
+import { PhoneDock } from "@/components/phone/PhoneDock";
 import { RunAgentDialog } from "@/components/run/RunAgentDialog";
 import { BetaBanner } from "./BetaBanner";
 import { Breadcrumbs } from "./Breadcrumbs";
@@ -102,6 +103,7 @@ export function AppShell({ children, ready = true }: { children: React.ReactNode
       <CommandPalette />
       <RunAgentDialog />
       <JobToasts />
+      <PhoneDock />
     </div>
   );
 }

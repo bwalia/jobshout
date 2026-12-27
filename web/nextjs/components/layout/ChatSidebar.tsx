@@ -27,6 +27,7 @@ import {
   activeNavItem,
   type NavItem,
 } from "@/lib/nav";
+import { usePhone } from "@/lib/phone/store";
 import { useNavBadges } from "@/lib/hooks/useNavBadges";
 import { useLocalState } from "@/lib/utils/local-state";
 
@@ -153,6 +154,7 @@ function SidebarBody({
   const activeSession = searchParams.get("session");
   const { chatTitleOverrides, setChatTitle, setCommandPaletteOpen } = useUiStore();
   const { badges, counts } = useNavBadges();
+  const phoneOn = usePhone((s) => s.line !== "off");
 
   // Which sections are folded away, remembered per browser.
   const [closed, setClosed] = useLocalState<Record<string, boolean>>("jobshout-nav-sections", {});
@@ -313,7 +315,7 @@ function SidebarBody({
               )}
               {open && (
                 <div id={listId} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
-                  {section.items.map(link)}
+                  {section.items.filter((i) => !i.needs || phoneOn).map(link)}
                 </div>
               )}
             </div>

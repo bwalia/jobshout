@@ -236,6 +236,7 @@ func (s *Service) DeleteOld(ctx context.Context) {
 		{"transcripts", s.store.DeleteOldTranscripts},
 		{"calls", s.store.DeleteOldCalls},
 		{"leads", s.store.DeleteOldLeads},
+		{"customers' names", s.store.DeleteOldGuestNames},
 	} {
 		n, err := step.run(ctx)
 		if err != nil && ctx.Err() == nil {
