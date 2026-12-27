@@ -112,3 +112,56 @@ test("a quote is saved as typed, in pence, and only approved by choice", async (
     ],
   } }]);
 });
+
+test("a file is imported as drafts, saying which rows were left out", async ({ page }) => {
+  const sent = await open(page);
+  await page.getByRole("tab", { name: /Services, FAQs and quotes/ }).click();
+  await page.getByRole("button", { name: "Import a file" }).click();
+  const card = page.getByRole("region", { name: "Import a file" });
+  const csv = [
+    "kind,title,details,price,price_kind,plus_vat,offered",
+    'faq,Are you open on Saturday?,"Yes, from 10am\nto 2pm.",,,,',
+    'service,Call-out,,"£1,065.50",from,yes,yes',
+    "service,leak repair,,,,,", // already there
+    "service,Broken,,cheap,,,",
+    "faq,No answer,,,,,",
+  ].join("\r\n");
+  // Excel on Windows: £ as one byte, not UTF-8.
+  await card.getByLabel("CSV file").setInputFiles({ name: "list.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "latin1") });
+  await expect(card).toContainText("2 to import, 1 already here and skipped.");
+  await expect(card).toContainText('Row 5: the price "cheap" must be a number');
+  await expect(card).toContainText("Row 6: the answer is missing.");
+  await card.getByRole("button", { name: "Import as drafts" }).click();
+  await expect(card).toHaveCount(0);
+  expect(sent).toEqual([
+    { url: "businesses/b1/entries", body: { kind: "faq", title: "Are you open on Saturday?", body: "Yes, from 10am to 2pm.", offered: true, approved: false } },
+    { url: "businesses/b1/entries", body: { kind: "service", title: "Call-out", body: "", offered: true, approved: false, price_pence: 106550, price_kind: "from", plus_vat: true } },
+  ]);
+});
+
+test("a file too long for the receptionist cannot be imported", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: /Services, FAQs and quotes/ }).click();
+  await page.getByRole("button", { name: "Import a file" }).click();
+  const card = page.getByRole("region", { name: "Import a file" });
+  await card.getByLabel("CSV file").setInputFiles({ name: "l.csv", mimeType: "text/csv", buffer: Buffer.from(`Question,Answer\nLong?,${"x".repeat(6000)}`) });
+  await expect(card).toContainText("The most is 6000");
+  await expect(card.getByRole("button", { name: "Import as drafts" })).toBeDisabled();
+});
+
+test("approving all drafts asks first", async ({ page }) => {
+  const sent = await open(page);
+  await page.getByRole("tab", { name: /Services, FAQs and quotes/ }).click();
+  const drafts = page.getByRole("region", { name: "Drafts" });
+  const approved = page.getByRole("region", { name: "Approved" });
+  await approved.getByRole("button", { name: "Move to drafts" }).click();
+  const all = drafts.getByRole("button", { name: "Approve all 2" });
+  page.once("dialog", (d) => d.dismiss());
+  await all.click();
+  expect(sent).toHaveLength(1);
+  page.once("dialog", (d) => d.accept());
+  await all.click();
+  await expect(approved).toContainText("Boiler service");
+  await expect(approved).toContainText("Leak repair");
+  await expect(drafts).toContainText("No drafts.");
+});

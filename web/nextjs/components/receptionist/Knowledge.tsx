@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, PencilLine, Plus } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, PencilLine, Plus, Upload } from "lucide-react";
 import { deleteEntry, saveEntry } from "@/lib/api/receptionist";
 import { receptionistKeys, useEntries, useReceptionistAction, useSetup } from "@/lib/hooks/useReceptionist";
 import { cn } from "@/lib/utils/cn";
 import type { Entry, EntryInput, EntryKind, PriceKind } from "@/lib/types/receptionist";
+import { Import } from "./Import";
 import { Quotes } from "./Quotes";
 import { Badge, buttonDanger, buttonPrimary, buttonSecondary, Card, Empty, Field, inputClass, Loaded, Tick } from "./ui";
 
@@ -159,27 +161,57 @@ function EntryRow({ business, entry }: { business: string; entry: Entry }) {
   );
 }
 
+/** Approves every draft on screen, after asking. */
+function ApproveAll({ business, drafts }: { business: string; drafts: Entry[] }) {
+  const qc = useQueryClient();
+  const approve = useReceptionistAction(
+    async (list: Entry[]) => {
+      try {
+        for (const e of list) await saveEntry(business, { ...plain(e), approved: true }, e.id);
+      } finally {
+        await qc.invalidateQueries({ queryKey: receptionistKeys.business(business) });
+      }
+    },
+    { done: "All approved", failed: "Could not approve everything" },
+    []
+  );
+  return (
+    <button type="button" className={cn(buttonPrimary, "mb-3")} disabled={approve.isPending}
+      onClick={() => window.confirm(`Approve all ${drafts.length} drafts? Callers can be told them straight away.`) && approve.mutate(drafts)}>
+      <CheckCircle2 className="h-3.5 w-3.5" /> {approve.isPending ? "Approving…" : `Approve all ${drafts.length}`}
+    </button>
+  );
+}
+
 /** What callers may be told: drafts and approved entries, never mixed. */
 export function Knowledge({ business }: { business: string }) {
   const entries = useEntries(business);
   const setup = useSetup(business);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"one" | "file">();
   const drafts = (entries.data ?? []).filter((e) => !e.approved);
   const approved = (entries.data ?? []).filter((e) => e.approved);
 
   return (
     <div className="space-y-4">
-      {adding ? (
-        <EntryForm business={business} onDone={() => setAdding(false)} />
+      {adding === "one" ? (
+        <EntryForm business={business} onDone={() => setAdding(undefined)} />
+      ) : adding === "file" && entries.data ? (
+        <Import business={business} existing={entries.data} onDone={() => setAdding(undefined)} />
       ) : (
-        <button type="button" className={buttonPrimary} onClick={() => setAdding(true)}>
-          <Plus className="h-3.5 w-3.5" /> Add a service, FAQ or fact
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={buttonPrimary} onClick={() => setAdding("one")}>
+            <Plus className="h-3.5 w-3.5" /> Add a service, FAQ or fact
+          </button>
+          <button type="button" className={buttonSecondary} disabled={!entries.data} onClick={() => setAdding("file")}>
+            <Upload className="h-3.5 w-3.5" /> Import a file
+          </button>
+        </div>
       )}
       <Loaded query={entries}>
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Card title="Drafts" action={<Badge tone="warn">{drafts.length} not used on calls</Badge>}
             hint="Callers are never told anything here. Check each one, then approve it.">
+            {drafts.length > 1 && <ApproveAll business={business} drafts={drafts} />}
             {drafts.length ? (
               <ul className="space-y-2">{drafts.map((e) => <EntryRow key={e.id} business={business} entry={e} />)}</ul>
             ) : (
