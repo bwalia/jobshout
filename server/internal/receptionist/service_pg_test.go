@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -611,6 +612,39 @@ func (g *rig) newOrgNotNamed() uuid.UUID {
 	return id
 }
 
+// "*" reaches workspaces nobody named, those made after the boot included.
+func TestAllOrgs_everyWorkspaceHasIt(t *testing.T) {
+	g := newRig(t)
+	ctx := context.Background()
+	agents := repository.NewAgentRepository(g.pool)
+	before := g.newOrgNotNamed()
+	g.svc.cfg.AllOrgs = true
+	agentmodule.Register(Module(g.svc))
+	g.svc.EnsureAgents(ctx, agents)
+	g.svc.EnsureAgents(ctx, agents) // every boot
+	var rows int
+	_ = g.pool.QueryRow(ctx, `SELECT COUNT(*) FROM agents WHERE org_id=$1 AND metadata->>'builtin'=$2`, before, model.BuiltinReceptionist).Scan(&rows)
+	if rows != 1 {
+		t.Errorf("two boots made %d agents; want 1", rows)
+	}
+	after := g.newOrgNotNamed()
+	for _, org := range []uuid.UUID{before, after} {
+		who := g.user(org, model.RoleAdmin)
+		if w := g.call(&who, "", "GET", "/receptionist/status", nil); w.Code != 200 {
+			t.Errorf("status = %d; want 200", w.Code)
+		}
+	}
+	g.business(after, "Later", num(), "x")
+	ids, err := g.svc.orgs(ctx, g.svc.store.OrgsWithBusiness)
+	if err != nil || !slices.Contains(ids, after) || slices.Contains(ids, before) {
+		t.Errorf("workspaces with calls to look after: %v %v", ids, err)
+	}
+	g.svc.cfg.On = false
+	if ids, _ := g.svc.orgs(ctx, g.svc.store.OrgsWithBusiness); g.svc.Allowed(before) || len(ids) != 0 {
+		t.Error("it is still on after being switched off")
+	}
+}
+
 func TestConfig_OrgsAreNamedOneByOne(t *testing.T) {
 	id := uuid.New()
 	t.Setenv("RECEPTIONIST_ENABLED", "true")
@@ -619,6 +653,8 @@ func TestConfig_OrgsAreNamedOneByOne(t *testing.T) {
 		t.Setenv("RECEPTIONIST_ORGS", v)
 		if c := LoadConfig(); len(c.Orgs) != n {
 			t.Errorf("%q named %d workspaces; want %d", v, len(c.Orgs), n)
+		} else if c.AllOrgs != (v == "*") {
+			t.Errorf("%q: every workspace = %v", v, c.AllOrgs)
 		}
 	}
 }

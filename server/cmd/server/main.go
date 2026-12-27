@@ -1145,7 +1145,7 @@ func main() {
 
 	// ─── AI Receptionist ────────────────────────────────────────────────────
 	// Off unless RECEPTIONIST_ENABLED is true and RECEPTIONIST_VOICE_SECRET is
-	// set, and then only in the workspaces RECEPTIONIST_ORGS names. Only our own Ollama may answer callers, whatever the org routes to.
+	// set, and then only in the workspaces RECEPTIONIST_ORGS names ("*" is all). Only our own Ollama may answer callers, whatever the org routes to.
 	receptionistCfg := receptionist.LoadConfig()
 	var receptionistLLM receptionist.Completer
 	if c, err := llmRouter.For("ollama"); err == nil && !receptionist.HostedOllama(cfg.OllamaBaseURL) {

@@ -184,19 +184,33 @@ func every(ctx context.Context, d time.Duration, f func()) {
 	}
 }
 
-func (s *Service) orgs() []uuid.UUID {
+// orgs are the workspaces the receptionist is switched on for. When that is
+// every workspace, all reads the ones the caller needs from the database.
+func (s *Service) orgs(ctx context.Context, all func(context.Context) ([]uuid.UUID, error)) ([]uuid.UUID, error) {
+	if !s.cfg.Enabled() {
+		return nil, nil
+	}
+	if s.cfg.AllOrgs {
+		return all(ctx)
+	}
 	out := []uuid.UUID{}
 	for id := range s.cfg.Orgs {
 		if s.Allowed(id) {
 			out = append(out, id)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // wrapUp writes the records of calls that ended before a time.
 func (s *Service) wrapUp(ctx context.Context, before time.Time) {
-	orgs := s.orgs()
+	orgs, err := s.orgs(ctx, s.store.OrgsWithBusiness)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Error("receptionist: listing workspaces", zap.Error(err))
+		}
+		return
+	}
 	for _, id := range orgs {
 		if err := s.sweep(ctx, id); err != nil && ctx.Err() == nil {
 			s.log.Error("receptionist: closing lost calls", zap.Error(err))
@@ -247,7 +261,11 @@ var retryAfter = map[string][]time.Duration{
 
 func (s *Service) deliverAll(ctx context.Context, kind string) {
 	for ctx.Err() == nil {
-		d, err := s.store.ClaimDelivery(ctx, s.orgs(), kind, deliveryLease)
+		var d *Delivery
+		orgs, err := s.orgs(ctx, s.store.OrgsWithBusiness)
+		if err == nil {
+			d, err = s.store.ClaimDelivery(ctx, orgs, kind, deliveryLease)
+		}
 		if err != nil && ctx.Err() == nil {
 			s.log.Error("receptionist: next delivery", zap.Error(err))
 		}

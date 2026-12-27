@@ -24,8 +24,11 @@ type Config struct {
 	ReplyTimeout time.Duration
 	// Orgs are the workspaces the receptionist is switched on for
 	// (RECEPTIONIST_ORGS, comma-separated ids). Everywhere else it does not
-	// appear at all. There is no way to say "all".
+	// appear at all.
 	Orgs map[uuid.UUID]bool
+	// AllOrgs switches it on for every workspace, those made later included
+	// (RECEPTIONIST_ORGS is exactly "*").
+	AllOrgs bool
 	// VoiceURL is where voice-service answers, with the name and password it
 	// expects (VOICE_USER and VOICE_PASSWORD there). Only talking from the
 	// dashboard needs them; phone calls reach voice-service by themselves.
@@ -53,6 +56,7 @@ func LoadConfig() Config {
 		VoiceUser:     strings.TrimSpace(os.Getenv("RECEPTIONIST_VOICE_USER")),
 		VoicePassword: strings.TrimSpace(os.Getenv("RECEPTIONIST_VOICE_PASSWORD")),
 	}
+	c.AllOrgs = strings.TrimSpace(os.Getenv("RECEPTIONIST_ORGS")) == "*"
 	for _, v := range strings.Split(os.Getenv("RECEPTIONIST_ORGS"), ",") {
 		if id, err := uuid.Parse(strings.TrimSpace(v)); err == nil && id != uuid.Nil {
 			c.Orgs[id] = true

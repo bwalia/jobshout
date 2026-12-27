@@ -60,7 +60,7 @@ The API reads `RECEPTIONIST_ENABLED` (off unless `true`),
 and `RECEPTIONIST_ORGS`: the ids of the workspaces it is switched on for,
 separated by commas. Everywhere else the agent is not created, listed or
 mentioned, its API answers 404 and its numbers are not answered. Empty means
-nowhere, and there is no way to say "all". A change needs an API restart.
+nowhere, and `*` on its own means every workspace. A change needs an API restart.
 `run.sh seed` sets it for the test workspace.
 
 Talking from the browser also needs `RECEPTIONIST_VOICE_URL` and

@@ -244,11 +244,12 @@ extraConfig:
   AGENT_PROVIDER__JOBSHOUT_COM_WRITER: ollama
   AGENT_PROVIDER__RESEARCHER: ollama
   AGENT_PROVIDER__COURSE_GENERATOR: ollama
-  # AI Receptionist, only in the workspaces listed (ids, comma separated).
+  # AI Receptionist, in every workspace ("*"), or only those listed (ids,
+  # comma separated).
   # With voice (below), people there can talk to it from the browser. There is
   # no phone line.
   RECEPTIONIST_ENABLED: "true"
-  RECEPTIONIST_ORGS: "f0317675-a71b-4dd7-ab63-56d46e1a132a"
+  RECEPTIONIST_ORGS: "*"
 
 # Penetration testing against the workstation strix-service. int is the proving
 # ring — other rings stay off until a scan has been watched end-to-end here,
