@@ -34,6 +34,11 @@ enum class AppEnvironment(val displayName: String) {
     val apiBaseUrl: HttpUrl get() = webBaseUrl.newBuilder().addPathSegments("api/v1/").build()
     val liveEventsUrl: String get() = "${if (secure) "wss" else "ws"}://$host/api/v1/ws"
 
+    /** The internet phone's WebSocket. The ticket is for one use, so it may be in a URL. */
+    fun phoneLineUrl(ticket: String): String =
+        apiBaseUrl.newBuilder().addPathSegment("phone-line").addQueryParameter("ticket", ticket).build()
+            .toString().replaceFirst("http", "ws")
+
     /** Agent profile Workspace tab on web, for builtins with an `AGENT_CLIENTS` UI. */
     fun agentWorkspaceUrl(agentId: String): HttpUrl = webBaseUrl.newBuilder()
         .addPathSegments("panel/agents").addPathSegment(agentId)

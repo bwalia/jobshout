@@ -28,8 +28,15 @@ object Push {
     const val KIND_APPROVAL = "approval"
     const val KIND_TASK = "task"
 
+    // Internet phone (server/internal/phone/apps.go). A missed call is a
+    // notification; the others start and stop the ringing.
+    const val KIND_MISSED = "phone_missed"
+    const val KIND_CALL = "phone_call"
+    const val KIND_CALL_OVER = "phone_over"
+
     private const val CHANNEL_APPROVALS = "approvals"
     private const val CHANNEL_TASKS = "tasks"
+    private const val CHANNEL_MISSED = "missed-calls"
 
     /** True once Firebase is set up; false when this build has no FCM config. */
     var enabled = false
@@ -70,6 +77,7 @@ object Push {
             NotificationManager.IMPORTANCE_HIGH).apply { description = "An agent is waiting for your decision" })
         nm.createNotificationChannel(NotificationChannel(CHANNEL_TASKS, "Finished tasks",
             NotificationManager.IMPORTANCE_DEFAULT).apply { description = "A task you started is done" })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     /** What a message asks for, or null if it isn't one of ours. */
@@ -80,6 +88,7 @@ object Push {
         val id = when (kind) {
             KIND_APPROVAL -> data["approval_id"]
             KIND_TASK -> data["task_id"]
+            KIND_MISSED -> data["call"]
             else -> null
         } ?: return null
         return Note(kind, id, data["title"].orEmpty(), data["body"].orEmpty())
@@ -95,12 +104,20 @@ object Push {
         val tag = "${note.kind}:${note.id}"
         val tap = PendingIntent.getActivity(context, tag.hashCode(), open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(context, if (note.kind == KIND_APPROVAL) CHANNEL_APPROVALS else CHANNEL_TASKS)
+        val n = NotificationCompat.Builder(context, when (note.kind) {
+            KIND_APPROVAL -> CHANNEL_APPROVALS
+            KIND_MISSED -> CHANNEL_MISSED
+            else -> CHANNEL_TASKS
+        })
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(note.title)
             .setContentText(note.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(note.body))
-            .setCategory(if (note.kind == KIND_APPROVAL) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
+            .setCategory(when (note.kind) {
+                KIND_APPROVAL -> NotificationCompat.CATEGORY_REMINDER
+                KIND_MISSED -> NotificationCompat.CATEGORY_MISSED_CALL
+                else -> NotificationCompat.CATEGORY_STATUS
+            })
             .setPriority(if (note.kind == KIND_APPROVAL) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(tap)
             .setAutoCancel(true)

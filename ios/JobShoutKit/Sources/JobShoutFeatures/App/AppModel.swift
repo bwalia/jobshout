@@ -1,6 +1,8 @@
 import Foundation
 import JobShoutAPI
 import JobShoutAuth
+import JobShoutCalls
+import Network
 import JobShoutCore
 import JobShoutLive
 import Observation
@@ -29,6 +31,17 @@ public final class AppModel {
     private let live: LiveEventsClient
     private var liveTask: Task<Void, Never>?
     private var pushToken: (token: String, sandbox: Bool)?
+
+    /// The internet phone. Nil on a Mac or Watch, which have none.
+    public private(set) var calls: CallCenter?
+    /// Whether the server gives this person the phone. Off, the app shows none.
+    public private(set) var hasPhone = false
+    /// Bumped when a missed-call notification asks to show the phone.
+    public private(set) var phoneFocus = 0
+    private var voipToken: (token: String, sandbox: Bool)?
+    private var foreground = false
+    private let network = NWPathMonitor()
+    private var lastNetwork: String?
 
     public init(environment: AppEnvironment, store: TokenStore, device: DeviceDescriptor) {
         self.environment = environment
@@ -85,6 +98,7 @@ public final class AppModel {
 
     /// Revokes this device on the server (best-effort) and forgets it locally.
     public func signOut() async {
+        calls?.stop() // while the server still knows who is hanging up
         if let current = await session.current {
             await auth.logout(refreshToken: current.refreshToken)
         }
@@ -129,6 +143,68 @@ public final class AppModel {
         }
     }
 
+    // MARK: Internet phone
+
+    /// Gives the app its phone. The app target makes it: the sound and the call
+    /// screens are the iPhone's.
+    public func useCalls(_ make: (any CallTransport) -> CallCenter) -> CallCenter {
+        let made = make(PhoneTransport(environment: environment, api: api))
+        calls = made
+        watchNetwork()
+        return made
+    }
+
+    private func watchNetwork() {
+        network.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            let now = "\(path.availableInterfaces.first?.name ?? "") \(path.gateways)"
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let last = self.lastNetwork, last != now { self.calls?.networkChanged() }
+                self.lastNetwork = now
+            }
+        }
+        network.start(queue: .main)
+    }
+
+    /// This install's token for being woken by a call, or nil if it has none.
+    public func didRegisterForVoIP(token: Data?, sandbox: Bool) {
+        voipToken = token.map { ($0.map { String(format: "%02x", $0) }.joined(), sandbox) }
+        Task { await refreshPhone() }
+    }
+
+    public func setForeground(_ on: Bool) {
+        foreground = on
+        if on { Task { await refreshPhone() } } else { calls?.setForeground(false) }
+    }
+
+    /// Asked again whenever the app opens: a role may have changed since.
+    private func refreshPhone() async {
+        guard let calls, phase == .signedIn, let user = userID else { return }
+        guard let has = try? await api.hasPhone() else {
+            // No answer, such as with no network yet: ask again while the app is open.
+            try? await Task.sleep(for: .seconds(15))
+            if foreground { await refreshPhone() }
+            return
+        }
+        guard phase == .signedIn, userID == user else { return }
+        hasPhone = has
+        calls.setForeground(has && foreground)
+        guard has, let deviceID else { return }
+        do {
+            if let voipToken {
+                try await api.addPhoneDevice(deviceID: deviceID, voipToken: voipToken.token, sandbox: voipToken.sandbox)
+            }
+        } catch {
+            Log.calls.error("phone registration failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    public func openPhoneFromNotification() {
+        phoneFocus += 1
+        Task { await refreshPhone() }
+    }
+
     // MARK: Lifecycle / live
 
     /// Called when the app returns to the foreground. Missed WS frames while
@@ -171,6 +247,7 @@ public final class AppModel {
         Task {
             await refreshApprovalCount()
             await uploadPushToken()
+            await refreshPhone()
         }
     }
 
@@ -180,6 +257,8 @@ public final class AppModel {
         liveState = .disconnected
         userID = nil
         pendingApprovals = 0
+        calls?.stop()
+        hasPhone = false
         phase = .signedOut
     }
 

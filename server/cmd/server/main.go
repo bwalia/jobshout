@@ -1159,12 +1159,23 @@ func main() {
 	} else {
 		phoneHub.UseTURN(turn)
 	}
+	// PHONE_STUN_URLS: calls between networks that allow a direct way.
+	if stun, err := phone.LoadSTUN(); err != nil {
+		logger.Error("phone: STUN is misconfigured and stays off", zap.Error(err))
+	} else {
+		phoneHub.UseSTUN(stun)
+	}
 	phoneHandler := phone.NewHandler(phoneOn, phoneStore, phoneHub, logger)
 	// PHONE_WEB_PUSH_ENABLED: calls also ring browsers in which JobShout is closed.
 	if push, err := phone.LoadWebPush(pool, logger); err != nil {
 		logger.Error("phone: ringing closed browsers is misconfigured and stays off", zap.Error(err))
 	} else {
 		phoneHandler.UseWebPush(push)
+	}
+	// PHONE_APPS_ENABLED: the iPhone and Android apps have a phone too, and ring
+	// while closed if APNS_* and FCM_SERVICE_ACCOUNT_JSON are set.
+	if phoneOn {
+		phoneHandler.UseApps(phone.LoadApps(pool, logger))
 	}
 	if phoneOn {
 		if err := phoneStore.CloseLost(ctx); err != nil {

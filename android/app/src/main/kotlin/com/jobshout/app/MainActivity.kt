@@ -44,6 +44,7 @@ class MainActivity : FragmentActivity() {
         val model = (application as JobShoutApplication).model
         when (kind) {
             Push.KIND_APPROVAL -> model.openApprovals()
+            Push.KIND_MISSED -> model.openPhone()
             Push.KIND_TASK -> if (id != null) model.openTask(id)
         }
     }

@@ -41,6 +41,7 @@ type Handler struct {
 	store Store
 	hub   *Hub
 	push  *WebPush
+	apps  *Apps
 	log   *zap.Logger
 
 	mu      sync.Mutex
@@ -66,6 +67,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/push", h.pushOnly(h.pushKey))
 	r.Post("/push", h.pushOnly(h.addBrowser))
 	r.Delete("/push", h.pushOnly(h.removeBrowser))
+	r.Get("/app", h.appsOnly(h.app))
+	r.Put("/devices/{deviceID}", h.appsOnly(h.addDevice))
+	r.Delete("/devices/{deviceID}", h.appsOnly(h.removeDevice))
 }
 
 func (h *Handler) onOnly(next http.Handler) http.Handler {
@@ -84,7 +88,7 @@ func (h *Handler) reply(w http.ResponseWriter, v any, err error) {
 		status, v = http.StatusInternalServerError, map[string]string{"error": "something went wrong"}
 		if errors.Is(err, ErrNotFound) {
 			status, v = http.StatusNotFound, map[string]string{"error": "not found"}
-		} else if errors.Is(err, errBrowser) {
+		} else if errors.Is(err, errBrowser) || errors.Is(err, errVoIPToken) {
 			status, v = http.StatusBadRequest, map[string]string{"error": err.Error()}
 		} else {
 			h.log.Error("phone: request failed", zap.Error(err))

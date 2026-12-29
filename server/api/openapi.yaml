@@ -364,6 +364,96 @@ paths:
         '204': { description: Stored }
         '404': { $ref: '#/components/responses/Error' }
 
+  /phone/app:
+    get:
+      operationId: phoneApp
+      tags: [phone]
+      description: Whether this app has the internet phone. Hide it on 404 (off here) and 403 (not for this person).
+      responses:
+        '200':
+          description: It has
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: { type: boolean }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /phone/ticket:
+    post:
+      operationId: phoneTicket
+      tags: [phone]
+      description: 'Opens one WebSocket, within 30 seconds: `GET /phone-line?ticket=…`. Its messages are in server/internal/phone/hub.go.'
+      responses:
+        '200':
+          description: A ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket]
+                properties:
+                  ticket: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /phone/people:
+    get:
+      operationId: phonePeople
+      tags: [phone]
+      responses:
+        '200':
+          description: Who in the workspace has the phone, the caller included
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PhonePerson' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /phone/calls:
+    get:
+      operationId: phoneCalls
+      tags: [phone]
+      responses:
+        '200':
+          description: The caller's last 50 calls, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PhoneCall' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /phone/devices/{deviceID}:
+    put:
+      operationId: addPhoneDevice
+      tags: [phone]
+      description: This install rings for calls while the app is closed.
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                voip_token: { type: string, description: 'iPhone: the PushKit token, in hex. Android: leave out; it rings through the token of setDevicePush.' }
+                sandbox: { type: boolean, description: 'iPhone: the token is for the APNs sandbox, as in a build from Xcode.' }
+      responses:
+        '200': { description: Stored }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: removePhoneDevice
+      tags: [phone]
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+      responses:
+        '200': { description: It no longer rings while closed }
+        '404': { $ref: '#/components/responses/Error' }
+
   /agents:
     get:
       operationId: listAgents
@@ -1483,6 +1573,31 @@ components:
         response:
           type: object
           additionalProperties: true
+
+    PhonePerson:
+      type: object
+      required: [id, name, online]
+      properties:
+        id: { type: string, format: uuid, description: 'All zeros for a customer without an account.' }
+        name: { type: string }
+        online: { type: boolean, description: JobShout is open somewhere. }
+        me: { type: boolean }
+        reachable: { type: boolean, description: They can be rung while JobShout is closed. }
+        guest: { type: boolean }
+    PhoneCall:
+      type: object
+      required: [id, outgoing, with, status, ai, from_ai, started_at]
+      properties:
+        id: { type: string, format: uuid }
+        outgoing: { type: boolean }
+        with: { $ref: '#/components/schemas/PhonePerson' }
+        status: { type: string, description: 'ringing, connected, ended, missed or rejected.' }
+        reason: { type: string, description: 'hung_up, no_answer, offline, busy, cancelled, dropped or lost.' }
+        ai: { type: boolean, description: Nobody answered and the AI Receptionist took over. }
+        from_ai: { type: boolean, description: The AI Receptionist put the caller through. }
+        started_at: { type: string, format: date-time }
+        answered_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
 
     LiveEvent:
       type: object

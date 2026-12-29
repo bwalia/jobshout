@@ -131,11 +131,15 @@ func (f *FCM) send(ctx context.Context, token string, m Message) error {
 	for k, v := range m.Data {
 		data[k] = v
 	}
+	android := map[string]any{"priority": "HIGH"}
+	if m.TTL > 0 {
+		android["ttl"] = fmt.Sprintf("%ds", int(m.TTL.Seconds()))
+	}
 	body, _ := json.Marshal(map[string]any{
 		"message": map[string]any{
 			"token":   token,
 			"data":    data,
-			"android": map[string]any{"priority": "HIGH"},
+			"android": android,
 		},
 	})
 	endpoint := fmt.Sprintf("%s/v1/projects/%s/messages:send", f.sendBase, url.PathEscape(f.projectID))

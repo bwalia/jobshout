@@ -1,4 +1,5 @@
 import JobShoutAuth
+import JobShoutCalls
 import JobShoutCore
 import JobShoutFeatures
 import SwiftUI
@@ -21,10 +22,13 @@ struct JobShoutApp: App {
             environment = override
         }
         #endif
-        _app = State(initialValue: AppModel(
+        let app = AppModel(
             environment: environment,
             store: KeychainTokenStore(account: environment.rawValue),
-            device: .current(name: UIDevice.current.name)))
+            device: .current(name: UIDevice.current.name))
+        _app = State(initialValue: app)
+        // Here and not in a view: iOS may start the app only to ring.
+        delegate.app = app
     }
 
     var body: some Scene {
@@ -32,7 +36,6 @@ struct JobShoutApp: App {
             RootView()
                 .environment(app)
                 .task {
-                    delegate.app = app
                     await app.start()
                 }
                 .onChange(of: app.phase, initial: true) { _, phase in
@@ -40,29 +43,38 @@ struct JobShoutApp: App {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { app.noteBecameActive() }
+                    // Not .inactive, as under the notification shade.
+                    if phase == .active { app.setForeground(true) }
+                    if phase == .background { app.setForeground(false) }
                 }
         }
     }
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    weak var app: AppModel?
+    var app: AppModel?
+    private var voip: VoIPPush?
 
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        startPhone()
         return true
     }
 
+    /// Nothing of it shows unless the server says this person has a phone.
+    private func startPhone() {
+        guard let app else { return }
+        let system = CallKitCalls()
+        let calls = app.useCalls { CallCenter(transport: $0, maker: WebRTCMaker(), system: system) }
+        system.center = calls
+        voip = VoIPPush(center: calls) { token in app.didRegisterForVoIP(token: token, sandbox: Push.sandbox) }
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        #if DEBUG
-        let sandbox = true
-        #else
-        let sandbox = false
-        #endif
-        Task { @MainActor in app?.didRegisterForPush(token: deviceToken, sandbox: sandbox) }
+        Task { @MainActor in app?.didRegisterForPush(token: deviceToken, sandbox: Push.sandbox) }
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
@@ -78,7 +90,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let type = response.notification.request.content.userInfo["type"] as? String
-        Task { @MainActor in self.app?.openApprovalsFromNotification(type: type) }
+        Task { @MainActor in
+            if type == "phone_missed" { self.app?.openPhoneFromNotification() } else { self.app?.openApprovalsFromNotification(type: type) }
+        }
         completionHandler()
     }
 
@@ -93,6 +107,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 }
 
 enum Push {
+    /// Which of Apple's gateways this build's tokens are for.
+    #if DEBUG
+    static let sandbox = true
+    #else
+    static let sandbox = false
+    #endif
+
     /// Provisional authorisation: notifications arrive quietly in Notification
     /// Centre without a permission prompt, and the user can promote them to
     /// alerts from there. Nobody is asked before they've seen what they get.

@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.browser)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    implementation(libs.webrtc)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

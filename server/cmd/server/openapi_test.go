@@ -30,6 +30,12 @@ func TestOpenAPIPathsAreRouted(t *testing.T) {
 		t.Fatalf("parsed only %d routes from main.go; the route walker is probably broken", len(routes))
 	}
 
+	// The phone mounts its own routes.
+	for key := range routesFromSource(t, "../../internal/phone/handler.go") {
+		method, path, _ := strings.Cut(key, " ")
+		routes[method+" "+normalizePath(specBase+"/phone/"+path)] = true
+	}
+
 	raw, err := os.ReadFile("../../api/openapi.yaml")
 	if err != nil {
 		t.Fatal(err)

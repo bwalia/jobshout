@@ -40,6 +40,8 @@ type Message struct {
 	Title string
 	Body  string
 	Data  map[string]string
+	// TTL is how long it is worth delivering. Zero leaves it to the provider.
+	TTL time.Duration
 }
 
 // Sender delivers to one provider's tokens.

@@ -25,7 +25,7 @@ public struct RootView: View {
 }
 
 enum MainTab: Hashable {
-    case home, agents, chat, freelance, work, schedules, approvals, me
+    case home, agents, chat, phone, freelance, work, schedules, approvals, me
 }
 
 struct MainTabView: View {
@@ -44,6 +44,11 @@ struct MainTabView: View {
                 NavigationStack { ChatView().detailDestinations() }
             }
             #if os(iOS)
+            if app.hasPhone, let calls = app.calls {
+                Tab("Phone", systemImage: "phone", value: MainTab.phone) {
+                    NavigationStack { PhoneView(calls: calls) }
+                }
+            }
             // Not "Projects" — that collides with workspace/board projects on web.
             Tab("Freelance", systemImage: "briefcase", value: MainTab.freelance) {
                 NavigationStack { FreelanceProjectsView().detailDestinations() }
@@ -70,5 +75,14 @@ struct MainTabView: View {
         .onChange(of: app.approvalsFocus) { _, _ in
             selection = .approvals
         }
+        #if os(iOS)
+        .onChange(of: app.phoneFocus) { _, _ in
+            if app.hasPhone { selection = .phone }
+        }
+        .onChange(of: app.hasPhone) { _, has in
+            if !has, selection == .phone { selection = .home }
+        }
+        .modifier(CallScreen(calls: app.calls))
+        #endif
     }
 }

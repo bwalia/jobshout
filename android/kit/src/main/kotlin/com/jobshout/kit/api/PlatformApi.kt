@@ -121,6 +121,24 @@ class PlatformApi(private val http: HttpCore) {
         }
     }
 
+    /** Whether this person has the internet phone on this server. */
+    suspend fun hasPhone(): Boolean = try {
+        get(Endpoints.phoneApp, PhoneApp.serializer()).enabled
+    } catch (e: ApiError) {
+        if (e.status == 403 || e.status == 404) false else throw e
+    }
+
+    suspend fun phoneTicket(): String = send(Endpoints.phoneTicket, PhoneTicket.serializer(), "{}").ticket
+
+    suspend fun phonePeople(): List<PhonePerson> = get(Endpoints.phonePeople, ListSerializer(PhonePerson.serializer()))
+
+    suspend fun phoneCalls(): List<PhoneCall> = get(Endpoints.phoneCalls, ListSerializer(PhoneCall.serializer()))
+
+    /** Makes this phone ring for calls while the app is closed, through its FCM token. */
+    suspend fun addPhoneDevice(deviceId: String) {
+        wrap { http.call<Unit>(Endpoints.addPhoneDevice, null, listOf(deviceId), body = "{}") }
+    }
+
     suspend fun logoutEverywhere() {
         wrap { http.call<Unit>(Endpoints.logoutAll, null) }
     }

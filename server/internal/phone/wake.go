@@ -40,8 +40,35 @@ type Waker interface {
 	Send(ctx context.Context, user uuid.UUID, n Notice, ttl time.Duration)
 }
 
-// Wake lets calls ring people whose JobShout is closed.
-func (h *Hub) Wake(w Waker) { h.waker = w }
+// Wake lets calls ring people whose JobShout is closed. Each Waker given is
+// another way to reach them.
+func (h *Hub) Wake(w Waker) {
+	if h.waker != nil {
+		w = wakers{h.waker, w}
+	}
+	h.waker = w
+}
+
+type wakers [2]Waker
+
+func (w wakers) Reachable(ctx context.Context, org uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	var errs [2]error
+	for i, x := range w {
+		var who map[uuid.UUID]bool
+		who, errs[i] = x.Reachable(ctx, org) // one that fails does not take the other along
+		for id, ok := range who {
+			out[id] = out[id] || ok
+		}
+	}
+	return out, errors.Join(errs[:]...)
+}
+
+func (w wakers) Send(ctx context.Context, user uuid.UUID, n Notice, ttl time.Duration) {
+	for _, x := range w {
+		x.Send(ctx, user, n, ttl)
+	}
+}
 
 // canWake reports whether a call to someone may wait for their JobShout.
 func (h *Hub) canWake(ctx context.Context, org, user uuid.UUID) bool {

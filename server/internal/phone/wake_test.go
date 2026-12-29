@@ -203,8 +203,10 @@ func TestKnownPushHost(t *testing.T) {
 	}
 }
 
+// testDB is a new database with one workspace and two people in it.
 // PLATFORM_TEST_DATABASE_URL must be able to create databases.
-func TestWebPush(t *testing.T) {
+func testDB(t *testing.T) (pool *pgxpool.Pool, org, a, b uuid.UUID) {
+	t.Helper()
 	dsn := os.Getenv("PLATFORM_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("PLATFORM_TEST_DATABASE_URL not set")
@@ -214,24 +216,23 @@ func TestWebPush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	t.Cleanup(admin.Close)
 	name := "platform_test_" + uuid.NewString()[:8]
 	if _, err := admin.Exec(ctx, `CREATE DATABASE `+name); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := pgxpool.ParseConfig(dsn)
 	c.ConnConfig.Database = name
-	pool, err := pgxpool.NewWithConfig(ctx, c)
-	if err != nil {
+	if pool, err = pgxpool.NewWithConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	for range 2 {
 		if err := database.RunMigrations(ctx, pool, "../../migrations", zap.NewNop()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	org, a, b := uuid.New(), uuid.New(), uuid.New()
+	org, a, b = uuid.New(), uuid.New(), uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, name, slug) VALUES ($1, 'x', $2)`, org, org.String()); err != nil {
 		t.Fatal(err)
 	}
@@ -240,6 +241,12 @@ func TestWebPush(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return pool, org, a, b
+}
+
+func TestWebPush(t *testing.T) {
+	ctx := context.Background()
+	pool, org, a, b := testDB(t)
 
 	type got struct {
 		path string

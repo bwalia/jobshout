@@ -13,6 +13,7 @@ browser = "1.10.0"
 snakeyaml = "2.7"
 junit = "4.13.2"
 firebaseBom = "35.3.0"
+webrtc = "150.7871.10"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -37,6 +38,7 @@ navigation-compose = { module = "androidx.navigation:navigation-compose", versio
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 
 [plugins]

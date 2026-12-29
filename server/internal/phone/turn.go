@@ -28,11 +28,12 @@ type ICE struct {
 	Relay bool `json:"relay,omitempty"`
 }
 
-// ICEServer is a TURN server with a login, as RTCPeerConnection takes it.
+// ICEServer is a STUN server, or a TURN server with a login, as
+// RTCPeerConnection takes it.
 type ICEServer struct {
 	URLs       []string `json:"urls"`
-	Username   string   `json:"username"`
-	Credential string   `json:"credential"`
+	Username   string   `json:"username,omitempty"`
+	Credential string   `json:"credential,omitempty"`
 }
 
 // TURN hands out short-lived logins for our TURN server (deploy/turn). Nil is
@@ -68,6 +69,38 @@ func LoadTURN() (*TURN, error) {
 		return nil, errors.New("PHONE_TURN_URLS is empty")
 	}
 	return t, nil
+}
+
+// LoadSTUN reads PHONE_STUN_URLS. A STUN server tells a phone or browser its
+// own public address, with which most networks let two of them connect
+// directly. It never gets the sound, and needs no login. Empty is none: calls
+// then need one network, or TURN.
+func LoadSTUN() ([]string, error) {
+	var urls []string
+	for _, u := range strings.Split(os.Getenv("PHONE_STUN_URLS"), ",") {
+		if u = strings.TrimSpace(u); u == "" {
+			continue
+		}
+		if !strings.HasPrefix(u, "stun:") && !strings.HasPrefix(u, "stuns:") {
+			return nil, fmt.Errorf("PHONE_STUN_URLS: %q does not begin with stun: or stuns:", u)
+		}
+		urls = append(urls, u)
+	}
+	return urls, nil
+}
+
+// ice is how the two of a call find each other: nil if there is no server.
+func (h *Hub) ice(guest bool) *ICE {
+	out := h.turn.ice(guest, time.Now())
+	// Through the relay only, one's own address is of no use.
+	if len(h.stun) == 0 || (out != nil && out.Relay) {
+		return out
+	}
+	if out == nil {
+		out = &ICE{}
+	}
+	out.Servers = append([]ICEServer{{URLs: h.stun}}, out.Servers...)
+	return out
 }
 
 // ice is a new login. The name in it says nothing about who is calling.

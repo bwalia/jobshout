@@ -36,6 +36,12 @@ object Endpoints {
     val revokeDevice = Endpoint("DELETE", "/devices/{deviceID}")
     val setDevicePush = Endpoint("PUT", "/devices/{deviceID}/push")
 
+    val phoneApp = Endpoint("GET", "/phone/app")
+    val phoneTicket = Endpoint("POST", "/phone/ticket")
+    val phonePeople = Endpoint("GET", "/phone/people")
+    val phoneCalls = Endpoint("GET", "/phone/calls")
+    val addPhoneDevice = Endpoint("PUT", "/phone/devices/{deviceID}")
+
     val agents = Endpoint("GET", "/agents")
     val agent = Endpoint("GET", "/agents/{agentID}")
     val agentKnowledge = Endpoint("GET", "/agents/{agentID}/knowledge")
@@ -70,6 +76,7 @@ object Endpoints {
     val all: List<Endpoint> = listOf(
         login, register, refresh, logout, googleStatus, googleComplete, logoutAll, me,
         devices, revokeDevice, setDevicePush,
+        phoneApp, phoneTicket, phonePeople, phoneCalls, addPhoneDevice,
         agents, agent, agentKnowledge, agentSkills, agentSchemas, genericAgentSchema,
         projects, createProject, schedules, createSchedule, updateSchedule, tasks, createTask, transitionTask, launchTask, task, taskRuns,
         approvals, approval, decideApproval,

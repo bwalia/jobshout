@@ -75,6 +75,7 @@ type Hub struct {
 	// keep is how long an answered call waits for someone whose line was lost.
 	keep time.Duration
 	turn *TURN
+	stun []string
 	// waker reaches people whose JobShout is closed. Nil is nobody.
 	waker Waker
 	// again makes a ticket with which a guest can come back to their call.
@@ -98,6 +99,9 @@ func (h *Hub) Keep(d time.Duration) { h.keep = d }
 
 // UseTURN gives those in a call logins for a TURN server.
 func (h *Hub) UseTURN(t *TURN) { h.turn = t }
+
+// UseSTUN tells those in a call where to ask for their own public address.
+func (h *Hub) UseSTUN(urls []string) { h.stun = urls }
 
 func (h *Hub) join(l *line) {
 	h.mu.Lock()
@@ -166,7 +170,7 @@ func (h *Hub) tell(l *line, m message) {
 
 // connected tells one side of an answered call how to reach the other.
 func (h *Hub) connected(kind string, c *call, l *line) {
-	m := message{Type: kind, Call: c.id, Keep: int(h.keep.Seconds()), ICE: h.turn.ice(c.from.guest != nil, time.Now())}
+	m := message{Type: kind, Call: c.id, Keep: int(h.keep.Seconds()), ICE: h.ice(c.from.guest != nil)}
 	if h.keep > 0 && l.guest != nil && h.again != nil {
 		m.Ticket = h.again(l)
 	}
@@ -252,7 +256,8 @@ func (h *Hub) handle(ctx context.Context, l *line, m message) {
 	c := h.calls[m.Call]
 	if c == nil || l.gone {
 		switch m.Type {
-		case "accept":
+		// Ringing: an app woken for a call that was over by the time it got here.
+		case "accept", "ringing":
 			h.tell(l, message{Type: "ended", Call: m.Call, Status: statusMissed, Reason: reasonCancelled})
 		case "resume":
 			h.tell(l, message{Type: "ended", Call: m.Call, Status: statusEnded, Reason: reasonDropped})
@@ -266,9 +271,14 @@ func (h *Hub) handle(ctx context.Context, l *line, m message) {
 	case "ringing":
 		if rung {
 			h.tell(c.from, message{Type: "ringing", Call: c.id})
+		} else if c.callee == l.user && c.to != l {
+			h.tell(l, message{Type: "ended", Call: c.id, Status: statusEnded, Reason: reasonElsewhere})
 		}
 	case "accept":
 		if !rung {
+			if c.callee == l.user && c.to != l { // they were quicker elsewhere
+				h.tell(l, message{Type: "ended", Call: c.id, Status: statusEnded, Reason: reasonElsewhere})
+			}
 			return
 		}
 		c.timer.Stop()

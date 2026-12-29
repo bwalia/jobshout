@@ -8,12 +8,15 @@ import PackageDescription
 //   JobShoutAPI       client generated from server/api/openapi.yaml + auth middleware
 //   JobShoutAuth      Keychain session, sign-in flows
 //   JobShoutLive      WebSocket live events
+//   JobShoutCalls     internet phone: the rules of a call. The sound (WebRTC) and
+//                     CallKit are in the iPhone app, so Mac and Watch stay without.
 //   JobShoutFeatures  SwiftUI screens and their @Observable models
 let package = Package(
     name: "JobShoutKit",
     platforms: [.iOS(.v18), .macOS(.v15), .watchOS(.v11)],
     products: [
         .library(name: "JobShoutFeatures", targets: ["JobShoutFeatures"]),
+        .library(name: "JobShoutCalls", targets: ["JobShoutCalls"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.13.0"),
@@ -35,15 +38,16 @@ let package = Package(
         ),
         .target(name: "JobShoutAuth", dependencies: ["JobShoutCore", "JobShoutAPI"]),
         .target(name: "JobShoutLive", dependencies: ["JobShoutCore", "JobShoutAPI"]),
+        .target(name: "JobShoutCalls", dependencies: ["JobShoutCore"]),
         .target(
             name: "JobShoutFeatures",
-            dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive"],
+            dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive", "JobShoutCalls"],
             // Brand.xcassets: the Shout wheel, built by docs/brand/tools/build-brand.py.
             resources: [.process("Resources")]
         ),
         .testTarget(
             name: "JobShoutKitTests",
-            dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive", "JobShoutFeatures"]
+            dependencies: ["JobShoutCore", "JobShoutAPI", "JobShoutAuth", "JobShoutLive", "JobShoutCalls", "JobShoutFeatures"]
         ),
     ]
 )

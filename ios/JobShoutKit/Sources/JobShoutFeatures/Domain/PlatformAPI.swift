@@ -358,6 +358,73 @@ public struct PlatformAPI: Sendable {
         }
     }
 
+    // MARK: Internet phone
+
+    /// Whether this person has the phone on this server.
+    public func hasPhone() async throws -> Bool {
+        try await map {
+            switch try await client.phoneApp() {
+            case .ok(let r): return try r.body.json.enabled
+            case .forbidden, .notFound: return false
+            case .undocumented(let s, _): throw APIError.undocumented(s)
+            }
+        }
+    }
+
+    public func phoneTicket() async throws -> String {
+        try await map {
+            switch try await client.phoneTicket() {
+            case .ok(let r): return try r.body.json.ticket
+            case .forbidden(let r): throw APIError.server(403, try? r.body.json)
+            case .notFound(let r): throw APIError.server(404, try? r.body.json)
+            case .undocumented(let s, _): throw APIError.undocumented(s)
+            }
+        }
+    }
+
+    public func phonePeople() async throws -> [Components.Schemas.PhonePerson] {
+        try await map {
+            switch try await client.phonePeople() {
+            case .ok(let r): return try r.body.json
+            case .forbidden(let r): throw APIError.server(403, try? r.body.json)
+            case .notFound(let r): throw APIError.server(404, try? r.body.json)
+            case .undocumented(let s, _): throw APIError.undocumented(s)
+            }
+        }
+    }
+
+    public func phoneCalls() async throws -> [Components.Schemas.PhoneCall] {
+        try await map {
+            switch try await client.phoneCalls() {
+            case .ok(let r): return try r.body.json
+            case .forbidden(let r): throw APIError.server(403, try? r.body.json)
+            case .notFound(let r): throw APIError.server(404, try? r.body.json)
+            case .undocumented(let s, _): throw APIError.undocumented(s)
+            }
+        }
+    }
+
+    /// Makes this iPhone ring for calls while the app is closed.
+    public func addPhoneDevice(deviceID: String, voipToken: String, sandbox: Bool) async throws {
+        try await map {
+            switch try await client.addPhoneDevice(path: .init(deviceID: deviceID), body: .json(.init(voipToken: voipToken, sandbox: sandbox))) {
+            case .ok: return
+            case .notFound(let r): throw APIError.server(404, try? r.body.json)
+            case .undocumented(let s, _): throw APIError.undocumented(s)
+            }
+        }
+    }
+
+    public func removePhoneDevice(deviceID: String) async throws {
+        try await map {
+            switch try await client.removePhoneDevice(path: .init(deviceID: deviceID)) {
+            case .ok: return
+            case .notFound(let r): throw APIError.server(404, try? r.body.json)
+            case .undocumented(let s, _): throw APIError.undocumented(s)
+            }
+        }
+    }
+
     public func logoutEverywhere() async throws {
         try await map {
             switch try await client.logoutAll() {

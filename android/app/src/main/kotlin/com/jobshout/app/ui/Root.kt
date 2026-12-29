@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Badge
@@ -64,6 +65,7 @@ import com.jobshout.app.ui.screens.ChatSessionScreen
 import com.jobshout.app.ui.screens.HomeScreen
 import com.jobshout.app.ui.screens.MeScreen
 import com.jobshout.app.ui.screens.MoreScreen
+import com.jobshout.app.ui.screens.PhoneScreen
 import com.jobshout.app.ui.screens.FreelanceProjectScreen
 import com.jobshout.app.ui.screens.FreelanceScreen
 import com.jobshout.app.ui.screens.SubmitBidScreen
@@ -93,6 +95,7 @@ object Routes {
     const val WORK = "work"
     const val APPROVALS = "approvals"
     const val ME = "me"
+    const val PHONE = "phone"
     const val CHAT = "chat"
     const val MORE = "more"
     const val BOARD = "board"
@@ -129,8 +132,10 @@ private val railTabs = listOf(
     Tab(Routes.ME, "Me", Icons.Outlined.AccountCircle),
 )
 
+private val phoneTab = Tab(Routes.PHONE, "Phone", Icons.Outlined.Phone)
+
 /** Sections under More on a phone; each is a tab of its own on the rail. */
-private val moreRoutes = setOf(Routes.SCHEDULES, Routes.FREELANCE, Routes.APPROVALS, Routes.ME)
+private val moreRoutes = setOf(Routes.PHONE, Routes.SCHEDULES, Routes.FREELANCE, Routes.APPROVALS, Routes.ME)
 
 /**
  * The routes that are tabs in the current layout. A screen that is a tab has no
@@ -151,6 +156,8 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
     val pending by model.pendingApprovals.collectAsState()
     val focus by model.approvalsFocus.collectAsState()
     val taskFocus by model.taskFocus.collectAsState()
+    val hasPhone by model.hasPhone.collectAsState()
+    val phoneFocus by model.phoneFocus.collectAsState()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
 
@@ -159,7 +166,7 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A rail needs ~520dp for eight items, so a phone on its side keeps the bar.
         val rail = maxWidth >= 600.dp && maxHeight >= 520.dp
-        val tabs = if (rail) railTabs else barTabs
+        val tabs = if (!rail) barTabs else if (hasPhone) railTabs.take(4) + phoneTab + railTabs.drop(4) else railTabs
 
         // The lit tab is the stack you're in, so "Ask in chat" from an agent stays
         // under Agents. It changes on a tab tap, or when a tab's root is showing
@@ -187,6 +194,18 @@ private fun MainScaffold(model: AppModel, activity: MainActivity) {
                 if (rail) select(Routes.APPROVALS) else {
                     select(Routes.MORE)
                     if (current != Routes.APPROVALS) nav.navigate(Routes.APPROVALS) { launchSingleTop = true }
+                }
+            }
+        }
+        // A missed-call notification opens the phone. Started by the tap, the app
+        // has yet to learn that there is one.
+        var seenPhone by rememberSaveable { mutableIntStateOf(0) }
+        LaunchedEffect(phoneFocus, hasPhone) {
+            if (phoneFocus > seenPhone && hasPhone) {
+                seenPhone = phoneFocus
+                if (rail) select(Routes.PHONE) else {
+                    select(Routes.MORE)
+                    if (current != Routes.PHONE) nav.navigate(Routes.PHONE) { launchSingleTop = true }
                 }
             }
         }
@@ -248,6 +267,7 @@ private fun AppNavHost(model: AppModel, nav: NavHostController, activity: MainAc
         composable(Routes.CHAT) { ChatListScreen(model, nav) }
         composable(Routes.MORE) { MoreScreen(model, nav) }
         composable(Routes.APPROVALS) { ApprovalsScreen(model, nav) }
+        composable(Routes.PHONE) { PhoneScreen(model, onBack = if (isTab(Routes.PHONE)) null else ({ nav.popBackStack() })) }
         composable(Routes.ME) { MeScreen(model, onBack = if (isTab(Routes.ME)) null else ({ nav.popBackStack() })) }
         composable(
             "chat/{id}?title={title}",

@@ -9,12 +9,16 @@ import com.jobshout.kit.auth.DeviceDescriptor
 import com.jobshout.kit.auth.SessionManager
 import com.jobshout.kit.auth.StoredSession
 import com.jobshout.kit.auth.TokenStore
+import com.jobshout.kit.calls.CallCenter
+import com.jobshout.kit.calls.CallMediaMaker
+import com.jobshout.kit.calls.PhoneTransport
 import com.jobshout.kit.live.LiveEvent
 import com.jobshout.kit.live.LiveEventsClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +72,60 @@ class AppModel(
     /** Fetches this install's push token; null when the build has no push. Set by the Application. */
     var pushToken: (suspend () -> String?)? = null
 
+    // Internet phone
+
+    private var calls: CallCenter? = null
+    private var foreground = false
+
+    /** Whether the server gives this person the phone. Off, the app shows none. */
+    private val _hasPhone = MutableStateFlow(false)
+    val hasPhone: StateFlow<Boolean> = _hasPhone.asStateFlow()
+
+    /** Bumped when a missed-call notification asks to show the phone. */
+    private val _phoneFocus = MutableStateFlow(0)
+    val phoneFocus: StateFlow<Int> = _phoneFocus.asStateFlow()
+
+    /** Gives the app its phone. [began] is told of every call that begins. */
+    fun useCalls(media: CallMediaMaker, began: (CallCenter.Call?) -> Unit): CallCenter {
+        lateinit var made: CallCenter
+        made = CallCenter(scope, PhoneTransport(environment, api, http), media,
+            began = { began(made.call.value) }, log = { android.util.Log.i("JobShout", "phone: $it") })
+        calls = made
+        return made
+    }
+
+    /** Connections over the old network are dead, often without saying so. */
+    fun networkChanged() {
+        scope.launch {
+            http.connectionPool.evictAll()
+            calls?.networkChanged()
+        }
+    }
+
+    fun openPhone() = _phoneFocus.update { it + 1 }
+
+    /** Asked again whenever the app opens: a role may have changed since. */
+    private suspend fun refreshPhone() {
+        val calls = calls ?: return
+        if (_phase.value != Phase.SIGNED_IN) return
+        val has = runCatching { api.hasPhone() }.getOrNull()
+        if (has == null) {
+            // No answer, such as with no network yet: ask again while the app is open.
+            delay(15_000)
+            if (foreground) refreshPhone()
+            return
+        }
+        if (_phase.value != Phase.SIGNED_IN) return
+        _hasPhone.value = has
+        calls.setForeground(has && foreground)
+        val id = deviceId
+        // An FCM token is what it rings through while closed.
+        if (has && id != null && pushToken != null) {
+            runCatching { api.addPhoneDevice(id) }
+                .onFailure { android.util.Log.w("JobShout", "phone registration failed: ${it.message}") }
+        }
+    }
+
     fun start() {
         session.onSessionEnded { scope.launch { didEndSession() } }
         // Reading the Keystore can block: do it off the main thread.
@@ -97,6 +155,7 @@ class AppModel(
 
     /** Revokes this device on the server (best-effort) and forgets it locally. */
     suspend fun signOut() {
+        calls?.stop() // while the server still knows who is hanging up
         session.current?.let { auth.logout(it.refreshToken) }
         session.end()
         didEndSession()
@@ -115,13 +174,17 @@ class AppModel(
      * stopped are gone) and restart the socket in case the OS killed it.
      */
     fun noteBecameActive() {
+        foreground = true
         if (_phase.value != Phase.SIGNED_IN) return
         bumpAll()
         scope.launch { refreshApprovalCount() }
+        scope.launch { refreshPhone() }
         startLive()
     }
 
     fun noteWentToBackground() {
+        foreground = false
+        calls?.setForeground(false)
         liveJob?.cancel()
         liveJob = null
         _liveState.value = LiveEventsClient.State.DISCONNECTED
@@ -181,7 +244,10 @@ class AppModel(
         _phase.value = Phase.SIGNED_IN
         startLive()
         scope.launch { refreshApprovalCount() }
-        scope.launch { registerPush() }
+        scope.launch {
+            registerPush()
+            refreshPhone()
+        }
     }
 
     private fun didEndSession() {
@@ -189,6 +255,8 @@ class AppModel(
         liveJob = null
         _liveState.value = LiveEventsClient.State.DISCONNECTED
         _pendingApprovals.value = 0
+        calls?.stop()
+        _hasPhone.value = false
         _phase.value = Phase.SIGNED_OUT
     }
 

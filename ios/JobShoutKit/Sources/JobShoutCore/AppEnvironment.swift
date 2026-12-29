@@ -21,6 +21,12 @@ public enum AppEnvironment: String, CaseIterable, Sendable, Codable {
     public var apiBaseURL: URL { URL(string: "\(self == .local ? "http" : "https")://\(host)/api/v1")! }
     public var liveEventsURL: URL { URL(string: "\(self == .local ? "ws" : "wss")://\(host)/api/v1/ws")! }
 
+    /// The internet phone's WebSocket. The ticket is for one use, so it may be in a URL.
+    public func phoneLineURL(ticket: String) -> URL {
+        URL(string: "\(self == .local ? "ws" : "wss")://\(host)/api/v1/phone-line")!
+            .appending(queryItems: [URLQueryItem(name: "ticket", value: ticket)])
+    }
+
     /// Web panel origin for the same ring (specialist Workspace handoff).
     public var webBaseURL: URL {
         URL(string: "\(self == .local ? "http" : "https")://\(host)")!
