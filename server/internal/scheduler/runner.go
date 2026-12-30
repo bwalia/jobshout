@@ -21,6 +21,8 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 
+	"github.com/jobshout/server/internal/agentmodule"
+	"github.com/jobshout/server/internal/agentschema"
 	"github.com/jobshout/server/internal/jobs"
 	"github.com/jobshout/server/internal/marketingemail"
 	"github.com/jobshout/server/internal/model"
@@ -43,6 +45,7 @@ type Runner struct {
 	multiAgents    service.MultiAgentService
 	career         service.CareerService
 	marketingEmail marketingemail.Runner
+	agents         AgentFinder
 	parser         cron.Parser
 	logger         *zap.Logger
 	// runNowWait is how long Run now waits for a run to finish before
@@ -88,6 +91,18 @@ func (r *Runner) WithCareer(svc service.CareerService) *Runner {
 // marketing_email, or kind/tag markers).
 func (r *Runner) WithMarketingEmail(run marketingemail.Runner) *Runner {
 	r.marketingEmail = run
+	return r
+}
+
+// AgentFinder looks up the agent a schedule names.
+type AgentFinder interface {
+	FindByID(ctx context.Context, id uuid.UUID) (*model.Agent, error)
+}
+
+// WithAgents lets a schedule for a specialist run the specialist's own work
+// (agentmodule.Module.RunScheduled) instead of a prompt.
+func (r *Runner) WithAgents(agents AgentFinder) *Runner {
+	r.agents = agents
 	return r
 }
 
@@ -570,7 +585,38 @@ func (r *Runner) dispatchWorkflow(ctx context.Context, t model.ScheduledTask, ru
 	return nil
 }
 
+// dispatchSpecialist runs a schedule through the agent's own module, when that
+// has scheduled work. done is false when the agent should run as a prompt.
+func (r *Runner) dispatchSpecialist(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) (done bool, err error) {
+	if r.agents == nil {
+		return false, nil
+	}
+	agent, err := r.agents.FindByID(ctx, *t.AgentID)
+	if err != nil || agent == nil || agent.OrgID != t.OrgID {
+		return false, nil // the ordinary path reports a missing agent
+	}
+	mod, ok := agentmodule.Lookup(agentschema.BuiltinOf(agent))
+	if !ok || mod.RunScheduled == nil {
+		return false, nil
+	}
+	if !mod.AvailableTo(t.OrgID) {
+		return true, fmt.Errorf("%w: %s is not switched on for this workspace", errTaskMisconfigured, mod.Label)
+	}
+	values, err := stringMapFromInput(t.InputJSON)
+	if err != nil {
+		return true, fmt.Errorf("%w: %v", errTaskMisconfigured, err)
+	}
+	out, err := mod.RunScheduled(ctx, agentmodule.ScheduledInput{OrgID: t.OrgID, UserID: t.CreatedBy, Agent: agent, Values: values})
+	if out != "" {
+		runRec.Output = &out
+	}
+	return true, err
+}
+
 func (r *Runner) dispatchAgent(ctx context.Context, t model.ScheduledTask, runRec *model.ScheduledTaskRun) error {
+	if done, err := r.dispatchSpecialist(ctx, t, runRec); done {
+		return err
+	}
 	exec, err := r.execs.Execute(ctx, t.OrgID, *t.AgentID, model.ExecuteAgentRequest{
 		Prompt: t.InputPrompt,
 	})

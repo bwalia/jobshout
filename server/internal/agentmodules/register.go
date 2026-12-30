@@ -19,6 +19,7 @@ import (
 	"github.com/jobshout/server/internal/creditcontroller"
 	"github.com/jobshout/server/internal/facebook"
 	"github.com/jobshout/server/internal/freelancerassist"
+	"github.com/jobshout/server/internal/gpuprice"
 	"github.com/jobshout/server/internal/hiringassist"
 	"github.com/jobshout/server/internal/images"
 	"github.com/jobshout/server/internal/jobshoutcomwriter"
@@ -73,6 +74,7 @@ type Deps struct {
 	Marketing        *marketingmanager.Service
 	MetaLead         metalead.Runner
 	Receptionist     receptionist.Runner
+	GPUPrice         gpuprice.Runner
 	ProposalGen      proposalgen.Runner
 	ProjectBreakdown projectbreakdown.Runner
 	TalentMatch      talentmatch.Runner
@@ -121,6 +123,7 @@ func Register(d Deps) {
 	agentmodule.Register(marketingmanager.Module(d.Marketing))
 	agentmodule.Register(metalead.Module(d.MetaLead))
 	agentmodule.Register(receptionist.Module(d.Receptionist))
+	agentmodule.Register(gpuprice.Module(d.GPUPrice))
 	agentmodule.Register(proposalgen.Module(d.ProposalGen))
 	agentmodule.Register(projectbreakdown.Module(d.ProjectBreakdown))
 	agentmodule.Register(talentmatch.Module(d.TalentMatch))
