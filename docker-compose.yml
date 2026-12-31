@@ -110,6 +110,7 @@ services:
       LANGFUSE_TRACING_ENVIRONMENT: ${LANGFUSE_TRACING_ENVIRONMENT:-local}
       # Automated blog generator. Writing always works; publishing to the
       # opsapi CMS needs all three OPSAPI_* values, and is disabled without them.
+      GPU_PRICE_ORGS: ${GPU_PRICE_ORGS:-}
       OPSAPI_BASE_URL: ${OPSAPI_BASE_URL:-}
       OPSAPI_API_KEY: ${OPSAPI_API_KEY:-}
       OPSAPI_NAMESPACE: ${OPSAPI_NAMESPACE:-}

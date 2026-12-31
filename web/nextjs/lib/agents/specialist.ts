@@ -28,6 +28,7 @@ export const AGENT_CLIENT_BUILTINS = [
   "marketing_email_writer",
   "meta_lead_analyst",
   "ai_receptionist",
+  "gpu_price_agent",
 ] as const;
 
 export type AgentClientBuiltin = (typeof AGENT_CLIENT_BUILTINS)[number];

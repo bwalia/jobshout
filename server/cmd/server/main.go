@@ -57,6 +57,7 @@ import (
 	"github.com/jobshout/server/internal/executor"
 	"github.com/jobshout/server/internal/freelancerassist"
 	"github.com/jobshout/server/internal/googleauth"
+	"github.com/jobshout/server/internal/gpuprice"
 	"github.com/jobshout/server/internal/handler"
 	"github.com/jobshout/server/internal/hiringassist"
 	"github.com/jobshout/server/internal/imagegen"
@@ -1171,6 +1172,11 @@ func main() {
 		receptionistSvc.UsePhone(phoneHandler)
 	}
 	receptionistHandler := receptionist.NewHandler(receptionistSvc)
+
+	// ─── GPU Price Agent ────────────────────────────────────────────────────
+	gpuPriceSvc := gpuprice.NewService(gpuprice.NewRepo(pool), gpuprice.NewOpsAPI(integRepo), gpuprice.OrgsFromEnv(), logger)
+	gpuPriceHandler := gpuprice.NewHandler(gpuPriceSvc)
+
 	go receptionistSvc.KeepWarm(ctx)
 	logger.Info("ai receptionist initialised",
 		zap.Bool("enabled", receptionistCfg.Enabled()),
@@ -1255,6 +1261,7 @@ func main() {
 		Marketing:        marketingSvc,
 		MetaLead:         metaLeadSvc,
 		Receptionist:     receptionistSvc,
+		GPUPrice:         gpuPriceSvc,
 		// JobShout.com marketplace AI — heuristic always works; LLM wrap later.
 		ProposalGen:      proposalgen.Heuristic{},
 		ProjectBreakdown: projectbreakdown.Heuristic{},
@@ -1266,6 +1273,7 @@ func main() {
 		InterviewPrep:    interviewprep.Heuristic{},
 	})
 	receptionistSvc.EnsureAgents(ctx, agentRepo)
+	gpuPriceSvc.EnsureAgents(ctx, agentRepo)
 
 	// ─── Autonomous agent engine ────────────────────────────────────────────
 	autonomousExec := executor.NewAutonomousExecutor(goNativeExec, llmRouter, memoryRepo, goalRepo, logger).WithAutoSelect(autoSelector)
@@ -2097,6 +2105,12 @@ func main() {
 				receptionistHandler.Routes(r)
 			})
 
+			// Approving sets a live shop price, so it takes a workspace admin.
+			r.Route("/gpu-prices", func(r chi.Router) {
+				r.Use(middleware.RequirePermission(rbacSvc, model.PermAgentsUpdate))
+				gpuPriceHandler.Routes(r, middleware.RequirePermission(rbacSvc, model.PermOrgManage))
+			})
+
 			r.Route("/phone", func(r chi.Router) {
 				r.Use(middleware.RequirePermission(rbacSvc, model.PermAgentsUpdate))
 				phoneHandler.Routes(r)
@@ -2482,7 +2496,8 @@ func main() {
 	// POST /scheduled-tasks/{id}/run for one-off operator tests.
 	schedulerRunner := scheduler.NewRunner(schedulerRepo, blogSvc, workflowSvc, execSvc, multiAgentSvc, logger).
 		WithCareer(careerSvc).
-		WithMarketingEmail(emailSvc)
+		WithMarketingEmail(emailSvc).
+		WithAgents(agentRepo)
 	schedulerHandler.WithRunner(schedulerRunner)
 	go schedulerRunner.Start(ctx)
 

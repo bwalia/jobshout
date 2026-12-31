@@ -33,6 +33,11 @@ type Module struct {
 	Seed   func(orgID uuid.UUID) *model.Agent
 	Launch LaunchFunc
 
+	// RunScheduled does the specialist's work when a schedule fires for its
+	// agent, and returns what happened in words. There is no board card. Nil
+	// means a schedule runs the agent as an ordinary prompt.
+	RunScheduled func(ctx context.Context, in ScheduledInput) (string, error)
+
 	// AbsorbPrompt maps a free-text prompt onto schema fields when the user
 	// said "run X" plus substance. Nil means ignore the prompt.
 	AbsorbPrompt func(prompt string, vals map[string]string)
@@ -291,6 +296,15 @@ type PromptRoute struct {
 
 // LaunchFunc runs after the board task exists. Closures capture the service.
 type LaunchFunc func(ctx context.Context, in LaunchInput) (*LaunchOutput, error)
+
+// ScheduledInput is what RunScheduled sees.
+type ScheduledInput struct {
+	OrgID uuid.UUID
+	// UserID is who made the schedule; nil when they are gone.
+	UserID *uuid.UUID
+	Agent  *model.Agent
+	Values map[string]string
+}
 
 // LaunchInput is what every specialist Launch sees.
 type LaunchInput struct {
