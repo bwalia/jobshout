@@ -3,6 +3,7 @@ module github.com/jobshout/server
 go 1.25.0
 
 require (
+	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/fogleman/gg v1.3.0
 	github.com/go-chi/chi/v5 v5.1.0
 	github.com/go-playground/validator/v10 v10.30.1

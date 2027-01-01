@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import { useBusinesses, useReceptionistStatus } from "@/lib/hooks/useReceptionist";
 import { phone } from "@/lib/phone/client";
+import { keepRingingHere } from "@/lib/phone/push";
 import { setPhone, usePhone, type Phase } from "@/lib/phone/store";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { cn } from "@/lib/utils/cn";
@@ -15,6 +16,7 @@ const PHASE: Record<Phase, string> = {
   incoming: "is calling you",
   connecting: "Connecting…",
   connected: "Connected",
+  reconnecting: "Reconnecting…",
   "ai-connecting": "Connecting…",
   ai: "Connected",
 };
@@ -56,6 +58,7 @@ export function CallCard({ className }: { className?: string }) {
           <p role={incoming ? "alert" : "status"} className="text-sm text-muted-foreground">
             {PHASE[call.phase]}
             {call.since ? <> <Clock since={call.since} /></> : null}
+            {call.route ? (call.route === "relay" ? " · Relay" : " · Direct") : ""}
             {call.muted ? " · Muted" : ""}
             {incoming && call.guest ? " from your customer link" : ""}
             {incoming && call.fromAI ? ", put through by the AI Receptionist" : ""}
@@ -105,6 +108,9 @@ export function PhoneDock() {
     phone.start();
     return () => phone.stop();
   }, [user]);
+  useEffect(() => {
+    if (line === "ready") void keepRingingHere();
+  }, [line]);
   // The history is written as a call starts and ends.
   const talking = !!call;
   useEffect(() => {

@@ -1,7 +1,8 @@
 import { create } from "zustand";
 
-/** calling: not ringing yet. connecting: accepted, sound not flowing yet. */
-export type Phase = "calling" | "ringing" | "incoming" | "connecting" | "connected" | "ai-connecting" | "ai";
+/** calling: not ringing yet. connecting: accepted, sound not flowing yet.
+ *  reconnecting: it was, and has stopped. */
+export type Phase = "calling" | "ringing" | "incoming" | "connecting" | "connected" | "reconnecting" | "ai-connecting" | "ai";
 
 export interface ActiveCall {
   /** Empty until the server has given it one, and for a call straight to the AI. */
@@ -13,6 +14,8 @@ export interface ActiveCall {
   fromAI?: boolean;
   /** The caller is a customer without an account. */
   guest?: boolean;
+  /** How the sound travels: between the browsers, or through our TURN server. */
+  route?: "direct" | "relay";
   /** When people began to talk, in ms. */
   since?: number;
 }

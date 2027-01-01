@@ -15,13 +15,21 @@ interface Message {
   status?: string;
   reason?: string;
   ai?: boolean;
-  data?: { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit };
+  /** n counts the offers, so an answer to an old one is not taken for a new
+   *  one's. again asks the caller, who makes the offers, for another. */
+  data?: { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit; n?: number; again?: boolean };
+  /** For how many seconds the server keeps the call of someone who lost their line. */
+  keep?: number;
+  /** A customer's way back into their call. */
+  ticket?: string;
+  /** Our TURN server, where there is one. relay: go only through it. */
+  ice?: { servers: RTCIceServer[]; relay?: boolean };
 }
 
-/** Added here once there is a TURN server, for calls between networks. */
-const ICE_SERVERS: RTCIceServer[] = [];
 /** Sound that has not started flowing by then will not. */
 const CONNECT_TIMEOUT = 20_000;
+/** Between tries to get a broken call going again. */
+const MEND_EVERY = 4_000;
 
 const ENDED: Record<string, string> = {
   hung_up: "Call ended.",
@@ -67,6 +75,15 @@ class PhoneClient {
   private ai?: { call?: PhoneCall; abort: AbortController };
   /** Set on a customer's page: they have no account, only a business's link. */
   private guest?: { link: string; name: string };
+  /** What the server said of this call when it was accepted or resumed. */
+  private terms: Pick<Message, "keep" | "ticket" | "ice"> = {};
+  /** The caller makes the offers. */
+  private offers = false;
+  private offer = 0;
+  private offered = 0;
+  /** A call ended here while the line was down: still to be said. */
+  private leaving = "";
+  private mending?: ReturnType<typeof setTimeout>;
   /** Changes with every call, so late answers to an old one are dropped. */
   private turn = 0;
 
@@ -90,11 +107,11 @@ class PhoneClient {
     const again = () => {
       if (run !== this.running) return;
       setPhone({ line: "offline" });
-      this.retry = setTimeout(() => void this.connect(run, Math.min(wait * 2, 30_000)), wait);
+      this.retry = setTimeout(() => void this.connect(run, Math.min(wait * 2, this.pc ? 2000 : 30_000)), wait);
     };
     let ticket: string;
     try {
-      ticket = await getPhoneTicket();
+      ticket = this.guest ? this.terms.ticket ?? "" : await getPhoneTicket();
     } catch (e) {
       const status = axios.isAxiosError(e) ? e.response?.status : undefined;
       // Not switched on here, or not for this person: no phone, and no asking again.
@@ -108,11 +125,18 @@ class PhoneClient {
     ws.onopen = () => {
       wait = 1000;
       setPhone({ line: "ready" });
+      const call = usePhone.getState().call;
+      if (call?.id && this.pc) this.say({ type: "resume", call: call.id });
+      if (this.leaving) {
+        this.say({ type: "resume", call: this.leaving });
+        this.say({ type: "hangup", call: this.leaving });
+        this.leaving = "";
+      }
     };
     ws.onclose = () => {
       if (run !== this.running) return;
       // The server ends a person's call with their line. The AI has its own.
-      if (usePhone.getState().call && !this.ai) this.clear(ENDED.dropped);
+      if (usePhone.getState().call && !this.ai && !this.lasts()) this.clear(ENDED.dropped);
       again();
     };
   }
@@ -122,6 +146,22 @@ class PhoneClient {
     ws.onmessage = ({ data }: MessageEvent<string>) => this.hear(JSON.parse(data) as Message);
     this.ws = ws;
     return ws;
+  }
+
+  /** Whether the call goes on without its line, until that is back. */
+  private lasts() {
+    return !!this.pc && !!this.terms.keep;
+  }
+
+  /** A new line for the call. The old one may be dead without saying so. */
+  private relink() {
+    clearTimeout(this.retry);
+    const old = this.ws;
+    this.ws = undefined;
+    if (old) old.onmessage = old.onclose = null;
+    // Not a goodbye, which would end the call.
+    old?.close(4000, "moved");
+    void this.connect(++this.running, 1000);
   }
 
   // ── a customer's page ──
@@ -139,7 +179,9 @@ class PhoneClient {
     const ws = this.open(ticket);
     const ready = new Promise<void>((ok) => (ws.onopen = () => ok()));
     ws.onclose = () => {
-      if (this.ws === ws) this.clear(ENDED.dropped);
+      if (this.ws !== ws) return;
+      if (this.lasts()) this.relink();
+      else this.clear(ENDED.dropped);
     };
     void this.call({ id: "", name: business }, true, ready);
   }
@@ -181,8 +223,10 @@ class PhoneClient {
     if (!call) return;
     // Before the server has named the call there is no id to end: closing the
     // line ends it, and the line comes back by itself.
-    if (call.id) this.say({ type: "hangup", call: call.id });
-    else if (!this.ai) this.ws?.close();
+    if (call.id) {
+      if (this.lasts() && this.ws?.readyState !== WebSocket.OPEN) this.leaving = call.id;
+      this.say({ type: "hangup", call: call.id });
+    } else if (!this.ai) this.ws?.close();
     this.clear("Call ended.");
   }
 
@@ -277,7 +321,11 @@ class PhoneClient {
       this.quiet();
       setPhone({ note: "" });
       patchCall({ phase: "connecting" });
+      this.take(m);
       this.join(call.id, outgoing);
+    } else if (m.type === "resumed" && this.pc) {
+      this.take(m);
+      if (this.pc.connectionState !== "connected") this.renew(call.id);
     } else if (m.type === "signal" && m.data) {
       const data = m.data;
       this.next(() => this.signal(call.id, data));
@@ -292,8 +340,20 @@ class PhoneClient {
 
   // ── the other browser ──
 
+  private take({ keep, ticket, ice }: Message) {
+    this.terms = { keep, ticket, ice };
+    this.pc?.setConfiguration(this.config());
+  }
+
+  /** The browser tries the direct ways first and the relay when none works. */
+  private config(): RTCConfiguration {
+    const { ice } = this.terms;
+    return { iceServers: ice?.servers ?? [], iceTransportPolicy: ice?.relay ? "relay" : "all" };
+  }
+
   private join(id: string, offer: boolean) {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection(this.config());
+    this.offers = offer;
     this.pc = pc;
     const mic = this.mic!;
     mic.getTracks().forEach((t) => pc.addTrack(t, mic));
@@ -313,32 +373,93 @@ class PhoneClient {
     this.slow = setTimeout(failed, CONNECT_TIMEOUT);
     pc.onconnectionstatechange = () => {
       if (this.pc !== pc) return;
-      if (pc.connectionState === "failed") failed();
+      const since = usePhone.getState().call?.since;
+      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+        if (since && this.lasts()) this.mend(id);
+        else if (pc.connectionState === "failed") failed();
+      }
       if (pc.connectionState !== "connected") return;
       clearTimeout(this.slow);
-      if (!usePhone.getState().call?.since) patchCall({ phase: "connected", since: Date.now() });
+      clearTimeout(this.mending);
+      this.mending = undefined;
+      patchCall({ phase: "connected", since: since ?? Date.now() });
+      void this.findRoute(pc);
+      // It may settle on a better way just after connecting.
+      setTimeout(() => void this.findRoute(pc), 3000);
     };
-    if (offer)
-      this.next(async () => {
-        await pc.setLocalDescription();
-        this.say({ type: "signal", call: id, data: { sdp: pc.localDescription!.toJSON() } });
-      });
+    if (offer) this.makeOffer(id);
   }
 
-  private async signal(id: string, { sdp, ice }: NonNullable<Message["data"]>) {
+  private makeOffer(id: string, iceRestart = false) {
+    this.offered = Date.now();
+    this.next(async () => {
+      const pc = this.pc;
+      if (!pc) return;
+      await pc.setLocalDescription(await pc.createOffer({ iceRestart }));
+      this.say({ type: "signal", call: id, data: { sdp: pc.localDescription!.toJSON(), n: ++this.offer } });
+    });
+  }
+
+  /** Looks for a way to the other browser afresh, as after changing networks. */
+  private renew(id: string) {
+    if (this.offers) this.makeOffer(id, true);
+    else this.say({ type: "signal", call: id, data: { again: true } });
+  }
+
+  /** The sound has stopped. Tries again until the server gives the call up. */
+  private mend(id: string) {
+    if (this.mending) return;
+    const until = Date.now() + (this.terms.keep ?? 0) * 1000;
+    let tries = 0;
+    const step = () => {
+      if (Date.now() > until) {
+        this.say({ type: "hangup", call: id });
+        this.clear(ENDED.dropped);
+        return;
+      }
+      // Every other time over a new line: the old one may be dead too.
+      if (tries++ % 2) this.relink();
+      else this.renew(id);
+      this.mending = setTimeout(step, MEND_EVERY);
+    };
+    patchCall({ phase: "reconnecting", route: undefined });
+    step();
+  }
+
+  /** Whether the sound goes straight to the other browser or through TURN. */
+  private async findRoute(pc: RTCPeerConnection) {
+    if (this.pc !== pc) return;
+    const stats = await pc.getStats();
+    let pair: RTCIceCandidatePairStats | undefined;
+    stats.forEach((s) => {
+      if (s.type === "transport" && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId);
+      // Firefox has no transport.
+      else if (s.type === "candidate-pair" && s.selected) pair = s;
+    });
+    if (this.pc !== pc || !pair || pc.connectionState !== "connected") return;
+    const relayed = [pair.localCandidateId, pair.remoteCandidateId].some((c) => stats.get(c)?.candidateType === "relay");
+    patchCall({ route: relayed ? "relay" : "direct" });
+  }
+
+  private async signal(id: string, { sdp, ice, n, again }: NonNullable<Message["data"]>) {
     const pc = this.pc;
     if (!pc) return;
+    if (again) {
+      // Both sides notice a break: one new offer is enough.
+      if (this.offers && Date.now() - this.offered > 2000) this.makeOffer(id, true);
+      return;
+    }
     if (ice) {
       if (pc.remoteDescription) await pc.addIceCandidate(ice);
       else this.waiting.push(ice);
       return;
     }
-    if (!sdp) return;
+    if (!sdp || (sdp.type === "answer" && n !== undefined && n !== this.offer)) return;
     await pc.setRemoteDescription(sdp);
     for (const c of this.waiting.splice(0)) await pc.addIceCandidate(c);
     if (sdp.type === "offer") {
       await pc.setLocalDescription();
-      this.say({ type: "signal", call: id, data: { sdp: pc.localDescription!.toJSON() } });
+      this.say({ type: "signal", call: id, data: { sdp: pc.localDescription!.toJSON(), n } });
     }
   }
 
@@ -389,6 +510,10 @@ class PhoneClient {
     this.turn++;
     this.quiet();
     clearTimeout(this.slow);
+    clearTimeout(this.mending);
+    this.mending = undefined;
+    this.terms = {};
+    this.offer = this.offered = 0;
     const pc = this.pc;
     this.pc = undefined;
     pc?.close();
@@ -402,6 +527,8 @@ class PhoneClient {
     ai?.abort.abort();
     // A customer's line is for one call.
     if (this.guest) {
+      this.running++;
+      clearTimeout(this.retry);
       const ws = this.ws;
       this.ws = undefined;
       ws?.close();

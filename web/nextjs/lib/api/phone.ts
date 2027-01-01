@@ -5,6 +5,8 @@ export interface Person {
   name: string;
   online: boolean;
   me?: boolean;
+  /** Can be rung while JobShout is closed. */
+  reachable?: boolean;
   /** A customer without an account: the name is what they typed, empty once deleted. */
   guest?: boolean;
 }
@@ -29,6 +31,11 @@ export const getPhoneTicket = async () => (await apiClient.post<{ ticket: string
 export const listPeople = async () => (await apiClient.get<Person[]>("/phone/people")).data;
 export const listPhoneCalls = async () => (await apiClient.get<CallRecord[] | null>("/phone/calls")).data ?? [];
 export const markToAI = (call: string) => apiClient.post(`/phone/calls/${call}/ai`);
+
+/** What a browser needs to be rung while JobShout is closed. 404: not switched on. */
+export const getPushKey = async () => (await apiClient.get<{ key: string }>("/phone/push")).data.key;
+export const addPushBrowser = (b: PushSubscriptionJSON) => apiClient.post("/phone/push", b);
+export const removePushBrowser = (endpoint: string) => apiClient.delete("/phone/push", { data: { endpoint } });
 
 /** The business a customer link is for. No login: the link lets them in. */
 export const getLinkedBusiness = async (link: string) =>

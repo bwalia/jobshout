@@ -20,6 +20,8 @@ import (
 
 const (
 	ticketTTL = 30 * time.Second
+	// A guest's way back into their call. It opens nothing once that is over.
+	backTTL = 4 * time.Hour
 	// A tab that has not answered a ping for this long is gone.
 	silence   = 45 * time.Second
 	pingEvery = 15 * time.Second
@@ -38,6 +40,7 @@ type Handler struct {
 	on    bool
 	store Store
 	hub   *Hub
+	push  *WebPush
 	log   *zap.Logger
 
 	mu      sync.Mutex
@@ -46,7 +49,11 @@ type Handler struct {
 
 // NewHandler builds the handler.
 func NewHandler(on bool, store Store, hub *Hub, log *zap.Logger) *Handler {
-	return &Handler{on: on, store: store, hub: hub, log: log, tickets: map[string]ticket{}}
+	h := &Handler{on: on, store: store, hub: hub, log: log, tickets: map[string]ticket{}}
+	hub.again = func(l *line) string {
+		return h.issue(ticket{org: l.org, user: l.user, guest: l.guest}, backTTL)
+	}
+	return h
 }
 
 // Routes mounts the signed-in routes, behind the permission main passes in.
@@ -56,6 +63,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/people", h.people)
 	r.Get("/calls", h.calls)
 	r.Post("/calls/{id}/ai", h.toAI)
+	r.Get("/push", h.pushOnly(h.pushKey))
+	r.Post("/push", h.pushOnly(h.addBrowser))
+	r.Delete("/push", h.pushOnly(h.removeBrowser))
 }
 
 func (h *Handler) onOnly(next http.Handler) http.Handler {
@@ -74,6 +84,8 @@ func (h *Handler) reply(w http.ResponseWriter, v any, err error) {
 		status, v = http.StatusInternalServerError, map[string]string{"error": "something went wrong"}
 		if errors.Is(err, ErrNotFound) {
 			status, v = http.StatusNotFound, map[string]string{"error": "not found"}
+		} else if errors.Is(err, errBrowser) {
+			status, v = http.StatusBadRequest, map[string]string{"error": err.Error()}
 		} else {
 			h.log.Error("phone: request failed", zap.Error(err))
 		}
@@ -101,10 +113,10 @@ func (h *Handler) newTicket(w http.ResponseWriter, r *http.Request) {
 		h.reply(w, nil, err)
 		return
 	}
-	h.reply(w, map[string]string{"ticket": h.issue(ticket{org: org, user: user})}, nil)
+	h.reply(w, map[string]string{"ticket": h.issue(ticket{org: org, user: user}, ticketTTL)}, nil)
 }
 
-func (h *Handler) issue(t ticket) string {
+func (h *Handler) issue(t ticket, ttl time.Duration) string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	key, now := base64.RawURLEncoding.EncodeToString(b), time.Now()
@@ -114,7 +126,7 @@ func (h *Handler) issue(t ticket) string {
 			delete(h.tickets, k)
 		}
 	}
-	t.until = now.Add(ticketTTL)
+	t.until = now.Add(ttl)
 	h.tickets[key] = t
 	h.mu.Unlock()
 	return key
@@ -135,9 +147,13 @@ func (h *Handler) people(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all, err := h.store.People(r.Context(), org, nil)
+	var reach map[uuid.UUID]bool
+	if err == nil && h.hub.waker != nil {
+		reach, err = h.hub.waker.Reachable(r.Context(), org)
+	}
 	list := []Person{}
 	for _, p := range all {
-		p.Online, p.Me = h.hub.online(p.ID), p.ID == user
+		p.Online, p.Me, p.Reachable = h.hub.online(p.ID), p.ID == user, reach[p.ID]
 		list = append(list, p)
 	}
 	h.reply(w, list, err)
@@ -188,7 +204,8 @@ func (h *Handler) Socket(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	l := &line{org: t.org, user: t.user, guest: t.guest, send: make(chan []byte, 128)}
 	h.hub.join(l)
-	defer h.hub.leave(l)
+	closed := false
+	defer func() { h.hub.leave(l, closed) }()
 	go h.write(ctx, ws, l)
 
 	ws.SetReadLimit(maxMessage)
@@ -198,6 +215,8 @@ func (h *Handler) Socket(w http.ResponseWriter, r *http.Request) {
 	for {
 		_, raw, err := ws.ReadMessage()
 		if err != nil {
+			// A page that is left or closed says so. A lost network does not.
+			closed = websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseNoStatusReceived)
 			return
 		}
 		var m message
