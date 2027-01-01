@@ -37,6 +37,11 @@ type message struct {
 	// AI: the AI Receptionist is putting this caller through.
 	AI   bool            `json:"ai,omitempty"`
 	Data json.RawMessage `json:"data,omitempty"`
+	// With accepted and resumed. Keep is for how many seconds a call outlives a
+	// lost line, Ticket the way back in for a guest, who cannot ask for one.
+	Keep   int    `json:"keep,omitempty"`
+	Ticket string `json:"ticket,omitempty"`
+	ICE    *ICE   `json:"ice,omitempty"`
 }
 
 // line is one open tab.
@@ -63,6 +68,11 @@ type Hub struct {
 	store Store
 	log   *zap.Logger
 	ring  time.Duration
+	// keep is how long an answered call waits for someone whose line was lost.
+	keep time.Duration
+	turn *TURN
+	// again makes a ticket with which a guest can come back to their call.
+	again func(*line) string
 
 	mu    sync.Mutex
 	lines map[uuid.UUID]map[*line]bool // by user
@@ -76,6 +86,13 @@ func NewHub(store Store, ring time.Duration, log *zap.Logger) *Hub {
 		lines: map[uuid.UUID]map[*line]bool{}, calls: map[uuid.UUID]*call{}, busy: map[uuid.UUID]*call{}}
 }
 
+// Keep lets an answered call outlive a lost line for d, for someone changing
+// networks. Without it the call ends with the line.
+func (h *Hub) Keep(d time.Duration) { h.keep = d }
+
+// UseTURN gives those in a call logins for a TURN server.
+func (h *Hub) UseTURN(t *TURN) { h.turn = t }
+
 func (h *Hub) join(l *line) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -85,9 +102,10 @@ func (h *Hub) join(l *line) {
 	h.lines[l.user][l] = true
 }
 
-// leave is a closed or refreshed tab. Its call ends with it, so nobody is
-// left talking to nothing.
-func (h *Hub) leave(l *line) {
+// leave is a line that is gone. If it was closed, as by leaving the page, its
+// call ends with it, so nobody is left talking to nothing. If it was lost, an
+// answered call waits a while for them to come back.
+func (h *Hub) leave(l *line, closed bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.drop(l)
@@ -98,7 +116,17 @@ func (h *Hub) leave(l *line) {
 	switch {
 	case c == nil:
 	case c.to != nil && (c.from == l || c.to == l):
-		h.finish(c, statusEnded, reasonDropped)
+		if closed || h.keep == 0 {
+			h.finish(c, statusEnded, reasonDropped)
+			return
+		}
+		time.AfterFunc(h.keep, func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if c.from == l || c.to == l { // nobody took its place
+				h.finish(c, statusEnded, reasonDropped)
+			}
+		})
 	case c.to == nil && c.from == l:
 		h.finish(c, statusMissed, reasonCancelled)
 	case c.to == nil && c.callee == l.user && len(h.lines[l.user]) == 0:
@@ -124,6 +152,32 @@ func (h *Hub) tell(l *line, m message) {
 	default: // not reading: cut it off rather than wait
 		h.drop(l)
 	}
+}
+
+// connected tells one side of an answered call how to reach the other.
+func (h *Hub) connected(kind string, c *call, l *line) {
+	m := message{Type: kind, Call: c.id, Keep: int(h.keep.Seconds()), ICE: h.turn.ice(c.from.guest != nil, time.Now())}
+	if h.keep > 0 && l.guest != nil && h.again != nil {
+		m.Ticket = h.again(l)
+	}
+	h.tell(l, m)
+}
+
+// resume puts someone's new line in the place of the one they lost.
+func (h *Hub) resume(c *call, l *line) {
+	place := &c.from
+	if c.callee == l.user {
+		place = &c.to
+	} else if c.caller != l.user {
+		return
+	}
+	if h.keep == 0 || c.to == nil || *place == l {
+		return
+	}
+	old := *place
+	*place = l
+	h.drop(old)
+	h.connected("resumed", c, l)
 }
 
 func (h *Hub) online(user uuid.UUID) bool {
@@ -180,8 +234,11 @@ func (h *Hub) handle(ctx context.Context, l *line, m message) {
 	defer h.mu.Unlock()
 	c := h.calls[m.Call]
 	if c == nil || l.gone {
-		if m.Type == "accept" {
+		switch m.Type {
+		case "accept":
 			h.tell(l, message{Type: "ended", Call: m.Call, Status: statusMissed, Reason: reasonCancelled})
+		case "resume":
+			h.tell(l, message{Type: "ended", Call: m.Call, Status: statusEnded, Reason: reasonDropped})
 		}
 		return
 	}
@@ -205,9 +262,11 @@ func (h *Hub) handle(ctx context.Context, l *line, m message) {
 				h.tell(other, message{Type: "ended", Call: c.id, Status: statusEnded, Reason: reasonElsewhere})
 			}
 		}
-		h.tell(l, message{Type: "accepted", Call: c.id})
-		h.tell(c.from, message{Type: "accepted", Call: c.id})
+		h.connected("accepted", c, l)
+		h.connected("accepted", c, c.from)
 		h.save("answer", func(ctx context.Context) error { return h.store.Answer(ctx, c.id, now) })
+	case "resume":
+		h.resume(c, l)
 	case "reject":
 		if rung {
 			h.finish(c, statusRejected, "")

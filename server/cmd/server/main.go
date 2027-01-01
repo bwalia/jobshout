@@ -1149,7 +1149,18 @@ func main() {
 	// Off unless PHONE_ENABLED is true.
 	phoneStore := phone.NewRepo(pool)
 	phoneOn := strings.EqualFold(os.Getenv("PHONE_ENABLED"), "true")
-	phoneHandler := phone.NewHandler(phoneOn, phoneStore, phone.NewHub(phoneStore, 25*time.Second, logger), logger)
+	phoneHub := phone.NewHub(phoneStore, 25*time.Second, logger)
+	// PHONE_RECONNECT_ENABLED: a call survives a change of network.
+	if strings.EqualFold(os.Getenv("PHONE_RECONNECT_ENABLED"), "true") {
+		phoneHub.Keep(30 * time.Second)
+	}
+	// PHONE_TURN_ENABLED: calls between networks, through deploy/turn.
+	if turn, err := phone.LoadTURN(); err != nil {
+		logger.Error("phone: TURN is misconfigured and stays off", zap.Error(err))
+	} else {
+		phoneHub.UseTURN(turn)
+	}
+	phoneHandler := phone.NewHandler(phoneOn, phoneStore, phoneHub, logger)
 	if phoneOn {
 		if err := phoneStore.CloseLost(ctx); err != nil {
 			logger.Warn("phone: closing calls left open", zap.Error(err))

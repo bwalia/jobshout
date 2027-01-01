@@ -15,6 +15,7 @@ const PHASE: Record<Phase, string> = {
   incoming: "is calling you",
   connecting: "Connecting…",
   connected: "Connected",
+  reconnecting: "Reconnecting…",
   "ai-connecting": "Connecting…",
   ai: "Connected",
 };
@@ -56,6 +57,7 @@ export function CallCard({ className }: { className?: string }) {
           <p role={incoming ? "alert" : "status"} className="text-sm text-muted-foreground">
             {PHASE[call.phase]}
             {call.since ? <> <Clock since={call.since} /></> : null}
+            {call.route ? (call.route === "relay" ? " · Relay" : " · Direct") : ""}
             {call.muted ? " · Muted" : ""}
             {incoming && call.guest ? " from your customer link" : ""}
             {incoming && call.fromAI ? ", put through by the AI Receptionist" : ""}
