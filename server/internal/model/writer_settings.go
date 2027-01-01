@@ -48,6 +48,9 @@ const (
 	// images in its body to the website's own image storage (OpsAPI
 	// /api/v2/cms/media), so the site does not load them from this ring.
 	EngineConfigWriterCMSImages = "writer_cms_images"
+	// EngineConfigWriterCoverStyle is this writer's cover style ("poster",
+	// "card", "diagram", "picture"). Empty is the ring's BLOG_COVER_STYLE.
+	EngineConfigWriterCoverStyle = "writer_cover_style"
 	// EngineConfigWriterPublishLive, when true, files this writer's posts as
 	// published instead of as drafts, so a scheduled run puts its article in
 	// front of readers with nobody pressing Publish in the CMS. Off unless set:
@@ -150,6 +153,8 @@ type PostSettings struct {
 	Categories []string `json:"categories,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	CMSImages  bool     `json:"cms_images,omitempty"`
+	// CoverStyle is what the writer's covers are; empty is the ring's style.
+	CoverStyle string `json:"cover_style,omitempty"`
 	// Live files the post as published rather than as a draft.
 	Live bool `json:"live,omitempty"`
 }
@@ -186,6 +191,7 @@ func WriterSettingsOf(a *Agent) WriterSettings {
 			Categories: stringList(a.EngineConfig[EngineConfigWriterCategories]),
 			Tags:       stringList(a.EngineConfig[EngineConfigWriterTags]),
 			CMSImages:  boolSetting(a.EngineConfig[EngineConfigWriterCMSImages]),
+			CoverStyle: strings.ToLower(str(EngineConfigWriterCoverStyle)),
 			Live:       boolSetting(a.EngineConfig[EngineConfigWriterPublishLive]),
 		},
 	}

@@ -79,6 +79,40 @@ Preview every layout from real posts:
 cd server && COVER_PREVIEW_DIR=/tmp/covers go test ./internal/blog -run TestDiagramCover
 ```
 
+### `poster`
+
+The same scene drawn as one familiar object in flat printed colours
+(`cover_poster.go`): 1600×900, in-process, no GPU or provider. Each layout has
+its own object (two for `flow` and `hub`); the object, one of eight palettes
+and the background are picked from the article, so the same article always
+draws the same cover and a listing does not repeat itself.
+
+| layout | object |
+|---|---|
+| `flow` | tube map, notebook |
+| `hub` | switchboard, sardine tin |
+| `loop` | dial |
+| `bars` | pencils |
+| `versus` | signpost |
+| `ripple` | dominoes |
+| `tree` | plant |
+| `iceberg` | carrot |
+| `hierarchy` | hanging mobile |
+| `threshold` | gauge |
+
+A scene with fewer than two labels gets the card instead. Recorded as provider
+`diagram`, model `poster:<object>`. Preview them all:
+
+```bash
+cd server && POSTER_PREVIEW_DIR=/tmp/posters go test ./internal/blog -run TestDrawPoster
+```
+
+### One writer's own style
+
+`writer_cover_style` on a writer agent (Covers, in its settings) beats
+`BLOG_COVER_STYLE` for that writer, when publishing, resending, regenerating a
+cover and redrawing images. Other writers keep the server's style.
+
 ### `picture` (prod)
 
 A cover with a picture in it (needs `BLOG_COVER_IMAGES=true`), carrying the

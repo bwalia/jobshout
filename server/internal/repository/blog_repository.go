@@ -186,7 +186,7 @@ const blogArticleColumns = `
 	post_uuid, post_status, posted_at, word_count, created_at,
 	cover_image_url, cover_image_prompt, cover_image_meta,
 	insights_item_id, insights_slug, insights_status, insights_posted_at, audience, industry, image_redraw,
-	last_resend, tool, blocks, unchecked_figures`
+	last_resend, tool, blocks, unchecked_figures, seo`
 
 // scanBlogArticle reads one row in blogArticleColumns order.
 func scanBlogArticle(row pgx.Row) (*model.BlogArticle, error) {
@@ -203,14 +203,14 @@ func scanBlogArticle(row pgx.Row) (*model.BlogArticle, error) {
 	// audience/industry are nullable: every article written before readers
 	// existed is a developer piece, which the audience package spells as empty.
 	var aud, industry *string
-	var redrawRaw, resendRaw, toolRaw, blocksRaw, figuresRaw []byte
+	var redrawRaw, resendRaw, toolRaw, blocksRaw, figuresRaw, seoRaw []byte
 	err := row.Scan(
 		&a.ID, &a.RunID, &a.OrgID, &a.Topic, &title, &a.Slug, &a.Path, &referencesRaw,
 		&a.Markdown, &a.HTML,
 		&a.PostUUID, &a.PostStatus, &a.PostedAt, &a.WordCount, &a.CreatedAt,
 		&coverURL, &coverPrompt, &coverMetaRaw,
 		&a.InsightsItemID, &a.InsightsSlug, &a.InsightsStatus, &a.InsightsPostedAt, &aud, &industry, &redrawRaw,
-		&resendRaw, &toolRaw, &blocksRaw, &figuresRaw,
+		&resendRaw, &toolRaw, &blocksRaw, &figuresRaw, &seoRaw,
 	)
 	if err != nil {
 		return nil, err
@@ -249,6 +249,7 @@ func scanBlogArticle(row pgx.Row) (*model.BlogArticle, error) {
 	// listing, not the article (its HTML already holds their embeds).
 	_ = json.Unmarshal(blocksRaw, &a.Blocks)
 	_ = json.Unmarshal(figuresRaw, &a.UncheckedFigures)
+	_ = json.Unmarshal(seoRaw, &a.SEO)
 	// A calculator stored only as `tool` (a pod on the version before blocks
 	// wrote it during a rollout) is the block the [[opsapi-tool]] line names.
 	if len(a.Blocks) == 0 && len(toolRaw) > 0 {
@@ -523,9 +524,9 @@ func (r *blogRepository) CreateArticles(ctx context.Context, articles []model.Bl
 	const sql = `
 		INSERT INTO blog_articles
 		    (id, run_id, org_id, topic, title, slug, path, references_json, markdown, html, word_count,
-		     cover_image_url, cover_image_prompt, cover_image_meta, audience, industry, blocks, unchecked_figures,
+		     cover_image_url, cover_image_prompt, cover_image_meta, audience, industry, blocks, unchecked_figures, seo,
 		     created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, NOW())`
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, NOW())`
 	for _, a := range articles {
 		refsJSON, err := json.Marshal(a.References)
 		if err != nil {
@@ -535,8 +536,13 @@ func (r *blogRepository) CreateArticles(ctx context.Context, articles []model.Bl
 		if err != nil {
 			return fmt.Errorf("blog_repo: marshal cover image meta for %q: %w", a.Slug, err)
 		}
-		// NULL, not JSON null, for an article without blocks or figures to check.
-		var blocksJSON, figuresJSON []byte
+		// NULL, not JSON null, for an article without them.
+		var blocksJSON, figuresJSON, seoJSON []byte
+		if a.SEO != (model.ArticleSEO{}) {
+			if seoJSON, err = json.Marshal(a.SEO); err != nil {
+				return fmt.Errorf("blog_repo: marshal seo for %q: %w", a.Slug, err)
+			}
+		}
 		if len(a.Blocks) > 0 {
 			if blocksJSON, err = json.Marshal(a.Blocks); err != nil {
 				return fmt.Errorf("blog_repo: marshal blocks for %q: %w", a.Slug, err)
@@ -549,7 +555,7 @@ func (r *blogRepository) CreateArticles(ctx context.Context, articles []model.Bl
 		}
 		batch.Queue(sql, a.ID, a.RunID, a.OrgID, a.Topic, a.Title, a.Slug, a.Path,
 			refsJSON, a.Markdown, a.HTML, a.WordCount,
-			a.CoverImageURL, a.CoverImagePrompt, coverJSON, a.Audience, a.Industry, blocksJSON, figuresJSON)
+			a.CoverImageURL, a.CoverImagePrompt, coverJSON, a.Audience, a.Industry, blocksJSON, figuresJSON, seoJSON)
 	}
 
 	br := r.pool.SendBatch(ctx, batch)

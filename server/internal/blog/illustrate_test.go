@@ -333,8 +333,8 @@ func TestGenerateCover_LetteringModelDrawsTheArticlesIdea(t *testing.T) {
 		r := testRunner(tc.images)
 		r.cfg.CoverStyle = CoverStylePicture
 		r.covers = newMemCovers()
-		if r.coverPictures() != tc.pictures || r.canLetterImages() != tc.figures || !r.canDrawCover() {
-			t.Errorf("%T: picture covers %v, lettered figures %v", tc.images, r.coverPictures(), r.canLetterImages())
+		if r.coverPictures(nil) != tc.pictures || r.canLetterImages() != tc.figures || !r.canDrawCover(nil) {
+			t.Errorf("%T: picture covers %v, lettered figures %v", tc.images, r.coverPictures(nil), r.canLetterImages())
 		}
 	}
 }

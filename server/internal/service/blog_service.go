@@ -1135,6 +1135,7 @@ func (s *blogService) persistArticle(run *model.BlogRun, a blog.GeneratedArticle
 		},
 		Blocks:           a.Blocks,
 		UncheckedFigures: a.UncheckedFigures,
+		SEO:              a.SEO,
 	}
 	// An article from an attempt that has been cancelled or retried must not
 	// land on the run: the retry would inherit it, or write the topic twice.
@@ -1277,6 +1278,7 @@ func (s *blogService) runGeneration(ctx context.Context, run *model.BlogRun, age
 		Forms:                forms,
 		Blocks:               ws.Blocks,
 		TrustedSources:       ws.Sources,
+		CoverStyle:           ws.Post.CoverStyle,
 	}, progress)
 
 	if paused.Load() {
@@ -1555,6 +1557,7 @@ func (s *blogService) Publish(ctx context.Context, orgID uuid.UUID, runID uuid.U
 			// A cover backfilled at publish time is linked to this run.
 			RunID:  &run.ID,
 			Blocks: a.Blocks,
+			SEO:    a.SEO,
 		})
 	}
 
@@ -2344,6 +2347,11 @@ func (s *blogService) RegenerateCover(ctx context.Context, orgID, articleID uuid
 		RunID:         &runID,
 		Blocks:        a.Blocks,
 	}
+	if post, perr := s.articlePostSettings(ctx, a); perr != nil {
+		return nil, fmt.Errorf("blog_svc: read the writer's cover style: %w", perr)
+	} else {
+		gen.CoverStyle = post.CoverStyle
+	}
 	if err := s.runner.RegenerateCover(ctx, orgID, gen); err != nil {
 		return nil, err
 	}
@@ -2446,6 +2454,9 @@ func (s *blogService) articlePostSettings(ctx context.Context, a *model.BlogArti
 	if err != nil {
 		return model.PostSettings{}, fmt.Errorf("looking up run: %w", err)
 	}
+	if run == nil {
+		return model.PostSettings{}, nil
+	}
 	return s.postSettings(ctx, run)
 }
 
@@ -2505,6 +2516,11 @@ func (s *blogService) RedrawImages(ctx context.Context, orgID, articleID uuid.UU
 		Topic: a.Topic, Title: a.Title, Slug: a.Slug, Markdown: a.Markdown, HTML: a.HTML,
 		Excerpt: articleExcerpt(a), CoverImageURL: a.CoverImageURL,
 		Audience: a.Audience, Industry: a.Industry, RunID: &runID, Blocks: a.Blocks,
+	}
+	if post, perr := s.articlePostSettings(ctx, a); perr != nil {
+		return nil, res, fmt.Errorf("blog_svc: read the writer's cover style: %w", perr)
+	} else {
+		gen.CoverStyle = post.CoverStyle
 	}
 	res, err = s.runner.RedrawImages(drawCtx, orgID, gen, s.redrawModels(ctx, a))
 	if err != nil {

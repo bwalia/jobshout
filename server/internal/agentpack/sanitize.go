@@ -27,6 +27,7 @@ var engineAllow = map[string]bool{
 	"writer_categories":   true,
 	"writer_tags":         true,
 	"writer_cms_images":   true,
+	"writer_cover_style":  true,
 	"writer_publish_live": true,
 	"writer_interactive":  true,
 }

@@ -403,6 +403,17 @@ type BlogArticle struct {
 	// no block's checked value supports. A person checks them before the post
 	// goes live.
 	UncheckedFigures []string `json:"unchecked_figures,omitempty"`
+	// SEO is what the article's post tells search engines. Empty for an
+	// article written before it was planned: its title and opening are used.
+	SEO ArticleSEO `json:"seo,omitzero"`
+}
+
+// ArticleSEO is an article's search title and description, and the phrase it
+// is written to be found for.
+type ArticleSEO struct {
+	Phrase      string `json:"phrase,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // ArticleBlock is one interactive block in an article: an OpsAPI form in the

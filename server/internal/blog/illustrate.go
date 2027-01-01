@@ -651,7 +651,7 @@ func (r *Runner) RegenerateCover(ctx context.Context, orgID uuid.UUID, a *Genera
 // article that has none.
 func (r *Runner) redrawCover(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle) error {
 	err := fmt.Errorf("cover drawing is not available")
-	if r.canDrawCover() {
+	if r.canDrawCover(a) {
 		if err = r.drawCover(ctx, orgID, a); err == nil {
 			return nil
 		}

@@ -123,6 +123,7 @@ func TestWriterSettingsOfReadsPostSettingsAndRules(t *testing.T) {
 		EngineConfigWriterCategories:  []any{"Market insights", " "},
 		EngineConfigWriterTags:        "UK property, Gulf investors",
 		EngineConfigWriterCMSImages:   true,
+		EngineConfigWriterCoverStyle:  " Poster ",
 		EngineConfigWriterPublishLive: "true",
 	}))
 	want := PostSettings{
@@ -130,6 +131,7 @@ func TestWriterSettingsOfReadsPostSettingsAndRules(t *testing.T) {
 		Categories: []string{"Market insights"},
 		Tags:       []string{"UK property", "Gulf investors"},
 		CMSImages:  true,
+		CoverStyle: "poster",
 		Live:       true,
 	}
 	if !reflect.DeepEqual(ws.Post, want) {

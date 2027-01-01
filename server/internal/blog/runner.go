@@ -159,6 +159,8 @@ type GenerateRequest struct {
 	// Blocks is how the writer puts interactive blocks in its posts, and
 	// what a block may collect about the reader (writer settings).
 	Blocks model.BlockSettings
+	// CoverStyle is the writer's own cover style; empty is the ring's.
+	CoverStyle string
 	// TrustedSources are pages research reads first for every article.
 	TrustedSources []string
 }
@@ -608,6 +610,7 @@ func (r *Runner) buildPost(
 		}
 	}
 
+	a.CoverStyle = post.CoverStyle
 	// Every post carries a featured image that is really in storage: the
 	// article's cover, one drawn now, or the branded fallback. A post that
 	// cannot have one is not filed — as a draft it is one click from a live
@@ -627,9 +630,10 @@ func (r *Runner) buildPost(
 	}
 
 	return opsapi.CreatePostRequest{
-		Title:       a.Title,
-		Slug:        a.Slug,
-		Excerpt:     a.Excerpt,
+		Title: a.Title,
+		Slug:  a.Slug,
+		// The listing card's text: a whole sentence when one was planned.
+		Excerpt:     firstNonBlank(a.SEO.Description, a.Excerpt),
 		ContentHTML: body,
 		Status:      postStatus(post),
 		// A live post takes its calculators and forms live with it, or it
@@ -645,10 +649,10 @@ func (r *Runner) buildPost(
 		// A writer with tags of its own replaces these.
 		Tags:          postTags(*a, post),
 		CategoryUUIDs: categories,
-		SEOTitle:      a.Title,
-		// opsapi caps meta descriptions at the same length we trim excerpts
-		// to, so the excerpt serves both without a second derivation.
-		SEODescription: a.Excerpt,
+		// Planned for search when the article was written; the title and the
+		// opening words (cut to the length a search page shows) otherwise.
+		SEOTitle:       firstNonBlank(a.SEO.Title, a.Title),
+		SEODescription: firstNonBlank(a.SEO.Description, a.Excerpt),
 	}, nil
 }
 

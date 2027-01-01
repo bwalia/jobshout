@@ -33,6 +33,9 @@ type writePlan struct {
 	// CoverScene is the diagram a drawn cover shows. Decoded tolerantly: an
 	// odd shape leaves it empty and the cover derives one from the article.
 	CoverScene coverScene `json:"cover_scene"`
+	// SEO is what a search page shows for the article. Decoded tolerantly:
+	// an odd shape costs the search fields, not the run.
+	SEO planSearch `json:"seo"`
 	// Figures are in-body informational images (flow, comparison, …), planned
 	// only when this run can actually draw. Omitted or empty is fine.
 	Figures []figureBrief `json:"figures"`
@@ -152,10 +155,11 @@ Decide:
    %s, and %s.
 %s
 %s
+%s
 The title must be about the TOPIC given above; research that wandered off it is not a reason to change subject.
 
 Respond with JSON only, in exactly this shape:
-{"title": "...", "angle": "...", "sections": ["...", "..."], "cover_accent": "...", "cover_scene": {"layout": "...", "labels": ["...", "..."], "stat": "", "eyebrow": "...", "headline": "...", "dek": "...", "notes": ["...", "..."], "facts": [{"figure": "...", "label": "..."}], "trend": [], "trend_from": "", "trend_to": "", "picture": "..."}%s}`,
+{"title": "...", "angle": "...", "sections": ["...", "..."], "cover_accent": "...", "cover_scene": {"layout": "...", "labels": ["...", "..."], "stat": "", "eyebrow": "...", "headline": "...", "dek": "...", "notes": ["...", "..."], "facts": [{"figure": "...", "label": "..."}], "trend": [], "trend_from": "", "trend_to": "", "picture": "..."}, "seo": {"phrase": "...", "title": "...", "description": "..."}%s}`,
 		reader.PlanningLine(),
 		brief.Topic,
 		guidanceOrNone(brief.Context),
@@ -167,6 +171,7 @@ Respond with JSON only, in exactly this shape:
 		coverCardAsk,
 		coverPictureAsk,
 		coverLayoutGuide,
+		seoAsk,
 		figureAsk,
 		extraJSON,
 	)
@@ -259,7 +264,7 @@ ANGLE: %s
 
 SECTIONS TO COVER:
 %s
-
+%s
 GUIDANCE FROM THE REQUESTER:
 %s
 %s
@@ -294,6 +299,7 @@ Return only the markdown article — no preamble, no meta commentary.`,
 		plan.Title,
 		plan.Angle,
 		formatSections(plan.Sections),
+		searchNote(plan),
 		guidanceOrNone(brief.Context),
 		industryBlock(brief),
 		formatSources(rb),
@@ -761,7 +767,7 @@ const (
 	// whose longest piece fits in it. See articleTokens.
 	maxArticleTokens = 4000
 	// maxPlanTokens covers the outline and the review, both short JSON.
-	maxPlanTokens = 1500
+	maxPlanTokens = 2000
 )
 
 // articleTokens is the generation ceiling for one reader's article.

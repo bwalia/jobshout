@@ -69,7 +69,7 @@ type RedrawResult struct {
 // server's default, prod's covers were labelled by llama3.1:8b.
 func (r *Runner) RedrawImages(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle, models GenerateRequest) (RedrawResult, error) {
 	var res RedrawResult
-	if !r.canLetterFigures() && !r.canDrawCover() {
+	if !r.canLetterFigures() && !r.canDrawCover(a) {
 		return res, errors.New("blog: no image model or image store to draw with")
 	}
 	if p := llm.NormalizeProvider(models.AgentProvider); p != "" {

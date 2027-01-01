@@ -36,6 +36,12 @@ func (s *redrawStore) GetArticle(context.Context, uuid.UUID) (*model.BlogArticle
 	return &a, nil
 }
 
+// GetByID is the article's run: one no writer agent is set on, so its cover
+// keeps the ring's style.
+func (s *redrawStore) GetByID(context.Context, uuid.UUID) (*model.BlogRun, error) {
+	return &model.BlogRun{ID: s.article.RunID, OrgID: s.article.OrgID}, nil
+}
+
 func (s *redrawStore) UpdateArticleBody(ctx context.Context, _ uuid.UUID, _, _ string) error {
 	s.body = ctx.Err() == nil
 	return ctx.Err()

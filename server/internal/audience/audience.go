@@ -63,6 +63,15 @@ type Profile struct {
 	// ReviewChecks are what the critic looks for on top of the shared checks.
 	ReviewChecks []string
 
+	// Phone holds the piece to what reads well on a phone: short paragraphs,
+	// narrow tables and code. The blog package counts these in the draft
+	// rather than trusting the prompt.
+	Phone bool
+	// Parts are things every piece must have, checked in the draft by Marker.
+	Parts []Part
+	// LastSection is the H2 nothing but the references may follow.
+	LastSection string
+
 	// Remit describes what this reader's blog covers, for topic discovery.
 	Remit string
 	// TopicExample contrasts an event with a topic in this reader's terms.
@@ -76,6 +85,13 @@ type Profile struct {
 	// without opening the piece.
 	Tags []string
 }
+
+// Part is one required part of a piece: the text that shows a draft has it
+// (any letter case), and what to ask for when it is missing.
+type Part struct{ Marker, Ask string }
+
+// GuideKey is the reader of a complete guide: one search answered in full.
+const GuideKey = "guide"
 
 // DefaultKey is the reader assumed when nothing says otherwise.
 //
@@ -120,6 +136,73 @@ var profiles = []Profile{
 		Reject: []string{
 			"Pure funding, acquisition and company-drama stories.",
 			"Anything you cannot imagine a code example or a concrete trade-off in.",
+		},
+
+		Tags: []string{"engineering"},
+	},
+	{
+		Key:   GuideKey,
+		Label: "Developers — complete guide",
+		Hint:  "One search answered in full: short summary, steps, worked numbers, checklist and common questions, laid out for phones.",
+
+		Piece:  "complete technical guide",
+		Reader: "a senior engineer with this problem today, reading on a phone, whose technical manager should be able to follow it too",
+
+		MinWords:   1500,
+		MaxWords:   2300,
+		Sections:   "Six to eight",
+		TitleStyle: "Say what the reader will be able to do or decide, with the technology named. Under 75 characters. No pun, no \"The X Problem\", no \"Why Y Matters\".",
+
+		Voice: []string{
+			"Answer the question in the first two sentences, before any background.",
+			"Right after the opening, a section headed exactly \"## In short\": 3-5 bullets,\n  each one plain sentence a reader could act on without reading further.",
+			"Then how it works, what goes wrong, how to do it as numbered steps, how to check\n  it worked, and when NOT to do it.",
+			"Near the end, \"## Checklist\" (5-8 short bullets to do this week), then\n  \"## Common questions\" with 3-5 H3 questions people really search for, each\n  answered in 2-3 sentences with the answer first. Nothing follows it: no summary,\n  no conclusion, no extra example.",
+			"One claim worked through with numbers, showing each step. Say plainly when the\n  arithmetic is yours and not a source's.",
+			"Written for a phone: paragraphs of 1-4 sentences, never over 75 words; tables of\n  at most 3 columns with a few words a cell; code lines of at most 64 characters.",
+			"Plain British English. No stock phrases, no \"it's not X, it's Y\", no rows of three\n  adjectives, no one-line dramatic paragraphs.",
+			"Do not list industries. If a sector matters, use one worked example from it, once.",
+			"Call an example an example. Never write a \"case study\", a \"real-world scenario\" or\n  a company's story unless a source tells it.",
+			"Name the limits: what the sources do not show, and what you have not seen tested.\n  Never claim to have run or measured anything.",
+		},
+		Code:     "Include real commands or configuration where the reader has to do something. Say what each block does and what a correct result looks like. Explain any value the reader must replace.",
+		Diagrams: "Include a DIAGRAM where one genuinely helps — see the diagram rules below. Keep it to eight nodes, drawn top to bottom (flowchart TD), so it reads on a phone.",
+		Jargon:   "Explain a specialised term in a few words the first time it appears.",
+
+		Expand: []string{
+			"Add the failure modes: what breaks, what it looks like in the logs or metrics, and\n  what to do about it.",
+			"Add how to check it worked: the command, the metric or the alert, and the result to expect.",
+			"Add the case against: when a simpler choice is better.",
+			"Work one claim through with numbers from the sources.",
+		},
+		ReviewChecks: []string{
+			"An opening that sets a scene instead of answering the question.",
+			"Steps that cannot be followed: a missing command, an unexplained placeholder, or\n  no way to tell whether it worked.",
+			"Any sentence implying the writer ran, measured or tested something.",
+			"A vendor's or project's claim stated as fact without saying whose claim it is.",
+			"Industries named in place of an example, or the same point made for several sectors.",
+			"No section saying when not to do this.",
+			"Missing or broken code blocks, or code that would not run.",
+		},
+		Phone:       true,
+		LastSection: "Common questions",
+		Parts: []Part{
+			{"## in short", "a section headed \"## In short\" straight after the opening, with 3-5 one-sentence bullets."},
+			{"## checklist", "a section headed \"## Checklist\" near the end, with 5-8 short things to do this week."},
+			{"## common questions", "a section headed \"## Common questions\" at the end, with 3-5 H3 questions, each answered in 2-3 sentences."},
+		},
+
+		Remit:        "software engineering, AI and infrastructure, for the people who build and run it",
+		TopicExample: "\"Kubernetes 1.38 released\" is an event. \"How to tell whether etcd or the API server\nlimits your cluster's writes\" is a topic.",
+		Prefer: []string{
+			"Answer a question people search for, and will still be searching for in a year.",
+			"Are genuinely about software, AI or infrastructure.",
+			"Have primary sources (documentation, a specification, a paper, release notes) and\n  enough substance for steps, numbers and failure modes.",
+		},
+		Reject: []string{
+			"Funding, acquisitions, company drama and general news.",
+			"Anything where the whole story is that something was announced.",
+			"A subject that is only a slogan, with nothing a reader could do on Monday.",
 		},
 
 		Tags: []string{"engineering"},
@@ -467,6 +550,15 @@ func IndustryBrief(industry string) string {
 	s := NormalizeIndustry(industry)
 	if s == "" {
 		return ""
+	}
+	if strings.ContainsAny(s, ",;") {
+		// A list of sectors framed like one sector comes out as the list,
+		// repeated in every section.
+		return fmt.Sprintf(`INDUSTRY — readers may work in any of: %s. Write for the problem they
+share. Use at most one worked example, from whichever of these fits best, and do
+not name the others: a list of industries tells none of them anything. Introduce
+it as an example you made up. Never write a "case study" or a company's story:
+no source here tells one.`, s)
 	}
 	return fmt.Sprintf(`INDUSTRY — this piece is for readers working in %s. Frame it for them:
 choose examples, constraints and consequences from that sector, and say what the
