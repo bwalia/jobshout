@@ -404,6 +404,8 @@ export const WRITER_SETTING_KEYS = {
   categories: "writer_categories",
   tags: "writer_tags",
   cmsImages: "writer_cms_images",
+  /** What this writer's covers are (COVER_STYLES); empty is the ring's style. */
+  coverStyle: "writer_cover_style",
   /** Files posts as published instead of as drafts. */
   publishLive: "writer_publish_live",
   /** The first version of `blocks`: true was "a calculator when it helps". Still written for older servers. */

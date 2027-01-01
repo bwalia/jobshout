@@ -123,6 +123,7 @@ func (s *blogService) ResendArticle(ctx context.Context, orgID, articleID uuid.U
 		CoverImageURL: a.CoverImageURL,
 		RunID:         &run.ID,
 		Blocks:        a.Blocks,
+		SEO:           a.SEO,
 	}
 	res, serr := s.runner.Resend(sendCtx, orgID, cms, gen, derefStr(a.PostUUID), post)
 

@@ -62,6 +62,8 @@ type GeneratedArticle struct {
 	// CoverScene is the diagram a drawn cover shows (layout + labels). Empty
 	// means derive one from the written piece.
 	CoverScene coverScene
+	// CoverStyle is the writer's own cover style; empty is the ring's.
+	CoverStyle string
 	// CoverNote says why a cover meant to be a picture is its diagram alone.
 	CoverNote string
 
@@ -83,6 +85,9 @@ type GeneratedArticle struct {
 	// built, that no finding and no block's checked value supports, for a
 	// person to check.
 	UncheckedFigures []string
+
+	// SEO is the article's search title, description and phrase (planSEO).
+	SEO model.ArticleSEO
 }
 
 // render fills HTML and Excerpt from Markdown. Separate from generation so the
@@ -131,6 +136,7 @@ func (r *Runner) writeArticles(
 			errs = append(errs, fmt.Errorf("blog: %q: %w", brief.Topic, err))
 			continue
 		}
+		article.CoverStyle = req.CoverStyle
 
 		// Slugs come from the agent's title rather than the topic now: the
 		// title is what the article is actually about, and it is what a reader
@@ -190,7 +196,7 @@ func (r *Runner) finalizeArticle(
 		}
 
 	}
-	if r.canDrawCover() {
+	if r.canDrawCover(article) {
 		article.RunID = req.RunID
 		if err := r.drawCover(ctx, req.OrgID, article); err != nil {
 			r.logger.Warn("blog: could not draw a cover image",
@@ -277,12 +283,21 @@ func (r *Runner) writeOne(
 	// 4. Review, then 5. revise — but only when there is something to fix.
 	report(progress, model.BlogStepReviewing, "Reviewing "+plan.Title, model.AgentNameArticleWriter)
 	c, err := r.review(llm.WithStage(ctx, "review"), r.structuredModel(req), brief, rb, plan, markdown)
+	readIssues := readabilityIssues(markdown, audience.For(brief.Audience))
+	if c != nil {
+		c.Issues = append(c.Issues, readIssues...)
+	}
 	switch {
 	case err != nil && ctx.Err() != nil:
 		// Out of time or cancelled is not a critic being unavailable. Every
 		// step after this would fail the same way, and what is left is an
 		// unreviewed first draft — a live run stored one as a finished article.
 		return nil, ctx.Err()
+	case err != nil && len(readIssues) > 0:
+		// The critic's reply was lost, not the checks made here.
+		r.logger.Warn("blog: review failed, revising for readability only",
+			zap.String("title", plan.Title), zap.Error(err))
+		c = &critique{Issues: readIssues}
 	case err != nil:
 		// A failed review costs the revision pass, not the article. The draft
 		// is already written from verified sources; discarding it because the
@@ -292,7 +307,8 @@ func (r *Runner) writeOne(
 			zap.String("title", plan.Title), zap.Error(err))
 	case len(c.Issues) == 0:
 		r.logger.Info("blog: review found nothing to fix", zap.String("title", plan.Title))
-	default:
+	}
+	if c != nil && len(c.Issues) > 0 {
 		report(progress, model.BlogStepRevising,
 			fmt.Sprintf("Revising %s (%d issue(s))", plan.Title, len(c.Issues)),
 			model.AgentNameArticleWriter)
@@ -380,6 +396,9 @@ func (r *Runner) writeOne(
 		report(progress, model.BlogStepReviewing, fmt.Sprintf("%d figure(s) in %s to check before it goes live",
 			len(unchecked), plan.Title), model.AgentNameArticleWriter)
 	}
+	if audience.For(brief.Audience).Phone {
+		markdown = splitLongParagraphs(markdown)
+	}
 	markdown = appendDisclaimer(markdown, req.Blocks.Disclaimer)
 	// The reader profile asks for a dated opener, but no prompt carries the
 	// date, so the model guessed one from its training data. Write it here.
@@ -411,6 +430,7 @@ func (r *Runner) writeOne(
 		CoverAngle:  plan.Angle,
 		CoverAccent: plan.CoverAccent,
 		CoverScene:  plan.CoverScene,
+		SEO:         planSEO(plan),
 		Audience:    brief.Audience,
 		Industry:    brief.Industry,
 		Blocks:      plan.articleBlocks(),
@@ -451,8 +471,12 @@ func slugify(s string) string {
 	s = slugRegex.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-")
 	if len(s) > 60 {
-		s = s[:60]
-		s = strings.TrimRight(s, "-")
+		// Cut between words: "…-need-event-str" in an address reads as broken.
+		cut := s[:60]
+		if i := strings.LastIndexByte(cut, '-'); s[60] != '-' && i > 0 {
+			cut = cut[:i]
+		}
+		s = strings.TrimRight(cut, "-")
 	}
 	if s == "" {
 		return "untitled"

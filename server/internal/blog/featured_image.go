@@ -62,7 +62,7 @@ func (r *Runner) ensureCover(ctx context.Context, orgID uuid.UUID, a *GeneratedA
 			zap.String("title", a.Title), zap.String("cover", a.CoverImageURL))
 		a.CoverImageURL = ""
 	}
-	if r.canDrawCover() {
+	if r.canDrawCover(a) {
 		report(progress, model.BlogStepIllustrating,
 			fmt.Sprintf("Drawing a cover for %q before publishing", a.Title),
 			model.AgentNameArticleWriter)
@@ -129,23 +129,43 @@ const (
 	// its trend or steps beside them (cover_card.go). Like the diagram it
 	// needs only the cover store.
 	CoverStyleCard = "card"
+	// CoverStylePoster draws the scene as one familiar object in flat printed
+	// colours, a different object, palette and ground from post to post
+	// (cover_poster.go). It too needs only the cover store.
+	CoverStylePoster = "poster"
 )
 
-// cardCovers reports whether a cover drawn here is the card: the card style,
-// and the picture style when its model cannot draw.
-func (r *Runner) cardCovers() bool {
-	style := strings.TrimSpace(r.cfg.CoverStyle)
-	return strings.EqualFold(style, CoverStyleCard) || strings.EqualFold(style, CoverStylePicture)
+// coverStyle is a's cover style: its writer's own, when that names one, else
+// the ring's.
+func (r *Runner) coverStyle(a *GeneratedArticle) string {
+	if a != nil {
+		switch s := strings.ToLower(strings.TrimSpace(a.CoverStyle)); s {
+		case CoverStyleDiagram, CoverStylePicture, CoverStyleCard, CoverStylePoster:
+			return s
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(r.cfg.CoverStyle))
 }
 
-func (r *Runner) coverPictures() bool {
-	return strings.EqualFold(strings.TrimSpace(r.cfg.CoverStyle), CoverStylePicture) && r.canIllustrate()
+// cardCovers reports whether a's cover, drawn here, is the card: the card
+// style, the picture style when its model cannot draw, and the poster style
+// for a scene a poster cannot show.
+func (r *Runner) cardCovers(a *GeneratedArticle) bool {
+	switch r.coverStyle(a) {
+	case CoverStyleCard, CoverStylePicture, CoverStylePoster:
+		return true
+	}
+	return false
+}
+
+func (r *Runner) coverPictures(a *GeneratedArticle) bool {
+	return r.coverStyle(a) == CoverStylePicture && r.canIllustrate()
 }
 
 // canDrawCover reports whether this run can give an article a real cover in
 // the configured style.
-func (r *Runner) canDrawCover() bool {
-	return r.coverPictures() || r.covers != nil
+func (r *Runner) canDrawCover(a *GeneratedArticle) bool {
+	return r.coverPictures(a) || r.covers != nil
 }
 
 // drawCover gives a its cover in the configured style. A picture that fails —
@@ -161,7 +181,7 @@ func (r *Runner) drawCover(ctx context.Context, orgID uuid.UUID, a *GeneratedArt
 }
 
 func (r *Runner) drawCoverImage(ctx context.Context, orgID uuid.UUID, a *GeneratedArticle) error {
-	if r.coverPictures() {
+	if r.coverPictures(a) {
 		err := r.pictureCover(ctx, orgID, a)
 		if err == nil || r.covers == nil {
 			return err
@@ -205,10 +225,18 @@ func (r *Runner) storeDiagramCover(ctx context.Context, orgID uuid.UUID, a *Gene
 	var img []byte
 	var err error
 	scale := 1.0
-	if r.cardCovers() {
+	if r.coverStyle(a) == CoverStylePoster {
+		var object string
+		if img, object, err = drawPoster(scene, seed); err == nil {
+			drawnBy = "poster:" + object
+		}
+	}
+	switch {
+	case img != nil:
+	case r.cardCovers(a):
 		img, err = drawCard(scene, a.Title, accent)
 		drawnBy, scale = "card", cardScale
-	} else {
+	default:
 		img, err = drawSceneOn(nil, scene, accent, seed)
 	}
 	if err != nil {

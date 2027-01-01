@@ -42,6 +42,15 @@ function strings(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : list(str(v));
 }
 
+/** What a writer's covers are (writer_cover_style); empty follows the ring. */
+const COVER_STYLES = [
+  { value: "", label: "This server's style" },
+  { value: "poster", label: "Illustrated posters" },
+  { value: "card", label: "Headline card" },
+  { value: "diagram", label: "Dark diagram" },
+  { value: "picture", label: "Generated picture" },
+];
+
 /** When the writer adds blocks of its own (writer_blocks). */
 const BLOCK_MODES = [
   { value: "off", label: "Off: only blocks a brief asks for" },
@@ -105,6 +114,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
   const [categories, setCategories] = useState("");
   const [tags, setTags] = useState("");
   const [cmsImages, setCmsImages] = useState(false);
+  const [coverStyle, setCoverStyle] = useState("");
   const [publishLive, setPublishLive] = useState(false);
   const [sources, setSources] = useState("");
   const [blockMode, setBlockMode] = useState("off");
@@ -130,6 +140,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
     setCategories(focusText(cfg[K.categories]));
     setTags(focusText(cfg[K.tags]));
     setCmsImages(cfg[K.cmsImages] === true || cfg[K.cmsImages] === "true");
+    setCoverStyle(str(cfg[K.coverStyle]));
     setPublishLive(cfg[K.publishLive] === true || cfg[K.publishLive] === "true");
     setSources(strings(cfg[K.sources]).join("\n"));
     // A writer saved before writer_blocks has only "a calculator when it helps".
@@ -167,6 +178,7 @@ export function WriterSettings({ agentId }: { agentId: string }) {
           [K.categories]: list(categories),
           [K.tags]: list(tags),
           [K.cmsImages]: cmsImages,
+          [K.coverStyle]: coverStyle,
           [K.publishLive]: publishLive,
           [K.sources]: list(sources, /\n/),
           [K.blocks]: blockMode,
@@ -405,6 +417,26 @@ export function WriterSettings({ agentId }: { agentId: string }) {
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 Comma-separated. Replaces the default tags; readers see these.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="writer-cover-style" className="text-xs text-muted-foreground">
+                Covers
+              </label>
+              <select
+                id="writer-cover-style"
+                value={coverStyle}
+                onChange={(e) => setCoverStyle(e.target.value)}
+                className={inputClass}
+              >
+                {COVER_STYLES.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Illustrated posters change object and colours from post to post. Redraw images uses this too.
               </p>
             </div>
             <label className="flex items-start gap-2 self-center text-sm text-foreground">

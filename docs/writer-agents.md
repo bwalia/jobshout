@@ -36,13 +36,14 @@ One Article Writer pipeline serves every website. A new site or style is a
    | Writing style | `writer_style` | Business + tech mix, benefits first, tips and tricks, 700–1,000 words, end with "Try this". |
    | Keywords | `writer_focus` | Agentic AI, Generative AI, FinTech, DevOps, SRE, Observability |
    | Industry | `writer_industry` | Banking, Education, HealthTech, FinTech, Tax Returns |
-   | Written for | `writer_audience` | `developer`, `technote` or `business` |
+   | Written for | `writer_audience` | `developer`, `guide`, `technote` or `business` |
    | Website | `writer_destination` | Workstation Website |
    | Content rules | `writer_rules` | Never give investment advice. Never promise or imply a return. |
    | Byline | `writer_author` | Portfolio Lab |
    | Categories | `writer_categories` | Market insights |
    | Tags | `writer_tags` | UK property, Gulf investors |
    | Store images on the website | `writer_cms_images` | `true` |
+   | Covers | `writer_cover_style` | `poster`, `card`, `diagram` or `picture`; empty follows the server |
    | Publish live, not as drafts | `writer_publish_live` | `true` |
    | Add a calculator when it helps | `writer_interactive` | `true` |
 
@@ -214,3 +215,26 @@ never overwritten by a clone. Settings travel; keys do not. The website
 setting is a name, so it resolves to the importing ring's own integration.
 Create that ring's integration (step 1) before the first run, and its schedule
 (step 4).
+
+## The complete guide (`writer_audience: guide`)
+
+One search answered in full, laid out for a phone: the answer first, an
+"In short" list, numbered steps, a worked number, when not to do it, a
+checklist and common questions. 1,500–2,300 words.
+
+Besides the reviewer's check, `blog/readable.go` counts what a model does not:
+paragraphs over 75 words, tables over 3 columns, code lines over 64 characters,
+stock phrases, lists of industries and missing sections. Those go to the
+revision as named problems, and a paragraph still too long afterwards is split
+between sentences. Other readers are not affected.
+
+## Search fields
+
+Every article's plan also writes a search phrase, title (65 characters at most)
+and description (70–160, whole sentences). They are stored in
+`blog_articles.seo` and sent as the post's SEO title, SEO description and
+excerpt. One that does not fit is dropped, and the post uses its title or its
+opening words, as older articles do.
+
+Give a writer one industry or none. A list of industries is now treated as a
+problem they share, with at most one of them used as an example.

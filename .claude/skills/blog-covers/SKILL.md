@@ -18,6 +18,7 @@ description: Generate or regenerate unique Article Writer / Workstation blog lis
    article's idea as a vector diagram (layout + labels from the plan's `cover_scene`), no GPU. JobShout never
    files a post without a verified featured image (stored cover → drawn cover → diagram/gradient fallback) —
    see `docs/blog-covers.md`.
+   A writer's own `writer_cover_style` (for example `poster`) beats that setting.
 3. Never put image credentials in launch schema fields.
 4. After regenerating, sync CMS (`sync_cms: true`).
 5. **Never set `featured_image_url` to a URL that does not return 200 with an image.** OpsAPI stores it verbatim

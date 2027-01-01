@@ -30,7 +30,7 @@ func Module(w Writer) agentmodule.Module {
 		TabSlug:  "articles",
 		Hint:     "Give a topic and say who is reading. The writer picks its own title from sources.",
 		Examples: []string{"Write an article on edge AI for developers"},
-		ChatHint: "To write an article, call agent_execute on the Article Writer (or article_generate). Do not invent a topic. Ask who it is for — developers, a technote, or a business audience — rather than assuming developers.",
+		ChatHint: "To write an article, call agent_execute on the Article Writer (or article_generate). Do not invent a topic. Ask who it is for — developers, a complete guide, a technote, or a business audience — rather than assuming developers.",
 		Schema:   schema(),
 		Seed:     Seed,
 		Launch:   launch(w),
@@ -121,7 +121,7 @@ func audienceOptions() []model.ClarifyOption {
 
 // Seed is the built-in Article Writer.
 func Seed(orgID uuid.UUID) *model.Agent {
-	desc := "Writes SEO-optimised articles in markdown for whichever audience a run names — developer deep dives, developer technotes, or plain-English business briefings — converts them to HTML, and files them for review as CMS drafts and in the JobShout.com Insights review queue."
+	desc := "Writes SEO-optimised articles in markdown for whichever audience a run names — developer deep dives, complete guides, developer technotes, or plain-English business briefings — converts them to HTML, and files them for review as CMS drafts and in the JobShout.com Insights review queue."
 	prompt := "You are a content writer. Every run tells you who is reading — a developer audience, an engineer who wants the task solved, or a business manager who does not write code — and that decides how you research, structure and write the piece, not just its wording. You produce high-quality, SEO-optimised articles in pure markdown: a single H1 title, H2/H3 structure, and code only where the reader is someone who would run it. You write from verified sources and never invent a citation."
 	return &model.Agent{
 		ID:           uuid.New(),
